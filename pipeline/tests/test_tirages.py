@@ -1,10 +1,12 @@
 """The prints of the 3D walk: each photo shown matched directly against every panorama it is
 drawn in (`flaneur tirages-paires`), then fitted there to its own points (`flaneur tirages`)."""
 
+import json
 from types import SimpleNamespace
 
 import cv2
 import numpy as np
+import pytest
 
 from flaneur import cli, export, match, registration
 from flaneur.registration import ViewOf
@@ -127,6 +129,7 @@ def _world(tmp_path, monkeypatch, spheres, shown, copies=None, seen=None, uv=Non
         "_panoramas": lambda pictures, heights: spheres,
         "_poised": lambda spheres: {},
         "_views": views,
+        "_confirmed_placements": lambda: {},
     }.items():
         monkeypatch.setattr(cli, name, value)
     for m in cli.MATCHERS:
@@ -152,10 +155,12 @@ def _row(r: registration.Registration, flipped: bool = False) -> dict:
 
 
 def _paired(home: match.Panorama, copy: match.Panorama, a=None, b=None) -> None:
-    """Today's matches between two panoramas kept, under their names as levelled now."""
+    """Today's matches between two panoramas kept, under their names as levelled then."""
     path = cli.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(copy))
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, a=np.zeros((1, 3)) if a is None else a, b=np.zeros((1, 3)) if b is None else b)
+    unit = np.random.default_rng(5).normal(size=(2, 50, 3))
+    unit /= np.linalg.norm(unit, axis=2, keepdims=True)
+    np.savez(path, a=unit[0] if a is None else a, b=unit[1] if b is None else b)
 
 
 def _deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -250,3 +255,168 @@ def test_today_pairs_missing_between_a_home_and_its_copy_are_made_once(tmp_path,
     path = cli.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(copy))
     with np.load(path) as z:
         assert z["a"].shape == (7, 3) and z["a"].dtype == np.float32
+
+
+# --- tirages ---------------------------------------------------------------------------------
+
+
+def _printed(panorama: str, photo: str = PHOTO) -> dict:
+    return json.loads(cli.PRINTS.read_text())[photo]["panoramas"][panorama]
+
+
+def _off(row: dict, r: registration.Registration) -> float:
+    """The largest angle between where a print kept and `r` lay the photo's points."""
+    got = registration.from_json(row["registration"])
+    assert got.panorama == r.panorama
+    return float(_deg(registration.directions(got, _uv()), registration.directions(r, _uv())).max())
+
+
+def test_a_print_fitted_to_a_direct_match_is_the_photo_as_registered(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    found = _printed("h")
+    assert _off(found, at_home) <= 0.1
+    assert found["points"] == 300 and found["sources"]["own_new"] == 300  # hand-placed: no own
+
+
+def test_a_print_fitted_to_match_s_own_points_is_the_photo_as_registered(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)})
+    uv = _uv()
+    pixels = uv * [SIZE[1], SIZE[0]]
+    world = registration.directions(at_home, uv) @ home.axes  # match's rays: in the world
+    rays = match.Rays(
+        np.arange(len(uv)),
+        np.full(len(uv), "h", object),
+        np.zeros((len(uv), 3)),
+        world,
+        np.full((len(uv), 3), np.nan),
+        np.full((len(uv), 6), np.nan),
+    )
+    observed = match.Observed(pixels, SIZE, rays)
+    points = match.Points(pixels, np.zeros((len(uv), 3)), np.empty(len(uv), object))
+    placement = {"inputs": "s:i", "x": 0.0, "y": 0.0, "heading": 1.0, "fov": 60.0, "horizon": 0.5}
+    monkeypatch.setattr(cli, "_confirmed_placements", lambda: {PHOTO: placement})
+    monkeypatch.setattr(cli, "_found_from", lambda k, kept: (None, points, observed))
+
+    cli.fit_prints()
+
+    found = _printed("h")
+    assert _off(found, at_home) <= 0.1 and found["sources"]["own_old"] == 300
+
+
+def _cone(around: np.ndarray, n: int, seed: int = 4) -> np.ndarray:
+    """Directions within 40° of `around`."""
+    rng = np.random.default_rng(seed)
+    d = rng.normal(size=(n * 8, 3))
+    d /= np.linalg.norm(d, axis=1, keepdims=True)
+    return d[d @ around > np.cos(np.radians(40))][:n]
+
+
+@pytest.mark.parametrize("levelled", ["now", "otherwise"])
+def test_a_copy_s_print_carries_the_home_s_points_through_today_s_matches(
+    tmp_path, monkeypatch, levelled
+):
+    home = _sphere(tmp_path, "h")
+    copy = _sphere(tmp_path, "c", azimuth=20.0, roll=-3.0, pitch=2.0)  # where the home stands
+    at_home = _registration(home)
+    m = copy.axes @ home.axes.T @ at_home.matrix  # the same directions, in the copy's frame
+    there = registration.of("c", m, ViewOf(100.0), copy.axes)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}  # the copy does not see it itself
+    shown, copies = {PHOTO: _row(at_home)}, {PHOTO: [registration.to_json(there)]}
+    _world(tmp_path, monkeypatch, [home, copy], shown, copies, seen)
+    own_h = _cone(registration.directions(at_home, np.array([[0.5, 0.5]]))[0], 6000)
+    own_c = own_h @ home.axes @ copy.axes.T
+    then = (
+        home if levelled == "now" else _sphere(tmp_path, "h", azimuth=12.5, roll=0.25, pitch=-0.5)
+    )
+    _paired(copy, then, a=own_c @ copy.axes, b=own_h @ then.axes)  # the other way round
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    found = _printed("c")
+    assert _off(found, there) <= 0.1
+    assert found["sources"]["carried_new_home"] >= 200 and found["sources"]["own_new"] == 0
+
+
+def test_a_flipped_photo_is_fitted_as_its_registration_reads_it(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home, flipped=True)}, seen=seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    mirror = np.array([[-1.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+    flipped = registration.of("h", at_home.matrix @ mirror, at_home.view, home.axes)
+    assert _off(_printed("h"), flipped) <= 0.1
+
+
+def test_a_panorama_with_too_few_points_has_no_print_and_says_why(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    uv = _uv((2, 2))  # four details
+    seen = {cli.LOMAG: {"h": _views(home, at_home, uv)}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen, uv=uv)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    found = _printed("h")
+    assert found["registration"] is None and found["points"] == 0 and found["why"]
+
+
+def test_a_print_is_fitted_again_only_when_what_it_is_made_from_changes(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.match_prints()
+    fitted = []
+    fit = cli.prints.fit_print
+    monkeypatch.setattr(cli.prints, "fit_print", lambda *a: fitted.append(1) or fit(*a))
+
+    cli.fit_prints()
+    cli.fit_prints()  # nothing changed
+    row = {"photo_id": PHOTO, "side": "left", "pixels": 400}  # a mount's edge set by eye
+    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    cli.PLATE_CUTS.write_text(json.dumps(row) + "\n")
+    cli.fit_prints()
+
+    assert len(fitted) == 2
+    assert _printed("h")["points"] == 150  # the left half cut off
+
+
+def test_a_copy_no_longer_carried_from_the_answer_that_holds_has_no_print(tmp_path, monkeypatch):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0)
+    at_home, there = _registration(home), _registration(copy, heading=100.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
+    shown, copies = {PHOTO: _row(at_home)}, {PHOTO: [registration.to_json(there)]}
+    _world(tmp_path, monkeypatch, [home, copy], shown, copies, seen)
+    _paired(home, copy)
+    cli.match_prints()
+    cli.fit_prints()
+    before = set(json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"])
+    shown[PHOTO]["registration"]["view"]["heading"] = 141.0  # placed again: carried a night late
+
+    cli.fit_prints()
+
+    assert before == {"h", "c"} and set(json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]) == {
+        "h"
+    }
+
+
+def test_prints_are_matched_then_fitted_each_night_after_porter():
+    steps = list(cli.NIGHT_STEPS)
+
+    assert steps.index(("tirages-paires",)) == steps.index(("porter",)) + 1
+    assert steps.index(("tirages",)) == steps.index(("tirages-paires",)) + 1

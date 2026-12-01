@@ -2208,10 +2208,11 @@ def _registered(tmp_path, monkeypatch, placements: dict, walls: dict, stood: dic
     return made
 
 
-def _copies(tmp_path, monkeypatch, walls: dict, stood: dict) -> list:
+def _copies(tmp_path, monkeypatch, walls: dict, stood: dict) -> None:
     """Two photos placed, each carried to panoramas "a" and "b" (pm:flat not standing at its
     home); the walls around every panorama (`walls`: their top); the copies' standing cameras
-    made by `stood` ((photo, panorama): (flat, parallax, held)); what was stood, in order."""
+    kept as an earlier night stood them (`stood`: (photo, panorama): (flat, parallax, held)),
+    made from the walls as they are."""
     monkeypatch.setattr(cli, "CARRIED_STANDING", tmp_path / "carried_standing.json")
     monkeypatch.setattr(cli, "REGISTERED", tmp_path / "registered.json")
     cli.write_json(
@@ -2227,17 +2228,15 @@ def _copies(tmp_path, monkeypatch, walls: dict, stood: dict) -> list:
     camera = registration.Standing(
         (11.0, 20.5, 35.2), (0.1, 0.2, 0.3), 700.0, (0.0, 0.05), (60, 80)
     )
-    made = []
-
-    def stand(photo_id, kept, home, against, again, least):
-        made.append((photo_id, home.scene.panorama))
-        return placing.Stood(camera, *stood[made[-1]])
-
     monkeypatch.setattr(cli, "_standing_home", home)
-    monkeypatch.setattr(cli, "_stand_one", stand)
-    monkeypatch.setattr(cli, "_photo_store", lambda: None)
     monkeypatch.setattr(cli, "_matches", lambda: {"pm:1": _kept(), "pm:flat": _kept()})
-    return made
+    held, carried = _held_and_carried()
+    kept: dict = {}
+    for photo_id, _, panorama, _, made in cli._copies_to_stand(held, carried, cli._matches()):
+        if found := stood.get((photo_id, panorama)):
+            row = cli._standing_as(placing.Stood(camera, *found), home(panorama))
+            kept.setdefault(photo_id, {})[panorama] = {"made": made(), **row}
+    cli.write_json(cli.CARRIED_STANDING, kept)
 
 
 def _held_and_carried():
@@ -2251,45 +2250,6 @@ def _held_and_carried():
         for p in "ab"
     ]
     return held, {k: {"made": "x", "copies": copies, "at": {}} for k in held}
-
-
-def test_a_copy_stands_where_it_beats_its_matrix_on_enough_held_out_pairs(monkeypatch, tmp_path):
-    stood = {("pm:1", "a"): (0.006, 0.003, 30), ("pm:1", "b"): (0.006, 0.0055, 30)}
-    made = _copies(tmp_path, monkeypatch, {"top": 40.0}, stood)
-    held, carried = _held_and_carried()
-
-    cli._copies_standing(held, carried)
-
-    kept = json.loads((tmp_path / "carried_standing.json").read_text())
-    assert set(kept) == {"pm:1"} and made == [("pm:1", "a"), ("pm:1", "b")]  # not pm:flat
-    assert cli._copy_standing(kept["pm:1"]["a"])["position"] == [1.0, 0.5, 0.2]  # from "a"
-    assert cli._copy_standing(kept["pm:1"]["b"]) is None  # 0.05 % better: within the margin
-
-
-def test_a_copy_judged_on_too_few_held_out_pairs_keeps_its_matrix(monkeypatch, tmp_path):
-    stood = {("pm:1", "a"): (0.006, 0.001, 9), ("pm:1", "b"): (0.006, 0.001, 10)}
-    _copies(tmp_path, monkeypatch, {"top": 40.0}, stood)
-    held, carried = _held_and_carried()
-
-    cli._copies_standing(held, carried)
-
-    kept = json.loads((tmp_path / "carried_standing.json").read_text())
-    assert cli._copy_standing(kept["pm:1"]["a"]) is None
-    assert cli._copy_standing(kept["pm:1"]["b"]) is not None
-
-
-def test_a_copy_stands_again_only_when_its_walls_change(monkeypatch, tmp_path):
-    stood = {("pm:1", p): (0.006, 0.003, 30) for p in "ab"}
-    walls = {"top": 40.0}
-    made = _copies(tmp_path, monkeypatch, walls, stood)
-    held, carried = _held_and_carried()
-
-    cli._copies_standing(held, carried)
-    cli._copies_standing(held, carried)  # read back
-    walls["top"] = 45.0
-    cli._copies_standing(held, carried)
-
-    assert made == [("pm:1", "a"), ("pm:1", "b")] * 2
 
 
 def test_a_standing_camera_is_shown_only_where_it_lays_the_photo_better(monkeypatch, tmp_path):
@@ -3018,68 +2978,10 @@ def test_a_lidar_patch_that_cannot_be_read_keeps_the_panorama_where_it_stands(mo
     assert unread == [(1.0, 2.0)]
 
 
-def test_a_photo_matched_again_has_its_features_extracted_when_not_kept(monkeypatch):
-    matcher = object()
-    monkeypatch.setattr(cli, "_carrying_views", lambda: SimpleNamespace(matcher=matcher))
-
-    assert cli._photo_store().matcher is matcher  # not None: it could not extract them
-
-
-def test_a_photo_matched_again_keeps_the_pairs_one_flat_warp_agrees_on(monkeypatch):
-    rng = np.random.default_rng(3)
-    mine = rng.uniform(0, 600, (40, 2))
-    theirs = mine * 1.5 + [40.0, 20.0]
-    theirs[:8] = rng.uniform(0, 1280, (8, 2))  # matched wrongly
-    features = lambda points: match.Features(points, np.zeros((len(points), 8)), (600, 800))  # noqa: E731
-    matcher = SimpleNamespace(
-        features=lambda cut: features(theirs),
-        pairs=lambda a, b: np.column_stack([np.arange(40), np.arange(40)]),
-    )
-    store = SimpleNamespace(matcher=matcher)
-    monkeypatch.setattr(cli, "_features", lambda store, photo_id: features(mine))
-    monkeypatch.setattr(cli.carrying, "framed", lambda copy, axes: registration.ViewOf(0.0))
-    monkeypatch.setattr(cli.match, "perspective", lambda *a: None)
-    sphere = SimpleNamespace(id="p", path="p.jpg", axes=np.eye(3))
-
-    found = cli._matched_again("pm:1", None, sphere, store, lambda path: np.zeros(1), (600, 800))
-
-    assert len(found.photo_px) == 32  # the eight wrong ones left out
-
-
 def test_a_copy_better_by_exactly_the_margin_stands():
     kept = {"camera": {"position": [0, 0, 0]}, "flat": 0.006, "parallax": 0.005, "held": 10}
 
     assert cli._copy_standing(kept) is not None  # at least 0.1 %: float noise aside
-
-
-def test_a_copy_whose_panorama_picture_is_missing_is_not_judged_but_tried_again(monkeypatch):
-    mine = match.Features(np.zeros((40, 2)), np.zeros((40, 8)), (600, 800))
-    monkeypatch.setattr(cli, "_features", lambda store, photo_id: mine)
-    sphere = SimpleNamespace(id="p", path="p.jpg", axes=np.eye(3))
-
-    with pytest.raises(FileNotFoundError):  # not "no pairs": nothing kept, done next time
-        cli._matched_again("pm:1", None, sphere, None, lambda path: None, (600, 800))
-
-
-def test_photo_pixels_matched_again_are_given_at_the_placement_s_size(monkeypatch):
-    rng = np.random.default_rng(3)
-    mine = rng.uniform(0, 600, (40, 2))
-    theirs = mine * 1.5 + [40.0, 20.0]
-    features = lambda points, size: match.Features(points, np.zeros((len(points), 8)), size)  # noqa: E731
-    matcher = SimpleNamespace(
-        features=lambda cut: features(theirs, (1280, 1280)),
-        pairs=lambda a, b: np.column_stack([np.arange(40), np.arange(40)]),
-    )
-    monkeypatch.setattr(cli, "_features", lambda store, photo_id: features(mine, (600, 800)))
-    monkeypatch.setattr(cli.carrying, "framed", lambda copy, axes: registration.ViewOf(0.0))
-    monkeypatch.setattr(cli.match, "perspective", lambda *a: None)
-    sphere = SimpleNamespace(id="p", path="p.jpg", axes=np.eye(3))
-
-    found = cli._matched_again(
-        "pm:1", None, sphere, SimpleNamespace(matcher=matcher), lambda path: np.zeros(1), (300, 400)
-    )
-
-    assert np.allclose(found.photo_px, mine / 2)  # its features were at twice the size
 
 
 def test_a_copy_is_drawn_standing_while_its_walls_hold_and_where_it_stands_better(
@@ -3087,9 +2989,8 @@ def test_a_copy_is_drawn_standing_while_its_walls_hold_and_where_it_stands_bette
 ):
     stood = {("pm:1", "a"): (0.006, 0.003, 30), ("pm:1", "b"): (0.006, 0.0055, 30)}
     walls = {"top": 40.0}
-    _copies(tmp_path, monkeypatch, walls, stood)
+    _copies(tmp_path, monkeypatch, walls, stood)  # at night
     held, carried = _held_and_carried()
-    cli._copies_standing(held, carried)  # at night
 
     drawn = cli._copies_drawn(held, carried)
     walls["top"] = 45.0  # a wall drawn again since: back to the matrix until the next night
@@ -3103,14 +3004,13 @@ def test_a_copy_is_drawn_standing_while_its_walls_hold_and_where_it_stands_bette
 
 def test_a_photo_shown_from_a_proposal_said_yes_to_has_no_copy_standing(monkeypatch, tmp_path):
     stood = {("pm:1", p): (0.006, 0.003, 30) for p in "ab"}
-    made = _copies(tmp_path, monkeypatch, {"top": 40.0}, stood)
+    _copies(tmp_path, monkeypatch, {"top": 40.0}, stood)
     held, carried = _held_and_carried()
     monkeypatch.setattr(cli, "_matches", lambda: {"pm:1": {"inputs": "i", "tried": 3}})  # unplaced
 
-    cli._copies_standing(held, carried)
     drawn = cli._copies_drawn(held, carried)
 
-    assert made == [] and drawn["pm:1"] == carried["pm:1"]["copies"]
+    assert drawn["pm:1"] == carried["pm:1"]["copies"]
 
 
 def _rays(n: int) -> match.Rays:
