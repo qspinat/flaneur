@@ -51,7 +51,7 @@ class Pairs:
     def __len__(self) -> int:
         return len(self.uv)
 
-    def __getitem__(self, keep) -> "Pairs":
+    def __getitem__(self, keep: np.ndarray) -> "Pairs":
         return Pairs(self.uv[keep], self.rays[keep], self.source[keep])
 
     def mirrored(self) -> "Pairs":
@@ -73,7 +73,7 @@ class Cut:
     def mirrored(self) -> "Cut":
         """The cut as a flipped photo's registration reads it."""
 
-        def flip(box):
+        def flip(box: Crop | None) -> Crop | None:
             return box and (round(1 - box[2], 6), box[1], round(1 - box[0], 6), box[3])
 
         return Cut(flip(self.plate), flip(self.label))
@@ -102,15 +102,18 @@ def _apply(h: np.ndarray, xy: np.ndarray) -> np.ndarray:
     return p[:, :2] / p[:, 2:]
 
 
-def agreeing(pairs: Pairs, least: int) -> Pairs | None:
+def agreeing(pairs: Pairs, least: int, keys: np.ndarray | None = None) -> Pairs | None:
     """The pairs ahead that one homography (MAGSAC, in the gnomonic plane at their mean
-    direction) holds within OUTLIER_DEG; None under `least` of them."""
+    direction) holds within OUTLIER_DEG, their rays made unit; None under `least` of them.
+    `keys`: the detail each pair was matched from (a matcher's), only its first pair kept."""
+    if keys is not None and len(keys):
+        pairs = pairs[np.sort(np.unique(keys, return_index=True)[1])]
     if len(pairs) < least:
         return None
-    rays = _unit(pairs.rays)
-    mean = _unit(rays.mean(axis=0))
-    g = _gnomonic(_frame_at(mean), rays)
-    keep = np.isfinite(g).all(axis=1) & (rays @ mean > AHEAD)
+    pairs = Pairs(pairs.uv, _unit(pairs.rays), pairs.source)
+    mean = _unit(pairs.rays.mean(axis=0))
+    g = _gnomonic(_frame_at(mean), pairs.rays)
+    keep = np.isfinite(g).all(axis=1) & (pairs.rays @ mean > AHEAD)
     pairs, g = pairs[keep], g[keep]
     if len(pairs) < least:
         return None
@@ -146,13 +149,18 @@ def _distinct(rounded: np.ndarray) -> int:
 def carry(home: Pairs, today: TodayPairs) -> Pairs:
     """The home's pairs carried to another panorama: each direction through one homography of
     today's matches within NEAR_DEG of it (MAGSAC within LOCAL_DEG), kept where LOCAL_MIN
-    distinct matches agree; its source renamed as CARRIED says."""
+    distinct matches agree; its source renamed as CARRIED says (a home pair is `own_old` or
+    `own_new`)."""
+    unknown = set(home.source) - set(CARRIED)
+    if unknown:
+        raise ValueError(f"home pairs carried from {sorted(unknown)}: only {sorted(CARRIED)}")
+    today = TodayPairs(_unit(today.a), _unit(today.b))
     tree = cKDTree(today.a)
     ra, rb = np.round(today.a, 4), np.round(today.b, 4)
     chord = 2 * math.sin(math.radians(NEAR_DEG) / 2)
     tol = math.tan(math.radians(LOCAL_DEG))
     out = np.full((len(home), 3), np.nan)
-    for i, d in enumerate(home.rays):
+    for i, d in enumerate(_unit(home.rays)):
         near = tree.query_ball_point(d, chord)
         a, b = today.a[near], today.b[near]
         if len(near) < LOCAL_MIN or min(_distinct(ra[near]), _distinct(rb[near])) < LOCAL_MIN:
@@ -172,15 +180,17 @@ def carry(home: Pairs, today: TodayPairs) -> Pairs:
     return Pairs(home.uv[ok], out[ok], np.array([CARRIED[s] for s in home.source[ok]], object))
 
 
-def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray:
+def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray | None:
     """The 3×3 from the photo (pixel-proportional) to world directions, fitted in the gnomonic
-    plane at `c`."""
+    plane at `c`; None when the points span nothing (no similarity through them)."""
     frame = _frame_at(c)
     g = _gnomonic(frame, rays)
     z, gz = xy[:, 0] + 1j * xy[:, 1], g[:, 0] + 1j * g[:, 1]
     (a0, b0), *_ = np.linalg.lstsq(np.column_stack([z, np.ones(len(z))]), gz, rcond=None)
     start = np.array([a0.real, -a0.imag, b0.real, a0.imag, a0.real, b0.imag, 0.0, 0.0])
     scale, pull = abs(a0), SIM_PULL * math.sqrt(len(xy))
+    if not scale > 1e-9:
+        return None
     xy1 = np.column_stack([xy, np.ones(len(xy))])
 
     def off(t: np.ndarray) -> np.ndarray:
@@ -193,11 +203,12 @@ def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray:
     return frame @ np.append(found.x, 1.0).reshape(3, 3)
 
 
-def folds(m: np.ndarray, plate: Crop) -> bool:
-    """Whether the plate crosses the 3×3's horizon: part of it on the far side of the
-    direction of its centre."""
+def folds(m: np.ndarray, plate: Crop, centre: np.ndarray | None = None) -> bool:
+    """Whether the plate crosses the 3×3's horizon: part of it on the far side of `centre`
+    (by default the direction of its centre)."""
     x0, y0, x1, y1 = plate
-    centre = m @ [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]
+    if centre is None:
+        centre = m @ [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]
     u, v = np.meshgrid(np.linspace(x0, x1, FOLD_GRID), np.linspace(y0, y1, FOLD_GRID))
     d = np.column_stack([u.ravel(), v.ravel(), np.ones(u.size)]) @ m.T
     return bool((d @ centre <= 1e-6 * np.linalg.norm(centre)).any())
@@ -218,12 +229,14 @@ def fit_print(pairs: Pairs, plate: Crop, aspect: np.ndarray, axes: np.ndarray) -
     s = np.diag([aspect[0], aspect[1], 1.0])
     mean = _unit(rays.mean(axis=0))
     mid = [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]
-    m = _fit_once(xy, rays, mean) @ s
-    centre = m @ mid
+    first = _fit_once(xy, rays, mean)
+    if first is None:
+        return None
+    centre = first @ s @ mid
     centre = _unit(centre * np.sign(centre @ mean))
     m = _fit_once(xy, rays, centre) @ s
     m = m * np.sign((m @ mid) @ centre)
-    if folds(m, plate):
+    if folds(m, plate, centre):  # against the first fit's centre, as tested
         return None
     return axes @ m
 
@@ -243,7 +256,8 @@ def plate_cut(
     hs, ws = scan.shape[:2]
     fx0, fy0, fx1, fy1 = framing or (0.0, 0.0, 1.0, 1.0)
     x0, y0, x1, y1 = round(fx0 * ws), round(fy0 * hs), round(fx1 * ws), round(fy1 * hs)
-    grey = cv2.cvtColor(scan[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY).astype(float)
+    framed = scan[y0:y1, x0:x1]
+    grey = (cv2.cvtColor(framed, cv2.COLOR_BGR2GRAY) if framed.ndim == 3 else framed).astype(float)
     lines = {"top": grey, "bottom": grey[::-1], "left": grey.T, "right": grey.T[::-1]}
     cut = {}
     for side in SIDES:
@@ -258,10 +272,16 @@ def plate_cut(
             k += 1
         k = min(top, k + (safe if k else 0))
         step = np.abs(np.diff(mid[: int(EDGE_MAX * length) + 1], axis=0)).mean(axis=1)
-        e = int(np.argmax(step[2:])) + 2
-        inside = mid[e + 3 : e + 3 + max(10, e)].mean()
-        mount = step[e] > EDGE_STEP * np.median(step) and mid[:e].mean() > inside + PAPER_BRIGHTER
-        edge = e + 1 + safe if mount else 0
+        edge = 0
+        if len(step) > 2:  # a side long enough to show a mount
+            e = int(np.argmax(step[2:])) + 2
+            inside = mid[e + 3 : e + 3 + max(10, e)]
+            mount = (
+                len(inside)
+                and step[e] > EDGE_STEP * np.median(step)
+                and mid[:e].mean() > inside.mean() + PAPER_BRIGHTER
+            )
+            edge = e + 1 + safe if mount else 0
         cut[side] = max(k, (override or {}).get(side, edge))
     plate = (
         round((x0 + cut["left"]) / ws, 4),

@@ -10,7 +10,6 @@ AXES = match.camera_axes(198.0, -8.4, 6.9)  # a panorama leaning, as levelled
 SIZE = (600, 800)  # the scan's height and width
 ASPECT = np.array([800.0, 600.0]) / 800.0
 PLATE = (0.05, 0.04, 0.95, 0.9)
-RNG = np.random.default_rng(1201)
 
 
 def _camera(heading: float, pitch: float, roll: float, focal: float) -> np.ndarray:
@@ -27,13 +26,15 @@ def _camera(heading: float, pitch: float, roll: float, focal: float) -> np.ndarr
 REAL = registration.of("p", _camera(140.0, 6.0, -2.0, 700.0), ViewOf(140.0), AXES)
 
 
-def _grid(n: int = 15, plate=PLATE) -> np.ndarray:
+def _grid(n: int = 15, plate: tuple[float, float, float, float] = PLATE) -> np.ndarray:
     x0, y0, x1, y1 = plate
     u, v = np.meshgrid(np.linspace(x0, x1, n), np.linspace(y0, y1, n))
     return np.column_stack([u.ravel(), v.ravel()])
 
 
-def _pairs(uv: np.ndarray, r: registration.Registration = REAL, source="own_old") -> prints.Pairs:
+def _pairs(
+    uv: np.ndarray, r: registration.Registration = REAL, source: str = "own_old"
+) -> prints.Pairs:
     return prints.Pairs(uv, registration.directions(r, uv), np.full(len(uv), source))
 
 
@@ -51,7 +52,8 @@ def _off(m: np.ndarray, r: registration.Registration = REAL) -> float:
 
 
 def test_fit_round_trips_a_real_registration():
-    m = prints.fit_print(_pairs(RNG.uniform(0.1, 0.85, (120, 2))), PLATE, ASPECT, AXES)
+    rng = np.random.default_rng(1)
+    m = prints.fit_print(_pairs(rng.uniform(0.1, 0.85, (120, 2))), PLATE, ASPECT, AXES)
     assert m is not None
     assert _off(m) <= 0.1
     centre = registration.directions(REAL, np.array([[0.5, 0.47]]))[0]
@@ -59,19 +61,21 @@ def test_fit_round_trips_a_real_registration():
 
 
 def test_fit_tolerates_outliers():
-    pairs = _pairs(RNG.uniform(0.1, 0.85, (150, 2)))
-    bad = RNG.choice(150, 15, replace=False)
+    rng = np.random.default_rng(2)
+    pairs = _pairs(rng.uniform(0.1, 0.85, (150, 2)))
+    bad = rng.choice(150, 15, replace=False)
     rays = pairs.rays.copy()
-    rays[bad] = registration.directions(REAL, RNG.uniform(0.1, 0.85, (15, 2)))
+    rays[bad] = registration.directions(REAL, rng.uniform(0.1, 0.85, (15, 2)))
     m = prints.fit_print(prints.Pairs(pairs.uv, rays, pairs.source), PLATE, ASPECT, AXES)
     assert m is not None
     assert _off(m) <= 0.2
 
 
 def test_points_outside_the_plate_are_left_out():
-    inside = _pairs(RNG.uniform(0.1, 0.85, (60, 2)))
-    wrong = RNG.uniform(0.0, 0.03, (40, 2))  # on the mount, matched to anything
-    far = registration.directions(REAL, RNG.uniform(0.6, 0.9, (40, 2)))
+    rng = np.random.default_rng(3)
+    inside = _pairs(rng.uniform(0.1, 0.85, (60, 2)))
+    wrong = rng.uniform(0.0, 0.03, (40, 2))  # on the mount, matched to anything
+    far = registration.directions(REAL, rng.uniform(0.6, 0.9, (40, 2)))
     pairs = prints.Pairs(
         np.vstack([inside.uv, wrong]),
         np.vstack([inside.rays, far]),
@@ -83,13 +87,19 @@ def test_points_outside_the_plate_are_left_out():
 
 
 def test_too_few_points_is_none():
-    assert prints.fit_print(_pairs(_grid(2)[:5]), PLATE, ASPECT, AXES) is None
+    assert prints.fit_print(_pairs(_grid(3)[:5]), PLATE, ASPECT, AXES) is None
     assert prints.fit_print(_pairs(_grid(3)[:6]), PLATE, ASPECT, AXES) is not None
+
+
+def test_bunched_points_are_none():
+    """Pairs all on one detail span nothing: no print, rather than a failed fit."""
+    one = _pairs(np.repeat([[0.4, 0.5]], 8, axis=0))
+    assert prints.fit_print(one, PLATE, ASPECT, AXES) is None
 
 
 def test_folding_is_none():
     # a print whose far half lies behind the panorama: its points all on the near half
-    tipped = np.array([[1.0, 0.0, -0.5], [0.0, 1.0, -0.5], [-2.0, 0.0, 1.0]])
+    tipped = np.array([[1.0, 0.0, -0.5], [0.0, 1.0, -0.5], [-3.0, 0.0, 1.0]])
     folding = registration.Registration("p", tuple((REAL.matrix @ tipped).ravel()), REAL.view)
     near = _grid(12, (0.05, 0.04, 0.35, 0.9))
     assert prints.folds(folding.matrix, PLATE)
@@ -99,7 +109,7 @@ def test_folding_is_none():
 def test_carry_keeps_agreeing_only():
     turn = match.camera_axes(12.0, 2.0, 1.0)  # from one panorama's directions to another's
     spots = np.array([[0.2, 1.0, 0.1], [-0.3, 1.0, 0.0]])  # today's matches bunch around two
-    a = np.repeat(spots, 30, axis=0) + RNG.normal(scale=0.01, size=(60, 3))
+    a = np.repeat(spots, 30, axis=0) + np.random.default_rng(4).normal(scale=0.01, size=(60, 3))
     a /= np.linalg.norm(a, axis=1, keepdims=True)
     today = prints.TodayPairs(a, a @ turn.T)
     home = prints.Pairs(
@@ -111,6 +121,10 @@ def test_carry_keeps_agreeing_only():
     assert got.source.tolist() == ["carried_old_home", "carried_new_home"]
     assert _deg(got.rays, home.rays[:2] @ turn.T).max() < 0.05
     assert not len(prints.carry(home[2:], today))
+    scaled = prints.Pairs(home.uv, home.rays * 3.0, home.source)  # directions not unit
+    assert len(prints.carry(scaled, prints.TodayPairs(a * 2.0, a @ turn.T))) == 2
+    with pytest.raises(ValueError, match="carried_old_home"):
+        prints.carry(prints.Pairs(home.uv, home.rays, np.full(3, "carried_old_home")), today)
 
 
 def test_dedupe_prefers_own():
@@ -137,6 +151,19 @@ def test_agreeing_drops_pairs_off_the_others():
     wrong = {tuple(p) for p in uv[:20]}
     assert sum(tuple(p) in wrong for p in got.uv) <= 1
     assert prints.agreeing(prints.Pairs(uv[30:37], rays[30:37], np.full(7, "o")), least=8) is None
+    assert np.allclose(np.linalg.norm(got.rays, axis=1), 1.0)
+
+
+def test_agreeing_keeps_one_pair_per_detail():
+    uv = _grid(3)[:7]
+    details = prints.Pairs(uv, registration.directions(REAL, uv) * 2.0, np.full(7, "own_new"))
+    twice = prints.Pairs(np.vstack([uv, uv]), np.vstack([details.rays] * 2), np.full(14, "own_new"))
+    keys = np.r_[np.arange(7), np.arange(7)]
+    assert prints.agreeing(twice, least=8) is not None  # 14 pairs, as matched
+    assert prints.agreeing(twice, least=8, keys=keys) is None  # 7 details
+    got = prints.agreeing(twice, least=6, keys=keys)
+    assert len(got) == 7
+    assert np.allclose(np.linalg.norm(got.rays, axis=1), 1.0)
 
 
 def test_flipped_photo_mirrors_uv():
@@ -148,7 +175,7 @@ def test_flipped_photo_mirrors_uv():
 
 
 def _scan(top: int = 30) -> np.ndarray:
-    scan = RNG.integers(0, 255, (400, 600, 3), dtype=np.uint8)
+    scan = np.random.default_rng(5).integers(0, 255, (400, 600, 3), dtype=np.uint8)
     scan[:top] = 128  # a uniform margin along the top
     return scan
 
@@ -177,3 +204,10 @@ def test_override_wins():
 def test_label_raised_with_the_plate():
     cut = prints.plate_cut(_scan(0), None, (0.0, 0.8, 0.3, 0.95))
     assert cut.label == pytest.approx((0.0, 0.8 - prints.LABEL_UP, 0.3, 1.0))
+
+
+def test_plate_cut_reads_a_grey_scan_and_a_thin_framing():
+    grey = _scan()[:, :, 0]
+    assert prints.plate_cut(grey, None, None) == prints.plate_cut(_scan(), None, None)
+    thin = prints.plate_cut(_scan(0), (0.0, 0.5, 1.0, 0.52), None)
+    assert thin.plate[1] == pytest.approx(0.5)
