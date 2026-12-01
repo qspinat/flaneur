@@ -211,3 +211,58 @@ def test_plate_cut_reads_a_grey_scan_and_a_thin_framing():
     assert prints.plate_cut(grey, None, None) == prints.plate_cut(_scan(), None, None)
     thin = prints.plate_cut(_scan(0), (0.0, 0.5, 1.0, 0.52), None)
     assert thin.plate[1] == pytest.approx(0.5)
+
+
+def test_agreeing_rows_are_the_pairs_agreeing_keeps():
+    rng = np.random.default_rng(1)
+    uv = rng.uniform(0.1, 0.85, (60, 2))
+    rays = (registration.directions(REAL, uv) + rng.normal(scale=0.0005, size=(60, 3))) * 2.0
+    rays[:6] = registration.directions(REAL, rng.uniform(0.1, 0.85, (6, 2)))  # matched wrong
+    keys = np.r_[np.arange(60), np.arange(5)]
+    pairs = prints.Pairs(np.vstack([uv, uv[:5]]), np.vstack([rays, rays[:5]]), np.full(65, "o"))
+    rows = prints.agreeing_rows(pairs, 8, keys)
+    got = prints.agreeing(pairs, 8, keys)
+    assert np.array_equal(got.uv, pairs.uv[rows]) and len(rows) >= 40
+    assert rows.max() < 60 and not set(rows) & set(range(6))  # once a detail, the wrong ones out
+    assert np.allclose(
+        got.rays, pairs.rays[rows] / np.linalg.norm(pairs.rays[rows], axis=1)[:, None]
+    )
+    assert prints.agreeing_rows(pairs[np.arange(7)], 8) is None
+
+
+def _some(n: int, source: str) -> prints.Pairs:
+    uv = _grid(5)[:n]
+    return prints.Pairs(uv, registration.directions(REAL, uv), np.full(n, source))
+
+
+def test_direct_pairs_are_lomag_s_where_enough_agree_else_the_larger():
+    lomag, disk = _some(prints.OWN_LEAST, "own_new"), _some(20, "own_new")
+    assert prints.direct(lomag, disk) is lomag
+    fewer = lomag[np.arange(prints.OWN_LEAST - 1)]
+    assert prints.direct(fewer, disk) is disk
+    assert prints.direct(fewer, disk[np.arange(prints.OWN_LEAST - 1)]) is fewer  # a tie
+    assert prints.direct(None, disk) is disk and prints.direct(None, None) is None
+
+
+def test_points_at_a_copy_are_its_own_first_then_its_home_s_carried_old_then_new():
+    turn = match.camera_axes(12.0, 2.0, 1.0)  # from the home's directions to the copy's
+    a = np.random.default_rng(4).normal(size=(40000, 3))
+    a /= np.linalg.norm(a, axis=1, keepdims=True)
+    centre = registration.directions(REAL, np.array([[0.5, 0.5]]))[0]
+    a = a[a @ centre > np.cos(np.radians(50))]  # around the print
+    today = prints.TodayPairs(a, a @ turn.T)
+    uv = _grid(6)
+    rays = registration.directions(REAL, uv)
+    home = prints.points_at(
+        prints.Pairs(uv[:20], rays[:20], np.full(20, "own_old")),
+        prints.Pairs(uv[20:], rays[20:], np.full(16, "own_new")),
+    )
+    there = prints.Pairs(uv[30:] + 0.001, rays[30:] @ turn.T, np.full(6, "own_new"))
+    got = prints.points_at(None, there, home, today)
+    assert (
+        got.source.tolist()
+        == ["own_new"] * 6 + ["carried_old_home"] * 20 + ["carried_new_home"] * 10
+    )
+    assert _deg(got.rays[6:], rays[:30] @ turn.T).max() < 0.05
+    assert prints.points_at(None, there, home, None).source.tolist() == ["own_new"] * 6
+    assert len(prints.points_at(None, None)) == 0

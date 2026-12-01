@@ -15,9 +15,11 @@ SIZE = (600, 800)  # the photo's height and width, as exported and as matched
 PHOTO = "pm:1"
 
 
-def _sphere(tmp_path, name: str, azimuth=198.0, roll=6.9, pitch=-8.4) -> match.Panorama:
+def _sphere(
+    tmp_path, name: str, azimuth=198.0, roll=6.9, pitch=-8.4, at=(0.0, 0.0)
+) -> match.Panorama:
     """A panorama leaning, as levelled."""
-    return match.Panorama(name, 0.0, 0.0, 0.0, azimuth, tmp_path / f"{name}.jpg", roll, pitch)
+    return match.Panorama(name, *at, 0.0, azimuth, tmp_path / f"{name}.jpg", roll, pitch)
 
 
 def _registration(sphere: match.Panorama, heading=140.0) -> registration.Registration:
@@ -193,7 +195,7 @@ def test_a_photo_is_matched_directly_once_in_every_panorama_it_is_drawn_in(tmp_p
     assert first == [cli.LOMAG] and loaded == first  # LoMa-G enough everywhere: DISK not loaded
     for r in (at_home, there):  # the panorama's own directions, however it leans
         kept = _direct(PHOTO, r.panorama, cli.LOMAG)
-        assert len(kept["keys"]) >= 300
+        assert len(kept["keys"]) >= 300 and len(kept["agree"]) == 300  # one a detail
         assert _deg(kept["rays"], registration.directions(r, kept["uv"])).max() < 0.01
 
 
@@ -397,7 +399,7 @@ def test_a_print_is_fitted_again_only_when_what_it_is_made_from_changes(tmp_path
 
 
 def test_a_copy_no_longer_carried_from_the_answer_that_holds_has_no_print(tmp_path, monkeypatch):
-    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0)
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0, at=(3.0, 4.0))
     at_home, there = _registration(home), _registration(copy, heading=100.0)
     seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
     shown, copies = {PHOTO: _row(at_home)}, {PHOTO: [registration.to_json(there)]}
@@ -405,14 +407,15 @@ def test_a_copy_no_longer_carried_from_the_answer_that_holds_has_no_print(tmp_pa
     _paired(home, copy)
     cli.match_prints()
     cli.fit_prints()
-    before = set(json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"])
+    before = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    assert [(p["home"], p["metres"]) for p in before.values()] == [(True, 0.0), (False, 5.0)]
     shown[PHOTO]["registration"]["view"]["heading"] = 141.0  # placed again: carried a night late
 
     cli.fit_prints()
 
-    assert before == {"h", "c"} and set(json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]) == {
-        "h"
-    }
+    assert set(before) == {"h", "c"} and set(
+        json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    ) == {"h"}
 
 
 def test_prints_are_matched_then_fitted_each_night_after_porter():
@@ -420,3 +423,11 @@ def test_prints_are_matched_then_fitted_each_night_after_porter():
 
     assert steps.index(("tirages-paires",)) == steps.index(("porter",)) + 1
     assert steps.index(("tirages",)) == steps.index(("tirages-paires",)) + 1
+
+
+def test_the_code_a_print_is_made_by_covers_every_helper_it_calls():
+    fitting, matching = cli._used(*cli.PRINT_FITTING), cli._used(*cli.DIRECT_MATCHING)
+
+    assert {"_plate_cuts", "_plate_of", "_read_pair", "_own", "_direct_agreeing"} <= set(fitting)
+    assert {"_matched_directly", "_own", "_features"} <= set(matching)
+    assert "fit_prints" not in fitting and "_shown_in_3d" not in fitting  # what it reads aside

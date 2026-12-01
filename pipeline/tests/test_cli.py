@@ -2208,7 +2208,7 @@ def _registered(tmp_path, monkeypatch, placements: dict, walls: dict, stood: dic
     return made
 
 
-def _copies(tmp_path, monkeypatch, walls: dict, stood: dict) -> None:
+def _kept_standing_copies(tmp_path, monkeypatch, walls: dict, stood: dict) -> None:
     """Two photos placed, each carried to panoramas "a" and "b" (pm:flat not standing at its
     home); the walls around every panorama (`walls`: their top); the copies' standing cameras
     kept as an earlier night stood them (`stood`: (photo, panorama): (flat, parallax, held)),
@@ -2989,7 +2989,7 @@ def test_a_copy_is_drawn_standing_while_its_walls_hold_and_where_it_stands_bette
 ):
     stood = {("pm:1", "a"): (0.006, 0.003, 30), ("pm:1", "b"): (0.006, 0.0055, 30)}
     walls = {"top": 40.0}
-    _copies(tmp_path, monkeypatch, walls, stood)  # at night
+    _kept_standing_copies(tmp_path, monkeypatch, walls, stood)  # at night
     held, carried = _held_and_carried()
 
     drawn = cli._copies_drawn(held, carried)
@@ -3004,7 +3004,7 @@ def test_a_copy_is_drawn_standing_while_its_walls_hold_and_where_it_stands_bette
 
 def test_a_photo_shown_from_a_proposal_said_yes_to_has_no_copy_standing(monkeypatch, tmp_path):
     stood = {("pm:1", p): (0.006, 0.003, 30) for p in "ab"}
-    _copies(tmp_path, monkeypatch, {"top": 40.0}, stood)
+    _kept_standing_copies(tmp_path, monkeypatch, {"top": 40.0}, stood)
     held, carried = _held_and_carried()
     monkeypatch.setattr(cli, "_matches", lambda: {"pm:1": {"inputs": "i", "tried": 3}})  # unplaced
 

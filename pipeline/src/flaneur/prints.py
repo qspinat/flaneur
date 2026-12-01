@@ -102,30 +102,47 @@ def _apply(h: np.ndarray, xy: np.ndarray) -> np.ndarray:
     return p[:, :2] / p[:, 2:]
 
 
-def agreeing(pairs: Pairs, least: int, keys: np.ndarray | None = None) -> Pairs | None:
-    """The pairs ahead that one homography (MAGSAC, in the gnomonic plane at their mean
-    direction) holds within OUTLIER_DEG, their rays made unit; None under `least` of them.
-    `keys`: the detail each pair was matched from (a matcher's), only its first pair kept."""
+def agreeing_rows(pairs: Pairs, least: int, keys: np.ndarray | None = None) -> np.ndarray | None:
+    """The rows of the pairs ahead that one homography (MAGSAC, in the gnomonic plane at their
+    mean direction) holds within OUTLIER_DEG; None under `least` of them. `keys`: the detail
+    each pair was matched from (a matcher's), only its first pair kept."""
+    rows = np.arange(len(pairs))
     if keys is not None and len(keys):
-        pairs = pairs[np.sort(np.unique(keys, return_index=True)[1])]
-    if len(pairs) < least:
+        rows = np.sort(np.unique(keys, return_index=True)[1])
+    if len(rows) < least:
         return None
-    pairs = Pairs(pairs.uv, _unit(pairs.rays), pairs.source)
-    mean = _unit(pairs.rays.mean(axis=0))
-    g = _gnomonic(_frame_at(mean), pairs.rays)
-    keep = np.isfinite(g).all(axis=1) & (pairs.rays @ mean > AHEAD)
-    pairs, g = pairs[keep], g[keep]
-    if len(pairs) < least:
+    rays = _unit(pairs.rays[rows])
+    mean = _unit(rays.mean(axis=0))
+    g = _gnomonic(_frame_at(mean), rays)
+    keep = np.isfinite(g).all(axis=1) & (rays @ mean > AHEAD)
+    rows, g = rows[keep], g[keep]
+    if len(rows) < least:
         return None
     _, mask = cv2.findHomography(
-        pairs.uv.astype(np.float64),
+        pairs.uv[rows].astype(np.float64),
         g.astype(np.float64),
         cv2.USAC_MAGSAC,
         math.tan(math.radians(OUTLIER_DEG)),
     )
     if mask is None or mask.sum() < least:
         return None
-    return pairs[mask.ravel().astype(bool)]
+    return rows[mask.ravel().astype(bool)]
+
+
+def agreeing(pairs: Pairs, least: int, keys: np.ndarray | None = None) -> Pairs | None:
+    """The pairs that agree (see agreeing_rows), their rays made unit; None under `least`."""
+    rows = agreeing_rows(pairs, least, keys)
+    return (
+        None if rows is None else Pairs(pairs.uv[rows], _unit(pairs.rays[rows]), pairs.source[rows])
+    )
+
+
+def direct(lomag: Pairs | None, disk: Pairs | None) -> Pairs | None:
+    """A photo's direct pairs on a panorama, of its two matches' agreeing ones: LoMa-G's where
+    OWN_LEAST agree, else the larger (LoMa-G's on a tie); None without either."""
+    if lomag is not None and len(lomag) >= OWN_LEAST:
+        return lomag
+    return max((p for p in (lomag, disk) if p is not None), key=len, default=None)
 
 
 def dedupe(*parts: Pairs) -> Pairs:
@@ -178,6 +195,22 @@ def carry(home: Pairs, today: TodayPairs) -> Pairs:
         out[i] = _unit(to @ [h[0, 2] / h[2, 2], h[1, 2] / h[2, 2], 1.0])  # where d itself goes
     ok = np.isfinite(out).all(axis=1)
     return Pairs(home.uv[ok], out[ok], np.array([CARRIED[s] for s in home.source[ok]], object))
+
+
+def points_at(
+    own_old: Pairs | None,
+    own_new: Pairs | None,
+    home: Pairs | None = None,
+    today: TodayPairs | None = None,
+) -> Pairs:
+    """A photo's pairs on a panorama, in order of trust (see dedupe): its own (its placement's,
+    then its direct match's), then, on a panorama it is carried to, its `home`'s pairs carried
+    through `today`'s matches between the two (see carry), the placement's first."""
+    parts = [p for p in (own_old, own_new) if p is not None]
+    if home is not None and today is not None and len(home):
+        carried = carry(home, today)
+        parts += [carried[carried.source == s] for s in CARRIED.values()]
+    return dedupe(*parts)
 
 
 def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray | None:
