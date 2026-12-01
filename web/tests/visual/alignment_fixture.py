@@ -12,7 +12,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from fixture_common import OPENING_FOV, laid, pilot
+from fixture_common import OPENING_FOV, PLATE, laid, pilot
 
 from flaneur import match, registration
 
@@ -33,7 +33,7 @@ r, _ = registration.fit(
 )
 seen = registration.ViewOf(heading=r.view.heading, pitch=0.0, fov=fov)  # as "En 3D" opens it
 view = match.perspective(equirect, axes, seen.heading, seen.fov, side, seen.pitch)
-soft, hard = laid(view, [(board, r)], axes, seen)
+soft, hard = laid(view, [(board, r, PLATE, None, False)], axes, seen)
 cv2.imwrite(str(out / "expected.png"), soft)
 cv2.imwrite(str(out / "expected_hard.png"), hard)
 shown = {"panorama": p.id, "registration": registration.to_json(r), "strength": 1, "metres": 0}
@@ -43,7 +43,17 @@ json.dump(
         "lon": p.lon,
         "lat": p.lat,
         "heading": seen.heading,
-        "photos": [{"id": "test:board", "image": "board.png", "colour": "red", "shown": [shown]}],
+        "photos": [
+            {
+                "id": "test:board",
+                "image": "board.png",
+                "colour": "red",
+                "shown": [shown],
+                "plate": PLATE,
+                "label": None,
+                "flipped": False,
+            }
+        ],
     },
     (out / "fixture.json").open("w"),
 )

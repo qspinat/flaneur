@@ -2,7 +2,8 @@
 // a panorama where the pipeline puts them (a checkerboard registered on a leaning panorama, see
 // alignment_fixture.py, or four of them over each other, a home and copies: prints_fixture.py;
 // the page's view against the pipeline's drawing, each board within 2 px, in the same order,
-// its edge soft as the pipeline's), no script
+// cut to its plate (its margin and label never drawn, a flipped one too), its edge soft as
+// the pipeline's), no script
 // error, nothing refused, the credits, a click on the photo opening its card (saying how sure its
 // placement is), a step forward.
 // Usage: node tests/visual/walk3d.mjs <base-url> <fixture-folder> [screenshot-folder]
@@ -26,8 +27,8 @@ await page.route('**/data/scene.json', async (route) => {
   const scene = await (await route.fetch()).json();
   const home = scene.panoramas.find((p) => p.id === fixture.panorama);
   home.image = `panoramas/${fixture.panorama}.jpg`;
-  for (const { id, image, shown } of fixture.photos) {
-    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, flipped: false, shown, status: 'automatic', unchecked_area: true, proposed_marks: false });
+  for (const { id, image, shown, plate, label, flipped } of fixture.photos) {
+    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
   }
   await route.fulfill({ json: scene });
 });
@@ -68,6 +69,8 @@ for colour in sys.argv[4].split(","):
     (dx, dy), _ = cv2.phaseCorrelate(a, b)
     both, either = ((a > 0) & (b > 0)).sum(), ((a > 0) | (b > 0)).sum()
     found[colour] = [round(float(both / max(1, either)), 3), round(abs(dx), 2), round(abs(dy), 2), int(b.sum())]
+hidden = lambda im: int(((im[:,:,2] > 200) & (im[:,:,0] > 200) & (im[:,:,1] < 90)).sum())
+found["hidden"] = [hidden(expected), hidden(shown)]  # a scan's margin, a label: magenta
 band = np.abs(expected.astype(int) - hard.astype(int)).sum(axis=2) > 30  # where the edge is soft
 off = lambda im: float(np.abs(shown.astype(int) - im.astype(int))[band].mean())
 found["edge"] = [int(band.sum()), round(off(expected), 1), round(off(hard), 1)]
@@ -80,6 +83,8 @@ for (const { colour } of fixture.photos) {
   // boards under others show where they should not: the overlap falls
   check(pixels > 1000 && overlap >= 0.6 && Math.hypot(dx, dy) <= 2, `the ${colour} photo lies where the pipeline puts it, in its order (within 2 px)`);
 }
+const [hiddenThere, hiddenHere] = measured.hidden;
+check(hiddenThere === 0 && hiddenHere < 20, `no margin nor label drawn (${hiddenHere} pixels shown)`);
 const [band, soft, hard] = measured.edge;
 console.log(`edge: ${band} pixels, off the soft drawing by ${soft}, off the hard one by ${hard}`);
 check(band > 200 && soft < hard, 'the photos\' edges are soft as the pipeline draws them');

@@ -17,22 +17,46 @@ OPENING_FOV = 72.0
 LEANING = "cf6f0374-23bf-4944-95ac-399b90d77007"  # leans 7°, 8°
 
 
-def board(colour=(0, 0, 255)) -> np.ndarray:
-    """A board of `colour` (BGR) and white squares, 600 × 800."""
+HIDDEN = (255, 0, 255)  # magenta: a scan's margin and its label, never to be drawn
+PLATE = (0.06, 0.08, 0.94, 0.92)  # the plate a board is cut to: a margin all round
+
+
+def board(colour=(0, 0, 255), plate=PLATE, label=None) -> np.ndarray:
+    """A board of `colour` (BGR) and white stripes, 600 × 800: magenta outside its `plate` and
+    on its `label` (shares of it)."""
     white = (np.indices((600, 800)).sum(0) // 50 % 2).astype(bool)
     found = np.empty((600, 800, 3), np.uint8)
     found[white], found[~white] = 255, colour
+    rows, columns = np.indices((600, 800)) + 0.5
+    u, v = columns / 800, rows / 600
+
+    def on(box) -> np.ndarray:
+        return (u >= box[0]) & (u <= box[2]) & (v >= box[1]) & (v <= box[3])
+
+    found[~on(plate) | (on(label) if label else False)] = HIDDEN
     return found
 
 
+def mirrored(box):
+    """A box of a scan, as a flipped photo's registration reads it."""
+    return box and (1 - box[2], box[1], 1 - box[0], box[3])
+
+
 def laid(view: np.ndarray, photos, axes, seen) -> tuple[np.ndarray, np.ndarray]:
-    """The view with the photos ((board, registration), the last on top) laid as the pipeline
-    lays them (registration.composite): with their soft edge, and with a hard one."""
+    """The view with the photos ((scan, registration, plate, label, flipped), the last on top)
+    laid as the pipeline lays them (registration.composite, a flipped one mirrored): with
+    their soft edge, and with a hard one."""
     soft, hard = view, view
-    for image, r in photos:
-        soft = registration.composite(soft, image, r, seen, axes)
+    for image, r, plate, label, flipped in photos:
+        if flipped:
+            image, plate, label = (
+                np.ascontiguousarray(image[:, ::-1]),
+                mirrored(plate),
+                mirrored(label),
+            )
+        soft = registration.composite(soft, image, r, seen, axes, plate, label)
         edge, registration.SOFT_EDGE = registration.SOFT_EDGE, 1e-9
-        hard = registration.composite(hard, image, r, seen, axes)
+        hard = registration.composite(hard, image, r, seen, axes, plate, label)
         registration.SOFT_EDGE = edge
     return soft, hard
 
