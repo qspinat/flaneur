@@ -4881,15 +4881,16 @@ def _prints_holding(
     spheres: dict[str, match.Panorama],
     carried: dict[str, dict],
     confirmed: dict[str, dict],
-) -> dict[str, dict[str, dict]]:
-    """The prints kept (PRINTS) of the photos `shown`, by photo then panorama, those still
-    made from what they are made from now (see _print_made: the photo's image and answer, its
-    copies as `carried`, its placement `confirmed`, its matches, its plate): a photo placed or
-    cropped again since, none until `flaneur tirages` runs again."""
+) -> dict[str, dict]:
+    """The prints kept (PRINTS) of the photos `shown`, by photo (the plate they were cut to,
+    and each panorama's), those still made from what they are made from now (see
+    _print_made: the photo's image and answer, its copies as `carried`, its placement
+    `confirmed`, its matches, its plate): a photo placed or cropped again since, none until
+    `flaneur tirages` runs again."""
     kept = register.load(PRINTS)
     asked, _ = _prints_asked(shown, spheres, carried, confirmed, _today_files())
     return {
-        photo.id: kept[photo.id]["panoramas"]
+        photo.id: {k: kept[photo.id][k] for k in ("plate", "label", "panoramas")}
         for photo, made in asked
         if photo.id in kept and kept[photo.id]["made"] == made
     }
@@ -4935,7 +4936,8 @@ def fit_prints() -> None:
             if photo_id in was:
                 out[photo_id] = was[photo_id]
             continue
-        out[photo_id], redone = {"made": made, "panoramas": fitted}, redone + 1
+        cut = {"plate": list(plate[0].plate), "label": plate[0].label and list(plate[0].label)}
+        out[photo_id], redone = {"made": made, **cut, "panoramas": fitted}, redone + 1
     if failed and not (redone or reused):  # every photo failed: nothing to say it better
         typer.echo(
             f"aucun tirage fait ({failed} photos en échec) : {PRINTS} laissé tel quel", err=True

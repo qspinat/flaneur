@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Viewer } from '@photo-sphere-viewer/core';
-import { PhotoLayer, SOFT_EDGE, flatMatrices } from './photo';
-import type { OldPhoto, Panorama, Shown } from './walk3d';
+import { PhotoLayer, SOFT_EDGE, flatMatrices, worldToViewer } from './photo';
+import { cameraAxes, type OldPhoto, type Panorama, type Shown } from './walk3d';
 
 const PANORAMA: Panorama = { id: 'p1', lon: 2.3466, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '', credit: 0, image: 'p1.jpg', links: [] };
 // a print facing south-east, a little above the horizon (a camera's lens: the photo's [0, 1]² to directions)
@@ -73,6 +73,22 @@ describe('the photos drawn in a panorama', () => {
 
     expect(added).toHaveLength(1);
     expect((added[0].material as THREE.ShaderMaterial).uniforms.toPhoto.value).toBeInstanceOf(THREE.Matrix3);
+  });
+});
+
+describe('a flipped photo cut to its plate', () => {
+  it('is found where the plate, on the scan as it is, shows once mirrored', () => {
+    vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+    const { viewer: v } = viewer();
+    const flipped = { ...photo('a', shown()), flipped: true, plate: [0.5, 0, 1, 1] as [number, number, number, number] };
+    const layer = new PhotoLayer(v, (p) => p.image, 1);
+    layer.stand(PANORAMA, [[flipped, shown()]]);
+    const a = cameraAxes(PANORAMA.azimuth, PANORAMA.pitch, PANORAMA.roll);
+    const { fromPhoto } = flatMatrices(worldToViewer(v, PANORAMA), a, M)!;
+    const toward = (u: number) => new THREE.Vector3(u, 0.5, 1).applyMatrix3(fromPhoto);
+
+    expect(layer.at(toward(0.2))?.id).toBe('a'); // the scan's 0.8: on its plate
+    expect(layer.at(toward(0.8))).toBeNull(); // the scan's 0.2: cut off
   });
 });
 

@@ -57,10 +57,16 @@ def _row(**kw):
     }
 
 
+CUT = {"plate": [0.05, 0.04, 0.95, 0.9], "label": [0.7, 0.8, 0.95, 0.9]}  # as tirages cut it
+
+
 def _build(shown, prints=None):
+    """The scene of the photos `shown`, with their prints (`prints`: by photo, by panorama),
+    each photo's cut to CUT."""
     pictures = [_picture("p1", 2.3466), _picture("p2", 2.3467), _picture("p3", 2.3500)]
     walk = [_photo("pm:1"), _photo("pm:2")]
-    return scene.build3d(pictures, shown, prints or {}, walk)
+    kept = {k: {**CUT, "panoramas": v} for k, v in (prints or {}).items()}
+    return scene.build3d(pictures, shown, kept, walk)
 
 
 def _print(panorama: str, metres: float, fitted: bool = True) -> dict:
@@ -165,3 +171,11 @@ def test_a_photo_says_how_sure_its_placement_is():
         photo["proposed_marks"],
         photo["unsure_sources"],
     ) == ("automatic", True, False, True)
+
+
+def test_a_photo_with_prints_is_drawn_cut_as_they_were_fitted_one_without_as_the_walk_frames_it():
+    built, _ = _build({"pm:1": _row(), "pm:2": _row()}, {"pm:1": {"p1": _print("p1", 0.0)}})
+
+    cut, framed = built["photos"]
+    assert (cut["plate"], cut["label"]) == (CUT["plate"], CUT["label"])
+    assert "plate" not in framed and "label" not in framed

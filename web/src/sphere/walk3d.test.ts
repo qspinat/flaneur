@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bearingOf,
+  framed,
   cameraAxes,
   correction,
   nearestTo,
@@ -142,5 +143,21 @@ describe('statusLabel', () => {
     expect(statusLabel({ ...base, status: 'automatic', unsure_sources: true })).toBe(
       'Placement automatique, pas encore vérifié. Trouvé surtout depuis des panoramas de bénévoles dont la position n\'est pas vérifiée.',
     );
+  });
+});
+
+describe('what of a photo is drawn', () => {
+  it('is the plate its prints were cut to, else the walk’s framing', () => {
+    const [cut, plain] = [photo('a', [1900, 1900], [['p1', 0]]), photo('b', [1900, 1900], [['p1', 0]])];
+    Object.assign(cut, { plate: [0.1, 0.05, 0.9, 0.95], label: null });
+    const walk = [{ id: 'a', plate: [0, 0, 1, 1] }, { id: 'b', plate: [0.02, 0.03, 0.98, 0.9], label: [0.7, 0.8, 0.98, 0.9] }];
+
+    framed([cut, plain], walk as Parameters<typeof framed>[1]);
+
+    expect([cut.plate, cut.label]).toEqual([[0.1, 0.05, 0.9, 0.95], undefined]);
+    expect([plain.plate, plain.label]).toEqual([
+      [0.02, 0.03, 0.98, 0.9],
+      [0.7, 0.8, 0.98, 0.9],
+    ]);
   });
 });

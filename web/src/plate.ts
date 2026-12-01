@@ -5,7 +5,7 @@ export type Box = [number, number, number, number];
 
 export interface Framed {
   plate?: Box;
-  label?: Box;
+  label?: Box | null; // none: no label
 }
 
 const WHOLE: Box = [0, 0, 1, 1];

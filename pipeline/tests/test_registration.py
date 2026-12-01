@@ -251,6 +251,28 @@ def test_the_composite_fades_the_photo_in_over_two_percent_of_each_side():
     assert set(laid[0, 0]) == {0}  # the view outside the photo, as it was
 
 
+def test_the_composite_draws_the_plate_alone_fading_in_from_its_own_sides_its_label_never():
+    r, _ = _fit(SPREAD)
+    plate, label = (0.2, 0.1, 0.8, 0.9), (0.6, 0.7, 0.8, 0.9)  # the label in a corner of it
+    laid = registration.composite(
+        np.zeros((SIDE, SIDE, 3), np.uint8),
+        np.full((600, 800, 3), 255, np.uint8),
+        r,
+        VIEW,
+        TILTED,
+        plate,
+        label,
+    )
+
+    def at(u: float, v: float) -> int:
+        x, y = _onto(np.array([[u, v]]))[0] * SIDE
+        return int(laid[int(y), int(x), 0])
+
+    assert at(0.1, 0.5) == 0 and at(0.5, 0.05) == 0  # the margins out of the plate: not drawn
+    assert 90 <= at(0.2 + 0.01 * 0.6, 0.5) <= 165  # halfway in: 2 % of the plate's own width
+    assert at(0.3, 0.5) == 255 and at(0.7, 0.8) == 0  # inside it; on its label: not drawn
+
+
 def test_the_walk_fades_its_photos_in_as_the_composite():
     photo = Path(__file__).parents[2] / "web" / "src" / "sphere" / "photo.ts"
 

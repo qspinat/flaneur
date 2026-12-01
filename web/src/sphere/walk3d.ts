@@ -37,7 +37,8 @@ export interface Shown {
   metres?: number; // how far its panorama stands from the photo's home (0 there; none before the prints)
 }
 
-/** An Albert-Kahn plate's frame and label (Framed) come from walk.json, set at load (main3d). */
+/** What of it is drawn (Framed): the plate its prints were cut to (from the scene), else an
+ *  Albert-Kahn plate's frame and label (from walk.json): see framed. */
 export interface OldPhoto extends Framed {
   id: string;
   title: string;
@@ -139,6 +140,16 @@ export function shownHere(photos: OldPhoto[], panorama: string, range: [number, 
 
 /** The photos near, in the years chosen, not shown on this panorama: the way to their home. */
 const indexed = new WeakMap<Scene, Map<string, Panorama>>();
+
+/** Each photo of the scene given what of it is drawn: the plate its prints were cut to and
+ *  their label (the scene's, shares of the scan as it is), else the walk's framing of it. */
+export function framed(photos: OldPhoto[], walk: (Framed & { id: string })[]): void {
+  const walked = new Map(walk.map((p) => [p.id, p]));
+  for (const p of photos) {
+    const { plate, label } = p.plate ? p : (walked.get(p.id) ?? {});
+    Object.assign(p, { plate, label: label ?? undefined });
+  }
+}
 
 /** The scene's panoramas by id, made once. */
 function byId(scene: Scene): Map<string, Panorama> {

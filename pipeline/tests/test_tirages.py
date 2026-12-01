@@ -572,5 +572,22 @@ def test_the_walk_takes_the_prints_still_made_from_what_they_are_made_from(tmp_p
     _image(seed=1)  # cropped otherwise since: until tirages runs again
     stale = cli._prints_holding(shown, spheres, cli._carried(shown, {}), {})
 
-    assert holding == {PHOTO: json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]}
+    kept = json.loads(cli.PRINTS.read_text())[PHOTO]
+    assert holding == {PHOTO: {k: kept[k] for k in ("plate", "label", "panoramas")}}
     assert stale == {}
+
+
+def test_a_print_keeps_its_plate_cut_as_the_scan_is_for_a_flipped_photo_too(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home, flipped=True)}, seen=seen)
+    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    cli.PLATE_CUTS.write_text(json.dumps({"photo_id": PHOTO, "side": "left", "pixels": 400}))
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    kept = json.loads(cli.PRINTS.read_text())[PHOTO]
+    assert (kept["plate"], kept["label"]) == ([0.5, 0.0, 1.0, 1.0], None)  # the scan's right half
+    assert kept["panoramas"]["h"]["points"] == 150  # read mirrored: the left half of its points

@@ -71,7 +71,7 @@ export function flatMatrices(
 
 /** From the world (east, north, up) to the viewer's frame, standing in panorama `p` (the
  *  viewer levels it by its correction: see walk3d.correction). */
-function worldToViewer(viewer: Viewer, p: Panorama): THREE.Matrix3 {
+export function worldToViewer(viewer: Viewer, p: Panorama): THREE.Matrix3 {
   const at = (yaw: number, pitch: number) => viewer.dataHelper.sphericalCoordsToVector3({ yaw, pitch }).normalize();
   const [east, north, up] = [at(yawOf(p, 90), 0), at(yawOf(p, 0), 0), at(0, Math.PI / 2)];
   return new THREE.Matrix3().set(east.x, north.x, up.x, east.y, north.y, up.y, east.z, north.z, up.z);

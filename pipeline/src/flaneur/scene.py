@@ -121,19 +121,21 @@ class CameraHeights:
 def build3d(
     pictures: list[Picture],
     shown: dict[str, dict],
-    prints: dict[str, dict[str, dict]],
+    prints: dict[str, dict],
     walk: list[WalkPhoto],
 ) -> tuple[dict, set[str]]:
     """The 3D walk on today's panoramas: every panorama (levelled by the viewer from its
     azimuth, roll and pitch; the next ones along the street, by their index; its credit, by
     its index in `credits`), and each photo placed in one (`shown`: as placed.Placed.for_scene
     gives them, on the image the photo has now), where it shows: by its prints (`prints`: as
-    `flaneur tirages` keeps them, by panorama, those still made from what they are made from
+    `flaneur tirages` keeps them, by photo, those still made from what they are made from
     now), at its home, then on the panoramas it is carried to, the nearest first (`metres`
     from its home: the walk draws the home on top, then the nearest); a print not fitted, no
-    copy there. A photo without prints, or whose home print was not fitted, at its home by its
-    registration. And how sure its placement is. And the panoramas that hold a photo, to
-    copy onto the site. Every photo at full strength, flat: no walls, no camera standing."""
+    copy there; and the plate they were cut to, its label never drawn (shares of the scan, as
+    it is: the walk mirrors them for a flipped photo). A photo without prints, or whose home
+    print was not fitted, at its home by its registration (without prints, as the walk frames
+    it). And how sure its placement is. And the panoramas that hold a photo, to copy onto the
+    site. Every photo at full strength, flat: no walls, no camera standing."""
     by_id = {me.id: me for me in walk}
     known = {p.id for p in pictures}  # a photo or a copy on a panorama gone is left out
     photos, holding = [], set()
@@ -142,7 +144,8 @@ def build3d(
         home = row["registration"]["panorama"]
         if me is None or home not in known:
             continue
-        fitted = {q: p for q, p in prints.get(photo_id, {}).items() if p["registration"]}
+        kept = prints.get(photo_id)
+        fitted = {q: p for q, p in (kept or {}).get("panoramas", {}).items() if p["registration"]}
         at = [(home, fitted.pop(home, {}).get("registration") or row["registration"], 0.0)]
         at += sorted(
             ((q, p["registration"], p["metres"]) for q, p in fitted.items() if q in known),
@@ -163,6 +166,7 @@ def build3d(
                 "image": image_name(me.id),
                 "flipped": row["flipped"],
                 "shown": where,
+                **({"plate": kept["plate"], "label": kept["label"]} if kept else {}),
                 **{k: row[k] for k in ("status", *placed.NOTES)},
             }
         )
