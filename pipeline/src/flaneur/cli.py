@@ -82,6 +82,7 @@ from flaneur import (
 )
 from flaneur.addresses import Addresses
 from flaneur.blocks import Blocks
+from flaneur.crop import Crop
 from flaneur.gazetteer import Gazetteer, angle, to_degrees, to_metres
 from flaneur.panoramas import PANORAMA_HEIGHT_M
 from flaneur.panoramax import Picture
@@ -619,9 +620,18 @@ class _Scenes:
         A pair is matched once: kept the other way round, it is read so (as good: measured
         16/11, a neighbour held out)."""
         if stored := self._stored(home, other):
-            return _read_pair(*stored)
+            path, back = stored
+            with np.load(path) as found:
+                a, b = found["a"].astype(float), found["b"].astype(float)
+            return (b, a) if back else (a, b)
+        path = self._path(home, other)
         with self.lock:
-            rays_a, rays_b = _keep_pair(self._path(home, other), home, other, self.views())
+            rays_a, rays_b = (
+                r.astype(np.float32) for r in depth.matched(home, other, self.views())
+            )
+        if len(rays_a):  # a picture not read: not kept
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(path, lambda out: np.savez(out, a=rays_a, b=rays_b))
         return rays_a.astype(float), rays_b.astype(float)
 
     def make(self, home: match.Panorama) -> facades.Scene | None:
@@ -871,15 +881,12 @@ def _read_pair(path: Path, back: bool) -> tuple[np.ndarray, np.ndarray]:
     return (b, a) if back else (a, b)
 
 
-def _keep_pair(
-    path: Path, home: match.Panorama, other: match.Panorama, views: match.Views
-) -> tuple[np.ndarray, np.ndarray]:
-    """A pair's rays matched (see depth.matched), as float32, kept whole at `path` unless a
-    picture was not read (none then)."""
+def _keep_pair(path: Path, home: match.Panorama, other: match.Panorama, views: match.Views) -> None:
+    """A pair's rays matched (see depth.matched), kept whole at `path` as _Scenes keeps
+    them (float32), unless a picture was not read."""
     rays_a, rays_b = (r.astype(np.float32) for r in depth.matched(home, other, views))
     if len(rays_a):
         write_atomic(path, lambda out: np.savez(out, a=rays_a, b=rays_b))
-    return rays_a, rays_b
 
 
 def _street_facades(features: list[dict]) -> Callable[[float, float], list[facades.Segment]]:
@@ -1038,7 +1045,8 @@ def _names_in(code: CodeType) -> set[str]:
 
 def _used(*roots: Callable | type) -> dict[str, str]:
     """The source of `roots` and of every function and class of this module they use, however
-    deep, by name."""
+    deep, by name. Only names read as globals are followed: a function passed by attribute
+    (`self.method`, `cli.name`) or another module's code is not."""
     sources: dict[str, str] = {}
     todo = [inspect.unwrap(r) for r in roots]
     while todo:
@@ -4579,6 +4587,7 @@ def _to_neighbours(
 
 
 PRINT_MATCHES = DATA / "raw" / "prints"  # each photo shown matched against each panorama it is in
+PRINT_PAIRS = PRINT_MATCHES / "pairs"  # today's pairs made for them only: the walls never see them
 
 
 def _prints_world() -> tuple[dict[str, dict], dict[str, match.Panorama], dict[str, dict]]:
@@ -4603,6 +4612,11 @@ def _own(rays: np.ndarray, axes: np.ndarray) -> np.ndarray:
     return rays @ axes.T
 
 
+def _in_world(own: np.ndarray, axes: np.ndarray) -> np.ndarray:
+    """Directions in a panorama's own picture turned to the world (see _own)."""
+    return own @ axes
+
+
 def _direct_path(photo_id: str, panorama: str, matcher: str) -> Path:
     return PRINT_MATCHES / matcher / f"{pilot.safe_name(photo_id)}__{panorama}.npz"
 
@@ -4621,14 +4635,15 @@ def _direct_made(photo_id: str, panorama: str, matcher: str) -> str:
     return _digest([_image(photo_id), panorama, matcher, _direct_code(matcher)])
 
 
-def _direct_kept(photo_id: str, panorama: str, matcher: str) -> int | None:
-    """How many pairs of a direct match as kept agree (see prints.agreeing_rows); none if it
-    is not made from what it is made from now (see _direct_made). Its pairs are not read."""
+def _direct_kept(photo_id: str, panorama: str, matcher: str) -> tuple[int, str] | None:
+    """How many pairs of a direct match as kept agree (see prints.agreeing_rows), and what
+    they are (hashed); none if it is not made from what it is made from now (see
+    _direct_made). Its pairs are not read."""
     try:
         with np.load(_direct_path(photo_id, panorama, matcher)) as kept:
             if str(kept["made"]) != _direct_made(photo_id, panorama, matcher):
                 return None
-            return len(kept["agree"])
+            return len(kept["agree"]), str(kept["found"])
     except FileNotFoundError:
         return None
 
@@ -4683,18 +4698,24 @@ def _match_directly(
 ) -> None:
     """A photo matched directly against a panorama (see _matched_directly), kept whole in
     PRINT_MATCHES with the rows that agree (see prints.agreeing_rows: one a detail,
-    DIRECT_LEAST at least, else none) and what it was made from (see _direct_made)."""
+    DIRECT_LEAST at least, else none), what they are (hashed: a match made again alike
+    may find others) and what it was made from (see _direct_made). A panorama whose views
+    cannot be had (its picture not read) keeps nothing: an error, tried again next time."""
+    seen = views.of(sphere)
+    if len(seen) != len(match.VIEW_HEADINGS):  # its picture not read: nothing kept
+        raise FileNotFoundError(f"{sphere.path} : pas de vues")
     mine = _features(store, photo_id)
-    keys, rays = _matched_directly(mine, views.of(sphere), views.matcher, sphere)
+    keys, rays = _matched_directly(mine, seen, views.matcher, sphere)
     h, w = mine.size
     uv = mine.keypoints[keys].astype(float) / [w, h]
     pairs = prints.Pairs(uv, rays, np.full(len(uv), "own_new", object))
     agree = prints.agreeing_rows(pairs, prints.DIRECT_LEAST, keys)
     agree = np.empty(0, int) if agree is None else agree
     made = np.array(_direct_made(photo_id, sphere.id, matcher))
+    found = np.array(hashlib.sha1(uv[agree].tobytes() + rays[agree].tobytes()).hexdigest()[:16])
     write_atomic(
         _direct_path(photo_id, sphere.id, matcher),
-        lambda out: np.savez(out, uv=uv, rays=rays, keys=keys, agree=agree, made=made),
+        lambda out: np.savez(out, uv=uv, rays=rays, keys=keys, agree=agree, made=made, found=found),
     )
 
 
@@ -4732,11 +4753,17 @@ def _with_views(
     lomag.released()  # the views' cache holds the matcher in a cycle: only gc frees it
 
 
-def _pair_files() -> dict[frozenset[str], list[tuple[Path, tuple[str, str]]]]:
-    """Today's matches kept (PAIR_MATCHES), by their two panoramas' ids, whatever their
+def _today_files() -> list[dict[frozenset[str], list[tuple[Path, tuple[str, str]]]]]:
+    """Today's matches kept, the walls' (PAIR_MATCHES) then those made for the prints
+    (PRINT_PAIRS), each by their two panoramas' ids (see _pair_files)."""
+    return [_pair_files(PAIR_MATCHES), _pair_files(PRINT_PAIRS)]
+
+
+def _pair_files(folder: Path) -> dict[frozenset[str], list[tuple[Path, tuple[str, str]]]]:
+    """Today's matches kept in `folder`, by their two panoramas' ids, whatever their
     levelling: each file and the levelled names it is named by (see _pair_name)."""
     found: dict[frozenset[str], list[tuple[Path, tuple[str, str]]]] = {}
-    for path, halves in _pair_halves_in(PAIR_MATCHES):
+    for path, halves in _pair_halves_in(folder):
         found.setdefault(frozenset(_named(name)[0] for name in halves), []).append((path, halves))
     return found
 
@@ -4765,18 +4792,27 @@ def match_prints() -> None:
             (p, k)
             for p, k in wanted
             if _direct_kept(k, p, matcher) is None
-            and (matcher == LOMAG or (_direct_kept(k, p, LOMAG) or 0) < prints.OWN_LEAST)
+            and (matcher == LOMAG or (_direct_kept(k, p, LOMAG) or (0,))[0] < prints.OWN_LEAST)
         ]
         if todo:
             match_all = functools.partial(_match_prints_with, matcher, todo, spheres)
             _with_views(matcher, disk, match_all)
-    kept = _pair_files()
-    pairs = sorted({(rs[0]["panorama"], r["panorama"]) for rs in drawn.values() for r in rs[1:]})
-    pairs = [(h, c) for h, c in pairs if {h, c} <= spheres.keys() and frozenset((h, c)) not in kept]
-    for home, copy in pairs:
+    kept = {ids for files in _today_files() for ids in files}  # either way round
+    made = 0
+    for home, copy in sorted(
+        {(rs[0]["panorama"], r["panorama"]) for rs in drawn.values() for r in rs[1:]}
+    ):
+        if (ids := frozenset((home, copy))) in kept or not ids <= spheres.keys():
+            continue
+        kept.add(ids)  # wanted both ways round: made once
         h, c = spheres[home], spheres[copy]
-        _keep_pair(PAIR_MATCHES / _pair_name(_levelled_name(h), _levelled_name(c)), h, c, disk())
-    typer.echo(f"{len(pairs)} paires de panoramas appariées")
+        try:
+            _keep_pair(PRINT_PAIRS / _pair_name(_levelled_name(h), _levelled_name(c)), h, c, disk())
+        except Exception as error:  # this pair left, tried again next time
+            typer.echo(f"{home[:8]} et {copy[:8]} : pas appariés ({error})", err=True)
+            continue
+        made += 1
+    typer.echo(f"{made} paires de panoramas appariées")
 
 
 PRINTS = DATA / "pilot" / "prints.json"  # each photo shown, its print in each panorama it is in
@@ -4846,16 +4882,20 @@ def _own_old(found: tuple | None, sphere: match.Panorama) -> prints.Pairs | None
 
 
 def _today_file(
-    home: match.Panorama, copy: match.Panorama, files: dict
+    home: match.Panorama, copy: match.Panorama, files: Sequence[dict]
 ) -> tuple[Path, tuple[str, str]] | None:
-    """Where today's matches between two panoramas are read (`files`: see _pair_files): kept
-    under their names as levelled now, else the latest kept under another levelling; none if
-    they were never matched."""
-    found = files.get(frozenset((home.id, copy.id)), [])
-    now = {_levelled_name(home), _levelled_name(copy)}
-    if current := [f for f in found if set(f[1]) == now]:
-        return current[0]
-    return max(found, key=lambda f: f[0].stat().st_mtime, default=None)
+    """Where today's matches between two panoramas are read (`files`: see _today_files), in
+    the first folder that keeps them: under their names as levelled now (the home's first),
+    else the latest kept under another levelling (the last name on a tie); none if they
+    were never matched."""
+    now = (_levelled_name(home), _levelled_name(copy))
+    for folder in files:
+        if not (found := folder.get(frozenset((home.id, copy.id)))):
+            continue
+        if current := [f for f in found if set(f[1]) == set(now)]:
+            return min(current, key=lambda f: f[1] != now)
+        return max(found, key=lambda f: (f[0].stat().st_mtime, f[0].name))
+    return None
 
 
 @functools.lru_cache(maxsize=16)  # photos are fitted home by home: a pair read once
@@ -4910,7 +4950,7 @@ def _print_made(
     home = spheres.get(panoramas[0])
     directs = [[p, m, _direct_kept(photo.id, p, m)] for p in panoramas for m in MATCHERS]
     kept = [_today_file(home, spheres[p], files) for p in panoramas[1:] if home and p in spheres]
-    today = [k and k[0].name for k in kept]
+    today = [k and [k[0].parent.name, k[0].name] for k in kept]
     made = [_image(photo.id), _answered_as(photo.row), carried and carried["made"], photo.drawn]
     placement = photo.placement and _registered_as(photo.placement)
     return _digest([*made, photo.cut_by, placement, directs, today, _prints_code()])
@@ -4955,6 +4995,18 @@ def _points_in(
         yield r, pairs.mirrored() if photo.row["flipped"] else pairs
 
 
+def _looking_at(m: np.ndarray, plate: Crop, axes: np.ndarray, fov: float) -> registration.ViewOf:
+    """The view a print is first looked at in: toward its plate's centre under `m` (in the
+    world as the walk levels the panorama: `axes`), `fov` wide; a view the print lies ahead
+    of, whatever view it was placed or carried in."""
+    x0, y0, x1, y1 = plate
+    d = _in_world(m @ [(x0 + x1) / 2, (y0 + y1) / 2, 1.0], axes)
+    d = d / np.linalg.norm(d)
+    heading = math.degrees(math.atan2(d[0], d[1])) % 360
+    pitch = math.degrees(math.asin(np.clip(d[2], -1, 1)))
+    return registration.ViewOf(round(heading, 3), round(pitch, 3), fov)
+
+
 def _print_in(
     photo: _Shown,
     plate: tuple[prints.Cut, np.ndarray],
@@ -4963,10 +5015,11 @@ def _print_in(
     spheres: dict[str, match.Panorama],
 ) -> dict:
     """A photo's print where it is drawn by `r` (see prints.fit_print), as the 3D walk takes
-    it: registered in its view there, with the panorama's axes as the walk levels it (see
-    _shown_axes); whether it is the home, how far its panorama stands from the home's; the
-    points it was fitted to (inside the plate) and where they come from; none (and why) under
-    MIN_POINTS of them or when it folds. `plate`: its cut and aspect (see _plate_of)."""
+    it: registered with the panorama's axes as the walk levels it (see _shown_axes), in a
+    view toward it (see _looking_at, as wide as its view there); whether it is the home, how
+    far its panorama stands from the home's; the points it was fitted to (inside the plate)
+    and where they come from; none (and why) under MIN_POINTS of them or when it folds.
+    `plate`: its cut and aspect (see _plate_of)."""
     sphere, home = spheres.get(r["panorama"]), spheres.get(photo.drawn[0]["panorama"])
     where = {
         "home": r is photo.drawn[0],
@@ -4992,8 +5045,8 @@ def _print_in(
     m = prints.fit_print(pairs, cut.plate, aspect, axes)
     if m is None:
         return {"registration": None, **row, "why": "le tirage se replie"}
-    found = registration.of(sphere.id, m, registration.ViewOf(**r["view"]), axes)
-    return {"registration": registration.to_json(found), **row}
+    view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
+    return {"registration": registration.to_json(registration.of(sphere.id, m, view, axes)), **row}
 
 
 # what a print depends on beside its inputs (see _print_made): these and all they call
@@ -5004,7 +5057,7 @@ PRINT_FITTING = (_plate_cuts, _framings, _plate_of, _points_in, _print_in)
 def _prints_code() -> str:
     """The code a print is fitted by (see PRINT_FITTING), and the modules it fits with,
     hashed."""
-    return _digest([_code_of(*PRINT_FITTING), _hash_of(prints, bridging, registration)])
+    return _digest([_code_of(*PRINT_FITTING), _hash_of(prints, bridging, registration, match)])
 
 
 @app.command("tirages")
@@ -5017,9 +5070,9 @@ def fit_prints() -> None:
     refaites ; aucun modèle."""
     shown, spheres, carried = _prints_world()
     confirmed, cuts, framings = _confirmed_placements(), _plate_cuts(), _framings()
-    files = _pair_files()
+    files = _today_files()
     was = register.load(PRINTS)
-    out, redone = {}, 0
+    out, redone, reused, failed = {}, 0, 0, 0
     drawn_in = _drawn_in(shown, carried)
     for photo_id in sorted(drawn_in, key=lambda k: drawn_in[k][0]["panorama"]):  # home by home
         if not _exported(photo_id).exists():
@@ -5031,17 +5084,25 @@ def fit_prints() -> None:
         try:
             made = _print_made(photo, carried.get(photo_id), spheres, files)
             if (before := was.get(photo_id)) and before["made"] == made:
-                out[photo_id] = before
+                out[photo_id], reused = before, reused + 1
                 continue
             plate = _plate_of(photo)
             fitted = {
                 r["panorama"]: _print_in(photo, plate, r, pairs, spheres)
                 for r, pairs in _points_in(photo, spheres, files)
             }
-        except Exception as error:  # this one left, tried again next time: the others go on
+        except Exception as error:  # kept as it was, tried again next time: the others go on
             typer.echo(f"{photo_id} : pas de tirage ({error})", err=True)
+            failed += 1
+            if photo_id in was:
+                out[photo_id] = was[photo_id]
             continue
         out[photo_id], redone = {"made": made, "panoramas": fitted}, redone + 1
+    if failed and not (redone or reused):  # every photo failed: nothing to say it better
+        typer.echo(
+            f"aucun tirage fait ({failed} photos en échec) : {PRINTS} laissé tel quel", err=True
+        )
+        return
     if out != was:
         write_json(PRINTS, out)
     views = [p for row in out.values() for p in row["panoramas"].values()]
@@ -5110,7 +5171,11 @@ def _surveyed_from(spheres: list[match.Panorama], producer: dict[str, str | None
     time). A file beside the survey's: survey.save writes a bare map by panorama, and its
     format stays."""
     names = {_levelled_name(p) for p in spheres}
-    pairs = sorted(f for f, halves in _pair_halves_in(PAIR_MATCHES) if set(halves) <= names)
+    pairs = sorted(
+        f
+        for f in PAIR_MATCHES.glob(_pair_name("*", "*"))
+        if (halves := _pair_halves(f)) and set(halves) <= names
+    )
     where = sorted(  # by id
         [p.id, producer.get(p.id), round(p.z, 2)]
         + list(poses.poised(p.x, p.y, p.azimuth, p.roll, p.pitch))
@@ -5118,7 +5183,7 @@ def _surveyed_from(spheres: list[match.Panorama], producer: dict[str, str | None
     )
     made = list(zip([f.name for f in pairs], _stamp(pairs), strict=True))
     through = (set_on_survey, _surveyed_from, _in_street_or_not, _fixed_by_colmap)
-    through += (_Scenes._rays, _Scenes._stored, _Scenes._made, _read_pair, _pair_halves_in)
+    through += (_Scenes._rays, _Scenes._stored, _Scenes._made)
     code = [inspect.getsource(f) for f in through] + [_hash_of(survey, depth, poses, placing)]
     return _digest([where, made, _file_hash(FIXES), *code])
 

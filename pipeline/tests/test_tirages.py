@@ -2,6 +2,8 @@
 drawn in (`flaneur tirages-paires`), then fitted there to its own points (`flaneur tirages`)."""
 
 import json
+import os
+from dataclasses import replace
 from types import SimpleNamespace
 
 import cv2
@@ -102,8 +104,8 @@ def _blind() -> list:
     return [nothing] * len(match.VIEW_HEADINGS)
 
 
-def _image(seed: int = 0) -> None:
-    path = cli.WEB_DATA / export.image_name(PHOTO)
+def _image(seed: int = 0, photo: str = PHOTO) -> None:
+    path = cli.WEB_DATA / export.image_name(photo)
     path.parent.mkdir(parents=True, exist_ok=True)
     noise = np.random.default_rng(seed).integers(0, 255, (*SIZE, 3), dtype=np.uint8)
     cv2.imwrite(str(path), noise)
@@ -122,7 +124,7 @@ def _world(tmp_path, monkeypatch, spheres, shown, copies=None, seen=None, uv=Non
         loaded.append(matcher)
         found = (seen or {}).get(matcher, {})
         return SimpleNamespace(
-            matcher=matchers[matcher], of=lambda sphere: found.get(sphere.id) or _blind()
+            matcher=matchers[matcher], of=lambda sphere: found.get(sphere.id, _blind())
         )
 
     for name, value in {
@@ -230,33 +232,56 @@ def test_disk_matches_a_photo_only_where_lomag_keeps_too_few_pairs(tmp_path, mon
     assert len(_direct(PHOTO, "c", cli.DISK)["keys"]) >= 300
 
 
-def test_today_pairs_missing_between_a_home_and_its_copy_are_made_once(tmp_path, monkeypatch):
+def test_today_pairs_missing_are_made_once_a_pair_apart_from_the_walls(
+    tmp_path, monkeypatch, capsys
+):
     home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0)
-    other = _sphere(tmp_path, "o", azimuth=50.0)
-    at_home = _registration(home)
-    seen = {cli.LOMAG: {p.id: _views(p, at_home, _uv()) for p in (home, copy, other)}}
-    shown = {PHOTO: _row(at_home)}
-    copies = {PHOTO: [registration.to_json(_registration(p)) for p in (copy, other)]}
-    _world(tmp_path, monkeypatch, [home, copy, other], shown, copies, seen)
+    other, far = _sphere(tmp_path, "o", azimuth=50.0), _sphere(tmp_path, "x", azimuth=80.0)
+    at_home, there = _registration(home), _registration(copy)
+    shown = {PHOTO: _row(at_home), "pm:2": _row(there)}  # each carried to the other's home
+    copies = {
+        PHOTO: [registration.to_json(_registration(p)) for p in (copy, other, far)],
+        "pm:2": [registration.to_json(at_home)],
+    }
+    _world(tmp_path, monkeypatch, [home, copy, other, far], shown, copies)
+    _image(photo="pm:2")
     turned = cli._levelled_name(_sphere(tmp_path, "o", azimuth=12.5))  # under another levelling
-    kept = cli.PAIR_MATCHES / cli._pair_name(turned, cli._levelled_name(home))
-    kept.parent.mkdir(parents=True)
-    np.savez(kept, a=np.zeros((1, 3)), b=np.zeros((1, 3)))
+    _paired(home, other)
+    (cli.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(other))).rename(
+        cli.PAIR_MATCHES / cli._pair_name(turned, cli._levelled_name(home))
+    )
     made = []
 
     def matched(a, b, views):
-        made.append((a.id, b.id))
+        made.append(frozenset((a.id, b.id)))
+        if "x" in made[-1]:
+            raise MemoryError("trop grand")
         return np.ones((7, 3)), np.ones((7, 3))
 
     monkeypatch.setattr(cli.depth, "matched", matched)
 
     cli.match_prints()
-    cli.match_prints()
+    cli.match_prints()  # the one that failed tried again, the others kept
 
-    assert made == [("h", "c")]
-    path = cli.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(copy))
+    assert made == [{"c", "h"}, {"h", "x"}, {"h", "x"}]
+    assert "x" in capsys.readouterr().err
+    [path] = cli.PRINT_PAIRS.glob("*.npz")  # beside the walls' pairs, never among them
+    assert {cli._named(n)[0] for n in cli._pair_halves(path)} == {"c", "h"}
     with np.load(path) as z:
         assert z["a"].shape == (7, 3) and z["a"].dtype == np.float32
+    assert len(list(cli.PAIR_MATCHES.glob("*.npz"))) == 1
+
+
+def test_a_panorama_whose_views_cannot_be_had_keeps_no_direct_match(tmp_path, monkeypatch, capsys):
+    home = _sphere(tmp_path, "h")
+    seen = {m: {"h": []} for m in cli.MATCHERS}  # its picture not read
+    loaded, _ = _world(tmp_path, monkeypatch, [home], {PHOTO: _row(_registration(home))}, seen=seen)
+
+    cli.match_prints()
+    cli.match_prints()  # tried again
+
+    assert loaded == [cli.LOMAG, cli.DISK] * 2
+    assert not list(cli.PRINT_MATCHES.rglob("*.npz")) and "h" in capsys.readouterr().err
 
 
 # --- tirages ---------------------------------------------------------------------------------
@@ -322,9 +347,11 @@ def _cone(around: np.ndarray, n: int, seed: int = 4) -> np.ndarray:
     return d[d @ around > np.cos(np.radians(40))][:n]
 
 
-@pytest.mark.parametrize("levelled", ["now", "otherwise"])
+@pytest.mark.parametrize(
+    ("levelled", "made_for_prints"), [("now", False), ("otherwise", False), ("now", True)]
+)
 def test_a_copy_s_print_carries_the_home_s_points_through_today_s_matches(
-    tmp_path, monkeypatch, levelled
+    tmp_path, monkeypatch, levelled, made_for_prints
 ):
     home = _sphere(tmp_path, "h")
     copy = _sphere(tmp_path, "c", azimuth=20.0, roll=-3.0, pitch=2.0)  # where the home stands
@@ -340,6 +367,10 @@ def test_a_copy_s_print_carries_the_home_s_points_through_today_s_matches(
         home if levelled == "now" else _sphere(tmp_path, "h", azimuth=12.5, roll=0.25, pitch=-0.5)
     )
     _paired(copy, then, a=own_c @ copy.axes, b=own_h @ then.axes)  # the other way round
+    if made_for_prints:  # by tirages-paires
+        cli.PRINT_PAIRS.mkdir(parents=True)
+        for path in cli.PAIR_MATCHES.glob("*.npz"):
+            path.rename(cli.PRINT_PAIRS / path.name)
     cli.match_prints()
 
     cli.fit_prints()
@@ -431,3 +462,96 @@ def test_the_code_a_print_is_made_by_covers_every_helper_it_calls():
     assert {"_plate_cuts", "_plate_of", "_read_pair", "_own", "_direct_agreeing"} <= set(fitting)
     assert {"_matched_directly", "_own", "_features"} <= set(matching)
     assert "fit_prints" not in fitting and "_shown_in_3d" not in fitting  # what it reads aside
+
+
+def _fitting(monkeypatch) -> list:
+    fitted = []
+    fit = cli.prints.fit_print
+    monkeypatch.setattr(cli.prints, "fit_print", lambda *a: fitted.append(1) or fit(*a))
+    return fitted
+
+
+def test_a_print_is_fitted_again_when_its_direct_match_is_made_again(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    views = _views(home, at_home, _uv())
+    seen = {cli.LOMAG: {"h": views}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.match_prints()
+    fitted = _fitting(monkeypatch)
+    cli.fit_prints()
+    (cli.PRINT_MATCHES / cli.LOMAG / "pm_1__h.npz").unlink()  # lost, matched again alike
+    seen[cli.LOMAG]["h"] = [replace(v, keypoints=v.keypoints + 0.25) for v in views]
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    assert len(fitted) == 2
+
+
+def test_a_photo_that_fails_keeps_its_print_and_none_is_written_when_all_fail(
+    tmp_path, monkeypatch, capsys
+):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.match_prints()
+    plate_of = cli._plate_of
+
+    def unread(photo):
+        raise OSError("illisible")
+
+    monkeypatch.setattr(cli, "_plate_of", unread)
+    cli.fit_prints()
+    nothing = cli.PRINTS.exists()
+    monkeypatch.setattr(cli, "_plate_of", plate_of)
+    cli.fit_prints()
+    kept = cli.PRINTS.read_text()
+    _image(seed=1)  # to fit again
+    monkeypatch.setattr(cli, "_plate_of", unread)
+
+    cli.fit_prints()
+
+    assert not nothing and cli.PRINTS.read_text() == kept
+    assert "illisible" in capsys.readouterr().err
+
+
+def test_a_print_s_view_looks_at_it_whatever_view_it_was_drawn_in(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    row = _row(at_home)
+    row["registration"]["view"] = {"heading": 320.0, "pitch": 5.0, "fov": 60.0}  # behind it
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: row}, seen=seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    found = _printed("h")
+    assert _off(found, at_home) <= 0.1
+    view = found["registration"]["view"]
+    assert abs(view["heading"] - 140.0) < 5 and abs(view["pitch"] - 6.0) < 5 and view["fov"] == 60
+
+
+def _kept_as(tmp_path, *names: str) -> list:
+    paths = [tmp_path / f"{a}{cli.PAIR_SEPARATOR}{b}.npz" for a, b in names]
+    for path in paths:
+        path.write_bytes(b"")
+    return [(path, halves) for path, halves in zip(paths, names, strict=True)]
+
+
+def test_today_s_matches_are_read_home_first_else_the_latest_levelling(tmp_path):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0)
+    now_h, now_c = cli._levelled_name(home), cli._levelled_name(copy)
+    both = _kept_as(tmp_path, (now_c, now_h), (now_h, now_c))
+    older = _kept_as(tmp_path, ("h_1.0_0.00_0.00", now_c), ("h_2.0_0.00_0.00", now_c))
+    for path, _ in older:
+        os.utime(path, (1.0, 1.0))  # written at the same time
+
+    assert cli._today_file(home, copy, [{frozenset("hc"): both}]) == both[1]
+    assert cli._today_file(home, copy, [{frozenset("hc"): older}]) == older[1]  # by name
+    assert cli._today_file(home, copy, [{}, {frozenset("hc"): older}]) == older[1]
+    assert (
+        cli._today_file(home, copy, [{frozenset("hc"): older}, {frozenset("hc"): both}]) == older[1]
+    )
