@@ -3,7 +3,6 @@ user said of it (its status). The 3D walk shows them all, each saying how sure i
 
 from collections.abc import Callable, Sequence, Set
 from dataclasses import asdict, dataclass
-from typing import NamedTuple
 
 from flaneur import bridging, match, placing, registration
 
@@ -46,13 +45,6 @@ class Placed:
         return {k: v for k, v in asdict(self).items() if k not in ("photo_id", "source")}
 
 
-class Registered(NamedTuple):
-    """A placement of match registered (see cli._registrations): the flat fit (none: no
-    panorama fits)."""
-
-    registration: dict | None
-
-
 @dataclass(frozen=True)
 class Matched:
     """A placement of match, or of the chaining (`source`), as the photo is now, as the list
@@ -74,7 +66,7 @@ def build(
     answers: dict[str, dict],
     far: set[str],
     matched: dict[str, Matched],
-    register: Callable[[dict[str, dict]], dict[str, Registered]],
+    register: Callable[[dict[str, dict]], dict[str, dict | None]],
 ) -> dict[str, Placed]:
     """The photos placed: by the placing page's `answers` (on the image each has now), checked;
     else by match, with the user's word, unless answered `far` (no panorama sees it) or
@@ -95,7 +87,7 @@ def build(
             k,
             status,
             m.source,
-            registrations[k].registration,
+            registrations[k],
             m.image,
             unchecked_area=not (seen or m.area_checked),
             proposed_marks=not seen and m.marks == "proposed",

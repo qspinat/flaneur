@@ -77,7 +77,7 @@ def _build(matched, answers=None, far=frozenset(), registered=None):
     def register(placements: dict) -> dict:
         if registered is not None:
             registered.update(placements)
-        return {k: placed.Registered(REG) for k in placements}
+        return {k: REG for k in placements}
 
     return placed.build(answers or {}, set(far), matched, register)
 

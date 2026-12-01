@@ -1,5 +1,7 @@
 """A photo laid in a view by its standing camera, without holes (drawing.composite_standing)."""
 
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
@@ -210,3 +212,56 @@ def test_the_sky_is_never_hidden_from_the_photographer():
     hidden = drawing._hidden(STANDING, scene, rays, metres, ahead, SIDE)
 
     assert not hidden[~np.isfinite(metres)].any()
+
+
+def _scene_of(*walls):
+    return facades.Scene(
+        "p1",
+        (0.0, 0.0, 0.0),
+        -2.5,
+        tuple(facades.Wall(a, b, 10.0, "fitted") for a, b in walls),
+        (),
+        8,
+    )
+
+
+def test_walls_fitted_apart_meet_at_their_corner_in_the_walk():
+    corner = _scene_of(((-10.0, 5.0), (-1.0, 5.0)), ((0.0, 6.0), (0.0, 20.0)))  # 1 m short of it
+
+    shown = drawing.walls_shown(corner)
+
+    assert shown == [[-10.0, 5.0, 0.0, 5.0, 10.0], [0.0, 5.0, 0.0, 20.0, 10.0]]
+
+
+def test_walls_with_a_street_between_stay_apart():
+    across = _scene_of(((-10.0, 5.0), (-3.0, 5.0)), ((3.0, 5.0), (10.0, 5.0)))  # a 6 m street
+
+    assert drawing.walls_shown(across) == [
+        [-10.0, 5.0, -3.0, 5.0, 10.0],
+        [3.0, 5.0, 10.0, 5.0, 10.0],
+    ]
+
+
+def test_only_the_nearest_walls_are_laid_on():
+    many = _scene_of(*(((-1.0, d), (1.0, d)) for d in range(200, 5, -3)))  # 3 m apart
+
+    shown = drawing.walls_shown(many)
+
+    assert len(shown) == drawing.MOST_WALLS
+    assert max(w[1] for w in shown) == 8 + 3 * (drawing.MOST_WALLS - 1)
+
+
+def test_three_walls_ending_near_one_corner_all_meet_at_one_point():
+    corner = _scene_of(
+        ((-10.0, 5.0), (0.0, 5.0)), ((0.6, 5.4), (0.6, 20.0)), ((-0.4, 6.0), (-8.0, 14.0))
+    )
+
+    shown = drawing.walls_shown(corner)
+
+    assert shown[0][2:4] == shown[1][0:2] == shown[2][0:2]
+
+
+def test_the_walk_draws_as_many_walls_as_a_photo_is_laid_on():
+    photo = Path(__file__).parents[2] / "web" / "src" / "sphere" / "photo.ts"
+
+    assert f"const MOST_WALLS = {drawing.MOST_WALLS};" in photo.read_text()

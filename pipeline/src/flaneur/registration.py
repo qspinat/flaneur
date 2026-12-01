@@ -508,18 +508,20 @@ def composite(
         return view_bgr.copy()
     (ph, pw), (vh, vw) = photo_bgr.shape[:2], view_bgr.shape[:2]
     half = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])  # centres to corners
-    to_view = np.diag([vw, vh, 1.0]) @ in_view(r, view, axes)  # [0, 1]² to the view's corners
-    h = np.linalg.inv(half) @ to_view @ np.diag([1 / pw, 1 / ph, 1.0]) @ half
+    h = (
+        np.linalg.inv(half)
+        @ np.diag([vw, vh, 1.0])
+        @ in_view(r, view, axes)
+        @ np.diag([1 / pw, 1 / ph, 1.0])
+        @ half
+    )
     warped = cv2.warpPerspective(photo_bgr, h, (vw, vh), borderMode=cv2.BORDER_REPLICATE)
-    rows, columns = np.mgrid[0:vh, 0:vw]
-    corners = np.stack([columns.ravel() + 0.5, rows.ravel() + 0.5, np.ones(vh * vw)])
-    q = np.linalg.inv(to_view) @ corners  # each view pixel's centre on the photo, [0, 1]²
-    with np.errstate(divide="ignore", invalid="ignore"):
-        u, v = q[0] / q[2], q[1] / q[2]
-        edge = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)) / SOFT_EDGE
-    alpha = np.where(q[2] > 0, np.clip(np.nan_to_num(edge, nan=0.0), 0, 1), 0.0)
+    u, v = ((np.arange(n, dtype=np.float32) + 0.5) / n for n in (pw, ph))
+    ramp = np.minimum(np.minimum(u, 1 - u)[None, :], np.minimum(v, 1 - v)[:, None])
+    ramp = np.clip(ramp / np.float32(SOFT_EDGE), 0, 1)  # on the photo, its pixels' centres
+    alpha = cv2.warpPerspective(ramp, h, (vw, vh), flags=cv2.INTER_LINEAR, borderValue=0)
     alpha = alpha.reshape(vh, vw, *([1] * (view_bgr.ndim - 2)))
-    laid = warped.astype(float) * alpha + view_bgr.astype(float) * (1 - alpha)
+    laid = warped.astype(np.float32) * alpha + view_bgr.astype(np.float32) * (1 - alpha)
     return np.clip(np.rint(laid), 0, 255).astype(view_bgr.dtype)
 
 

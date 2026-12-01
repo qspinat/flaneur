@@ -1,5 +1,6 @@
-"""A photo laid in a view by its standing camera (see registration.Standing), as the 3D walk
-draws it (web/src/sphere/photo.ts, standing.ts): each pixel of the view taken to today's point
+"""A photo laid in a view by its standing camera (see registration.Standing), as the placing
+page previews it (and as the 3D walk drew it before its prints: web/src/sphere/standing.ts):
+each pixel of the view taken to today's point
 along its ray (facades.background: walls, street, over the roofs, the sky), seen by the
 photographer's camera. Nothing is cut hard: a point hidden from the photographer, or where the
 photo would be smeared (a wall seen edge on), weighs less, and the layer is filled (fill: small
@@ -7,16 +8,17 @@ gaps interpolated, large ones fading to the view, the photo's edge soft). An Alb
 its plate only, never the museum's label."""
 
 from dataclasses import replace
+from itertools import combinations
 
 import cv2
 import numpy as np
+from shapely.geometry import LineString, Point
 
 from flaneur import facades, fill, match
 from flaneur.crop import Crop
 from flaneur.registration import Standing, ViewOf
-from flaneur.scene import walls_shown
 
-# as the walk (standing.ts, photo.ts)
+# as the 3D walk drew it (standing.ts, photo.ts)
 STRETCHED = 6.0  # a part of the photo laid this many times larger than the photo as a whole
 HIDDEN = 1.1  # a point this much farther than a wall in the photographer's way is hidden
 FAR_M = 1000.0  # a ray of the photo meeting nothing, framed as this far
@@ -72,9 +74,71 @@ def composite_standing(
     return laid.astype(view_bgr.dtype)
 
 
+MOST_WALLS = 48  # the walls around a panorama a photo is laid on, the nearest
+
+
+def _crossing(one: list[np.ndarray], other: list[np.ndarray]) -> np.ndarray | None:
+    """Where the lines through two walls cross (none: parallel)."""
+    d, e = one[1] - one[0], other[1] - other[0]
+    across = d[0] * e[1] - d[1] * e[0]
+    if abs(across) < 1e-9:
+        return None
+    a = other[0] - one[0]
+    return one[0] + d * (a[0] * e[1] - a[1] * e[0]) / across
+
+
+def _corners(ends: list[list[np.ndarray]]) -> list[list[tuple[int, int]]]:
+    """The ends of different walls within CORNER_M of each other, step by step, in groups (wall,
+    end): each a corner where they all meet."""
+    found = list(range(2 * len(ends)))
+
+    def root(k: int) -> int:
+        while found[k] != k:
+            found[k] = found[found[k]]
+            k = found[k]
+        return k
+
+    for i, j in combinations(range(len(ends)), 2):
+        for ei in (0, 1):
+            for ej in (0, 1):
+                if np.hypot(*(ends[i][ei] - ends[j][ej])) <= facades.CORNER_M:
+                    found[root(2 * i + ei)] = root(2 * j + ej)
+    groups: dict[int, list[tuple[int, int]]] = {}
+    for k in range(len(found)):
+        groups.setdefault(root(k), []).append((k // 2, k % 2))
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def walls_shown(around: facades.Scene) -> list[list[float]]:
+    """A panorama's walls as a photo is laid on them: the MOST_WALLS nearest, ends
+    within CORNER_M of others joined where their lines cross (else at their middle: fitted
+    apart, they meet at a corner and the photo does not tear between them), their ends and top in
+    metres east, north and up from the panorama (to the cm: no Lambert-93 in float32)."""
+    x, y, z = around.origin
+    here = Point(x, y)
+    near = sorted(around.walls, key=lambda w: here.distance(LineString([w.a, w.b])))
+    near = near[:MOST_WALLS]
+    ends = [[np.array(w.a, float), np.array(w.b, float)] for w in near]
+    for group in _corners(ends):
+        lines = {i for i, _ in group}
+        meets = [
+            meet
+            for i, j in combinations(sorted(lines), 2)
+            if (meet := _crossing(ends[i], ends[j])) is not None
+            and all(np.hypot(*(meet - ends[k][e])) <= facades.CORNER_M for k, e in group)
+        ]
+        point = np.mean(meets or [ends[k][e] for k, e in group], axis=0)
+        for k, e in group:
+            ends[k][e] = point.copy()
+    return [
+        [round(float(v), 2) for v in (a[0] - x, a[1] - y, b[0] - x, b[1] - y, w.top - z)]
+        for (a, b), w in zip(ends, near, strict=True)
+    ]
+
+
 def as_walked(around: facades.Scene) -> facades.Scene:
-    """The scene with the walls the 3D walk lays a photo on (scene.walls_shown: the nearest,
-    their corners joined)."""
+    """The scene with the walls a photo is laid on (see walls_shown: the nearest, their
+    corners joined)."""
     x, y, z = around.origin
     walls = tuple(
         facades.Wall((x0 + x, y0 + y), (x1 + x, y1 + y), top + z, "fitted")
@@ -84,7 +148,7 @@ def as_walked(around: facades.Scene) -> facades.Scene:
 
 
 def depth(around: facades.Scene, rays: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """How far along each ray a photo is laid, and whether it is the sky, as the walk lays it."""
+    """How far along each ray a photo is laid, and whether it is the sky (see as_walked)."""
     return facades.background(as_walked(around), rays)
 
 

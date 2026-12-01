@@ -1,8 +1,6 @@
 """The 3D walk's scene: today's panoramas, and the photos placed in them."""
 
-from pathlib import Path
-
-from flaneur import facades, scene
+from flaneur import scene
 from flaneur.export import WalkPhoto
 from flaneur.panoramax import Picture
 
@@ -70,10 +68,7 @@ def _print(panorama: str, metres: float, fitted: bool = True) -> dict:
     m = [0.9, 0.1, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
     return {
         "registration": {**REG, "panorama": panorama, "m": m} if fitted else None,
-        "home": metres == 0,
         "metres": metres,
-        "points": 40,
-        "sources": {"own_new": 40},
     }
 
 
@@ -170,53 +165,3 @@ def test_a_photo_says_how_sure_its_placement_is():
         photo["proposed_marks"],
         photo["unsure_sources"],
     ) == ("automatic", True, False, True)
-
-
-def _scene_of(*walls):
-    return facades.Scene(
-        "p1",
-        (0.0, 0.0, 0.0),
-        -2.5,
-        tuple(facades.Wall(a, b, 10.0, "fitted") for a, b in walls),
-        (),
-        8,
-    )
-
-
-def test_walls_fitted_apart_meet_at_their_corner_in_the_walk():
-    corner = _scene_of(((-10.0, 5.0), (-1.0, 5.0)), ((0.0, 6.0), (0.0, 20.0)))  # 1 m short of it
-
-    shown = scene.walls_shown(corner)
-
-    assert shown == [[-10.0, 5.0, 0.0, 5.0, 10.0], [0.0, 5.0, 0.0, 20.0, 10.0]]
-
-
-def test_walls_with_a_street_between_stay_apart():
-    across = _scene_of(((-10.0, 5.0), (-3.0, 5.0)), ((3.0, 5.0), (10.0, 5.0)))  # a 6 m street
-
-    assert scene.walls_shown(across) == [[-10.0, 5.0, -3.0, 5.0, 10.0], [3.0, 5.0, 10.0, 5.0, 10.0]]
-
-
-def test_only_the_nearest_walls_go_to_the_walk():
-    many = _scene_of(*(((-1.0, d), (1.0, d)) for d in range(200, 5, -3)))  # 3 m apart
-
-    shown = scene.walls_shown(many)
-
-    assert len(shown) == scene.MOST_WALLS
-    assert max(w[1] for w in shown) == 8 + 3 * (scene.MOST_WALLS - 1)
-
-
-def test_three_walls_ending_near_one_corner_all_meet_at_one_point():
-    corner = _scene_of(
-        ((-10.0, 5.0), (0.0, 5.0)), ((0.6, 5.4), (0.6, 20.0)), ((-0.4, 6.0), (-8.0, 14.0))
-    )
-
-    shown = scene.walls_shown(corner)
-
-    assert shown[0][2:4] == shown[1][0:2] == shown[2][0:2]
-
-
-def test_the_walk_draws_as_many_walls_as_the_scene_sends():
-    photo = Path(__file__).parents[2] / "web" / "src" / "sphere" / "photo.ts"
-
-    assert f"const MOST_WALLS = {scene.MOST_WALLS};" in photo.read_text()

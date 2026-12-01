@@ -26,7 +26,6 @@ from flaneur import (
     facades,
     match,
     panoramas,
-    placed,
     placing,
     placings,
     poses,
@@ -2189,7 +2188,7 @@ def test_a_registration_is_flat_alone_its_walls_never_read(monkeypatch, tmp_path
 
     shown = cli._registrations({"pm:1": _kept()})
 
-    assert shown == {"pm:1": placed.Registered(registration.to_json(flat))}
+    assert shown == {"pm:1": registration.to_json(flat)}
     assert set(json.loads(cli.REGISTERED.read_text())["pm:1"]) == {"made", "registration"}
 
 
@@ -2233,9 +2232,7 @@ def test_the_placed_list_is_written_from_the_answers_verdicts_and_matches(monkey
         "_photo_part": lambda photo_id: "",  # each placed from the photo as it is (see "i")
         "_exported": lambda photo_id: exported,
         "_image": lambda photo_id: "h",
-        "_registrations": lambda standing: {
-            k: placed.Registered({"panorama": "p"}) for k in standing
-        },
+        "_registrations": lambda standing: {k: {"panorama": "p"} for k in standing},
         "_kept_store": lambda m, kept: (SimpleNamespace(points=lambda k, i: seen_by.get(k)), "i"),
         "_sure_panoramas": lambda: ({"sure"}, {"sure", "gps"}),  # sure of their pose, known
         "_chained_said_yes": lambda scenes, judged: {
@@ -2298,7 +2295,8 @@ def test_a_match_placement_reaches_the_3d_walk_with_its_status(monkeypatch, tmp_
         "_panoramas": lambda pictures, heights: [],
         "_poised": lambda spheres: {},
         "_carried": lambda shown, now: {},
-        "_prints_holding": lambda shown, spheres, carried: {},
+        "_prints_holding": lambda shown, spheres, carried, confirmed: {},
+        "_confirmed_placements": lambda: {},
         "_shown_in_3d": lambda answering=None: {
             "pm:1": {
                 **row,
@@ -2651,9 +2649,7 @@ def test_proposed_marks_are_said_only_of_a_placement_made_with_them(monkeypatch,
         "_photo_part": lambda photo_id: "h:abcd1234",
         "_exported": lambda photo_id: exported,
         "_image": lambda photo_id: "h",
-        "_registrations": lambda standing: {
-            k: placed.Registered({"panorama": "p"}) for k in standing
-        },
+        "_registrations": lambda standing: {k: {"panorama": "p"} for k in standing},
     }.items():
         monkeypatch.setattr(cli, name, value)
 
@@ -2692,7 +2688,7 @@ def test_a_registration_that_fails_leaves_the_others_and_is_tried_again(monkeypa
     found = cli._registrations({"bad": _kept(), "good": _kept(x=3.0)})
 
     kept = json.loads((tmp_path / "registered.json").read_text())
-    assert found == {"bad": (None,), "good": (None,)} and set(kept) == {"good"}
+    assert found == {"bad": None, "good": None} and set(kept) == {"good"}
 
 
 def test_no_test_watches_or_reads_the_pipeline_s_answers(tmp_path):

@@ -3854,29 +3854,30 @@ def _registered_as(kept: dict) -> str:
     return _digest([kept["inputs"], camera, _registering_code()])
 
 
-def _registrations(standing: dict[str, dict]) -> dict[str, placed.Registered]:
-    """Each placement of match (`standing`: as kept in matches.json) registered on its own in a
-    panorama it was found from (see placed.registered), as the placing page writes registrations;
-    none where none fits. Kept (REGISTERED), made again only when the placement changes."""
+def _registrations(placements: dict[str, dict]) -> dict[str, dict | None]:
+    """Each placement of match (`placements`: as kept in matches.json) registered on its own in
+    a panorama it was found from (see placed.registered), as the placing page writes
+    registrations; none where none fits. Kept (REGISTERED), made again only when the
+    placement changes."""
     was = register.load(REGISTERED)
-    made = {k: _registered_as(m) for k, m in standing.items()}
-    kept = {
-        k: {"made": made[k], "registration": was[k]["registration"]}  # a camera standing: no more
-        for k in standing
+    made = {k: _registered_as(m) for k, m in placements.items()}
+    kept = {  # as made (a row kept with a camera standing loses it: none is drawn)
+        k: {"made": made[k], "registration": was[k]["registration"]}
+        for k in placements
         if was.get(k, {}).get("made") == made[k]
     }
-    if todo := [k for k in standing if k not in kept]:
+    if todo := [k for k in placements if k not in kept]:
         by_id, fixed = _registering_world()
         for k in todo:
             try:
-                found = _register_one(k, standing[k], by_id, fixed)
+                found = _register_one(k, placements[k], by_id, fixed)
             except Exception as error:  # this one left, tried again next time: the others go on
                 typer.echo(f"{k} : pas recalée ({error})", err=True)
                 continue
             kept[k] = {"made": made[k], "registration": found and registration.to_json(found)}
     if kept != was:  # made, or left (no longer placed)
         write_json(REGISTERED, kept)
-    return {k: placed.Registered((kept.get(k) or {}).get("registration")) for k in standing}
+    return {k: (kept.get(k) or {}).get("registration") for k in placements}
 
 
 class _Now(NamedTuple):
@@ -4848,15 +4849,19 @@ PRINT_FITTING = (_plate_cuts, _framings, _plate_of, _points_in, _print_in)
 
 
 def _prints_asked(
-    shown: dict[str, dict], spheres: dict[str, match.Panorama], carried: dict[str, dict]
-) -> tuple[list[dict], list[tuple[_Shown, str | Exception]]]:
-    """Today's matches kept (see _today_files), and each photo shown whose image is at hand,
-    as a print is fitted (see _Shown), home by home, with what its prints are made from now
-    (see _print_made; the error when that cannot be told)."""
-    confirmed, cuts, framings = _confirmed_placements(), _plate_cuts(), _framings()
-    files = _today_files()
+    shown: dict[str, dict],
+    spheres: dict[str, match.Panorama],
+    carried: dict[str, dict],
+    confirmed: dict[str, dict],
+    files: list[dict],
+) -> tuple[list[tuple[_Shown, str]], dict[str, Exception]]:
+    """Each photo shown whose image is at hand, as a print is fitted (see _Shown; `confirmed`:
+    see _confirmed_placements), home by home, with what its prints are made from now (see
+    _print_made; `files`: see _today_files); and the photos where that cannot be told, why."""
+    cuts, framings = _plate_cuts(), _framings()
     drawn_in = _drawn_in(shown, carried)
-    asked: list[tuple[_Shown, str | Exception]] = []
+    asked: list[tuple[_Shown, str]] = []
+    failing: dict[str, Exception] = {}
     for photo_id in sorted(drawn_in, key=lambda k: drawn_in[k][0]["panorama"]):
         if not _exported(photo_id).exists():
             continue
@@ -4867,21 +4872,25 @@ def _prints_asked(
         try:
             asked.append((photo, _print_made(photo, carried.get(photo_id), spheres, files)))
         except Exception as error:  # said where it is fitted (see tirages)
-            asked.append((photo, error))
-    return files, asked
+            failing[photo_id] = error
+    return asked, failing
 
 
 def _prints_holding(
-    shown: dict[str, dict], spheres: dict[str, match.Panorama], carried: dict[str, dict]
+    shown: dict[str, dict],
+    spheres: dict[str, match.Panorama],
+    carried: dict[str, dict],
+    confirmed: dict[str, dict],
 ) -> dict[str, dict[str, dict]]:
     """The prints kept (PRINTS) of the photos `shown`, by photo then panorama, those still
     made from what they are made from now (see _print_made: the photo's image and answer, its
-    copies as `carried`, its matches, its plate): a photo placed or cropped again since, none
-    until `flaneur tirages` runs again."""
+    copies as `carried`, its placement `confirmed`, its matches, its plate): a photo placed or
+    cropped again since, none until `flaneur tirages` runs again."""
     kept = register.load(PRINTS)
+    asked, _ = _prints_asked(shown, spheres, carried, confirmed, _today_files())
     return {
         photo.id: kept[photo.id]["panoramas"]
-        for photo, made in _prints_asked(shown, spheres, carried)[1]
+        for photo, made in asked
         if photo.id in kept and kept[photo.id]["made"] == made
     }
 
@@ -4902,17 +4911,19 @@ def fit_prints() -> None:
     points, ni quand il se replie. Seules les photos dont quelque chose a changé sont
     refaites ; aucun modèle."""
     shown, spheres, carried = _prints_world()
-    files, asked = _prints_asked(shown, spheres, carried)
+    files = _today_files()
+    asked, failing = _prints_asked(shown, spheres, carried, _confirmed_placements(), files)
     was = register.load(PRINTS)
-    out, redone, reused, failed = {}, 0, 0, 0
+    out = {k: was[k] for k in failing if k in was}  # kept as they were, tried again next time
+    for photo_id, error in failing.items():
+        typer.echo(f"{photo_id} : pas de tirage ({error})", err=True)
+    redone, reused, failed = 0, 0, len(failing)
     for photo, made in asked:
         photo_id = photo.id
+        if (before := was.get(photo_id)) and before["made"] == made:
+            out[photo_id], reused = before, reused + 1
+            continue
         try:
-            if isinstance(made, Exception):
-                raise made
-            if (before := was.get(photo_id)) and before["made"] == made:
-                out[photo_id], reused = before, reused + 1
-                continue
             plate = _plate_of(photo)
             fitted = {
                 r["panorama"]: _print_in(photo, plate, r, pairs, spheres)
@@ -5576,7 +5587,8 @@ def _write_scene(answering: tuple) -> None:
     marked = {p["id"] for p in site["photos"] if p["in_3d"]}  # by the export, on its images
     shown = {i: r for i, r in _shown_in_3d(answering).items() if i in marked}
     spheres = {p.id: p for p in _panoramas(pictures, lambda x, y: 0.0)}
-    held = _prints_holding(shown, spheres, _carried(shown, _poised(spheres.values())))
+    carried = _carried(shown, _poised(spheres.values()))
+    held = _prints_holding(shown, spheres, carried, _confirmed_placements())
     built, holding = scene.build3d(
         [p for p in pictures if (PANORAMAS / f"{p.id}.jpg").exists()], shown, held, walk
     )
