@@ -21,6 +21,8 @@ import numpy as np
 from scipy.optimize import least_squares
 from scipy.spatial import cKDTree
 
+from flaneur.crop import Crop
+
 MIN_POINTS = 6  # pairs inside the plate a print is fitted from, at least
 OWN_LEAST = 8  # the placement's own pairs on a panorama, agreeing, at least (else none)
 DIRECT_LEAST = 6  # a direct match's pairs, agreeing, at least (else none)
@@ -37,6 +39,7 @@ LOCAL_MIN = 6  # ... this many distinct ones at least
 UNIFORM_STD, MARGIN_MAX, MARGIN_SAFE, LABEL_UP = 3.0, 0.12, 0.004, 0.035
 EDGE_MAX, EDGE_STEP, PAPER_BRIGHTER = 0.2, 4.0, 10.0
 SIDES = ("top", "bottom", "left", "right")
+CARRIED = {"own_old": "carried_old_home", "own_new": "carried_new_home"}  # home pair -> carried
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,10 @@ class Pairs:
     def __getitem__(self, keep) -> "Pairs":
         return Pairs(self.uv[keep], self.rays[keep], self.source[keep])
 
+    def mirrored(self) -> "Pairs":
+        """The pairs of a flipped photo, as its registration reads it."""
+        return Pairs(np.column_stack([1 - self.uv[:, 0], self.uv[:, 1]]), self.rays, self.source)
+
 
 @dataclass(frozen=True)
 class TodayPairs:
@@ -60,8 +67,8 @@ class TodayPairs:
 
 @dataclass(frozen=True)
 class Cut:
-    plate: tuple[float, float, float, float]  # the scan's share shown (x0, y0, x1, y1)
-    label: tuple[float, float, float, float] | None  # a caption never drawn
+    plate: Crop  # the scan's share shown
+    label: Crop | None  # a caption never drawn
 
     def mirrored(self) -> "Cut":
         """The cut as a flipped photo's registration reads it."""
@@ -103,8 +110,8 @@ def agreeing(pairs: Pairs, least: int) -> Pairs | None:
     rays = _unit(pairs.rays)
     mean = _unit(rays.mean(axis=0))
     g = _gnomonic(_frame_at(mean), rays)
-    pairs = pairs[np.isfinite(g).all(axis=1) & (rays @ mean > AHEAD)]
-    g = g[np.isfinite(g).all(axis=1) & (rays @ mean > AHEAD)]
+    keep = np.isfinite(g).all(axis=1) & (rays @ mean > AHEAD)
+    pairs, g = pairs[keep], g[keep]
     if len(pairs) < least:
         return None
     _, mask = cv2.findHomography(
@@ -132,22 +139,23 @@ def dedupe(*parts: Pairs) -> Pairs:
     return Pairs(uv, rays, source)
 
 
-def _distinct(x: np.ndarray) -> int:
-    return len(np.unique(np.round(x, 4), axis=0))
+def _distinct(rounded: np.ndarray) -> int:
+    return len(np.unique(rounded, axis=0))
 
 
 def carry(home: Pairs, today: TodayPairs) -> Pairs:
     """The home's pairs carried to another panorama: each direction through one homography of
     today's matches within NEAR_DEG of it (MAGSAC within LOCAL_DEG), kept where LOCAL_MIN
-    distinct matches agree; its source renamed `carried_<old|new>_home`."""
+    distinct matches agree; its source renamed as CARRIED says."""
     tree = cKDTree(today.a)
+    ra, rb = np.round(today.a, 4), np.round(today.b, 4)
     chord = 2 * math.sin(math.radians(NEAR_DEG) / 2)
     tol = math.tan(math.radians(LOCAL_DEG))
     out = np.full((len(home), 3), np.nan)
     for i, d in enumerate(home.rays):
         near = tree.query_ball_point(d, chord)
         a, b = today.a[near], today.b[near]
-        if len(near) < LOCAL_MIN or min(_distinct(a), _distinct(b)) < LOCAL_MIN:
+        if len(near) < LOCAL_MIN or min(_distinct(ra[near]), _distinct(rb[near])) < LOCAL_MIN:
             continue
         xa = _gnomonic(_frame_at(d), a)
         to = _frame_at(_unit(b.mean(axis=0)))
@@ -156,13 +164,12 @@ def carry(home: Pairs, today: TodayPairs) -> Pairs:
         if h is None:
             continue
         inl = np.linalg.norm(_apply(h, xa) - xb, axis=1) <= tol
-        if not inl.any() or min(_distinct(a[inl]), _distinct(b[inl])) < LOCAL_MIN:
+        kept = np.asarray(near)[inl]
+        if not inl.any() or min(_distinct(ra[kept]), _distinct(rb[kept])) < LOCAL_MIN:
             continue
-        g = _apply(h, np.zeros((1, 2)))[0]
-        out[i] = _unit(to @ [g[0], g[1], 1.0])
+        out[i] = _unit(to @ [h[0, 2] / h[2, 2], h[1, 2] / h[2, 2], 1.0])  # where d itself goes
     ok = np.isfinite(out).all(axis=1)
-    kind = [str(s).replace("own_", "carried_") + "_home" for s in home.source[ok]]
-    return Pairs(home.uv[ok], out[ok], np.array(kind, dtype=object))
+    return Pairs(home.uv[ok], out[ok], np.array([CARRIED[s] for s in home.source[ok]], object))
 
 
 def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray:
@@ -174,9 +181,11 @@ def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray:
     (a0, b0), *_ = np.linalg.lstsq(np.column_stack([z, np.ones(len(z))]), gz, rcond=None)
     start = np.array([a0.real, -a0.imag, b0.real, a0.imag, a0.real, b0.imag, 0.0, 0.0])
     scale, pull = abs(a0), SIM_PULL * math.sqrt(len(xy))
+    xy1 = np.column_stack([xy, np.ones(len(xy))])
 
     def off(t: np.ndarray) -> np.ndarray:
-        e = (_apply(np.append(t, 1.0).reshape(3, 3), xy) - g).ravel() / HUBER
+        p = xy1 @ np.append(t, 1.0).reshape(3, 3).T
+        e = (p[:, :2] / p[:, 2:] - g).ravel() / HUBER
         similar = [(t[0] - t[4]) / scale, (t[1] + t[3]) / scale, t[6], t[7]]
         return np.r_[e, pull * np.array(similar)]
 
@@ -184,7 +193,7 @@ def _fit_once(xy: np.ndarray, rays: np.ndarray, c: np.ndarray) -> np.ndarray:
     return frame @ np.append(found.x, 1.0).reshape(3, 3)
 
 
-def folds(m: np.ndarray, plate: tuple[float, float, float, float]) -> bool:
+def folds(m: np.ndarray, plate: Crop) -> bool:
     """Whether the plate crosses the 3×3's horizon: part of it on the far side of the
     direction of its centre."""
     x0, y0, x1, y1 = plate
@@ -194,9 +203,7 @@ def folds(m: np.ndarray, plate: tuple[float, float, float, float]) -> bool:
     return bool((d @ centre <= 1e-6 * np.linalg.norm(centre)).any())
 
 
-def fit_print(
-    pairs: Pairs, plate: tuple[float, float, float, float], aspect: np.ndarray, axes: np.ndarray
-) -> np.ndarray | None:
+def fit_print(pairs: Pairs, plate: Crop, aspect: np.ndarray, axes: np.ndarray) -> np.ndarray | None:
     """The registration's matrix (the photo's [0, 1]² to the panorama's own directions) of the
     print fitted to the pairs inside the plate; `aspect` the scan's [width, height] over its
     longer side, `axes` the panorama's levelling (own = axes @ world). None under MIN_POINTS
@@ -210,11 +217,12 @@ def fit_print(
     xy = pairs.uv * aspect
     s = np.diag([aspect[0], aspect[1], 1.0])
     mean = _unit(rays.mean(axis=0))
+    mid = [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]
     m = _fit_once(xy, rays, mean) @ s
-    centre = m @ [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]
+    centre = m @ mid
     centre = _unit(centre * np.sign(centre @ mean))
     m = _fit_once(xy, rays, centre) @ s
-    m = m * np.sign((m @ [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]) @ centre)
+    m = m * np.sign((m @ mid) @ centre)
     if folds(m, plate):
         return None
     return axes @ m
@@ -222,8 +230,8 @@ def fit_print(
 
 def plate_cut(
     scan: np.ndarray,
-    framing: tuple[float, float, float, float] | None,
-    label: tuple[float, float, float, float] | None,
+    framing: Crop | None,
+    label: Crop | None,
     override: dict[str, int] | None = None,
 ) -> Cut:
     """What of a scan (BGR) a print shows: the walk's `framing` (None: the whole scan) less, on
@@ -242,20 +250,19 @@ def plate_cut(
         rows = lines[side]
         length, n = rows.shape
         mid = rows[:, int(0.1 * n) : int(0.9 * n)]
-        std = mid.std(axis=1)
         top = int(MARGIN_MAX * length)
+        std = mid[:top].std(axis=1)
+        safe = round(MARGIN_SAFE * length)
         k = 0
         while k < top and std[k] < UNIFORM_STD:
             k += 1
-        k = min(top, k + (round(MARGIN_SAFE * length) if k else 0))
+        k = min(top, k + (safe if k else 0))
         step = np.abs(np.diff(mid[: int(EDGE_MAX * length) + 1], axis=0)).mean(axis=1)
         e = int(np.argmax(step[2:])) + 2
         inside = mid[e + 3 : e + 3 + max(10, e)].mean()
         mount = step[e] > EDGE_STEP * np.median(step) and mid[:e].mean() > inside + PAPER_BRIGHTER
-        edge = e + 1 + round(MARGIN_SAFE * length) if mount else 0
-        if override and side in override:
-            edge = override[side]
-        cut[side] = max(k, edge)
+        edge = e + 1 + safe if mount else 0
+        cut[side] = max(k, (override or {}).get(side, edge))
     plate = (
         round((x0 + cut["left"]) / ws, 4),
         round((y0 + cut["top"]) / hs, 4),

@@ -54,13 +54,8 @@ def test_fit_round_trips_a_real_registration():
     m = prints.fit_print(_pairs(RNG.uniform(0.1, 0.85, (120, 2))), PLATE, ASPECT, AXES)
     assert m is not None
     assert _off(m) <= 0.1
-
-
-def test_fit_is_in_the_panoramas_own_frame():
-    m = prints.fit_print(_pairs(_grid()), PLATE, ASPECT, AXES)
     centre = registration.directions(REAL, np.array([[0.5, 0.47]]))[0]
-    assert (m @ [0.5, 0.47, 1.0]) @ centre > 0  # ahead, not its opposite
-    assert _off(m) <= 0.1
+    assert (m @ [0.5, 0.47, 1.0]) @ centre > 0  # in the panorama's own frame, ahead
 
 
 def test_fit_tolerates_outliers():
@@ -139,14 +134,17 @@ def test_agreeing_drops_pairs_off_the_others():
     got = prints.agreeing(prints.Pairs(uv, rays, np.full(200, "own_new")), least=8)
     assert got is not None
     assert len(got) >= 100
-    assert (got.uv[:, None] == uv[None, :20]).all(-1).any(1).sum() <= 1
+    wrong = {tuple(p) for p in uv[:20]}
+    assert sum(tuple(p) in wrong for p in got.uv) <= 1
     assert prints.agreeing(prints.Pairs(uv[30:37], rays[30:37], np.full(7, "o")), least=8) is None
 
 
 def test_flipped_photo_mirrors_uv():
     cut = prints.Cut(plate=(0.1, 0.2, 0.7, 0.9), label=(0.0, 0.8, 0.3, 1.0))
     assert cut.mirrored() == prints.Cut(plate=(0.3, 0.2, 0.9, 0.9), label=(0.7, 0.8, 1.0, 1.0))
-    assert cut.mirrored().mirrored() == cut
+    pairs = _pairs(_grid(4))
+    assert np.allclose(pairs.mirrored().uv, np.column_stack([1 - pairs.uv[:, 0], pairs.uv[:, 1]]))
+    assert np.allclose(pairs.mirrored().mirrored().uv, pairs.uv)
 
 
 def _scan(top: int = 30) -> np.ndarray:
