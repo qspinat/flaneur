@@ -3952,11 +3952,6 @@ def _registered_shown(row: dict) -> placed.Registered:
     return placed.Registered(row.get("registration"), _standing_drawn(row.get("standing") or {}))
 
 
-def _standing_walls(panorama: str) -> facades.Scene | None:
-    """The walls a photo standing off `panorama` is laid on in the 3D walk."""
-    return (home := _standing_home(panorama)) and home.scene
-
-
 class _Home(NamedTuple):
     sphere: match.Panorama
     scene: facades.Scene
@@ -4429,80 +4424,10 @@ def carry_placed() -> None:
     )
 
 
-CARRIED_STANDING = DATA / "pilot" / "carried_standing.json"  # copies laid on walls: no longer made
-COPY_HELD = 10  # held-out pairs a copy's standing camera is judged on, at least
-COPY_GAIN = 0.001  # and how much better than the copy's matrix it lays them (photo diagonals)
-
-
 @functools.cache
 def _carrying_views() -> match.Views:
     """The panoramas' views, a panorama and its neighbours in memory (the matcher loaded once)."""
     return _views(kept=8)
-
-
-@functools.cache
-def _copying_code() -> str:
-    """The code a copy's own pairs and standing camera are found by, hashed (not the code
-    that only chooses which copies or writes them: changing it refits nothing)."""
-    return _digest([inspect.getsource(_stand_one), _hash_of(carrying, bridging)])
-
-
-def _copy_standing(kept: dict) -> dict | None:
-    """A copy's standing camera as kept (CARRIED_STANDING) where it is to be drawn."""
-    return _standing_drawn(kept, COPY_GAIN, COPY_HELD)
-
-
-def _copy_made(carried: dict, copy: dict, registered_as: str, walls: str) -> str:
-    """What a copy's standing camera is made from (CARRIED_STANDING): the photo as carried
-    (`carried`: its row, see _answered_as), the copy, the placement of match (as registered:
-    see _registered_as), the walls of its panorama (see _walls_of), the code, and the least
-    held-out pairs a camera is fitted on (the gain is judged on reading)."""
-    made = [copy["registration"], registered_as, walls, _copying_code(), COPY_HELD]
-    return _digest([carried["made"], *made])
-
-
-def _copies_to_stand(
-    held: dict[str, dict], carried: dict[str, dict], placements: dict[str, dict]
-) -> Iterator[tuple[str, int, str, dict, Callable[[], str | None]]]:
-    """The copies that may stand (CARRIED_STANDING): those of a photo standing in its home
-    panorama (`held`) as match placed it (`placements`, as registered: not a camera proposed
-    and said yes to); each with its place among the photo's copies and what its camera is made
-    from (see _copy_made: worked out when asked, the walls read once a panorama; none for a
-    panorama without walls)."""
-    registered = register.load(REGISTERED)
-    walls = functools.cache(
-        lambda panorama: _walls_of(home) if (home := _standing_home(panorama)) else None
-    )
-    for photo_id, row in held.items():
-        placement = placements.get(photo_id) or {}
-        if not row.get("standing") or photo_id not in carried or "x" not in placement:
-            continue
-        registered_as = _registered_as(placement)
-        if registered.get(photo_id, {}).get("made") != registered_as:  # shown otherwise
-            continue
-        for at, copy in enumerate(carried[photo_id]["copies"]):
-            panorama = copy["registration"]["panorama"]
-
-            def made(photo_id=photo_id, copy=copy, panorama=panorama, registered_as=registered_as):
-                around = walls(panorama)
-                return around and _copy_made(carried[photo_id], copy, registered_as, around)
-
-            yield photo_id, at, panorama, copy, made
-
-
-def _copies_drawn(shown: dict[str, dict], carried: dict[str, dict]) -> dict[str, list[dict]]:
-    """Each photo's copies (see porter) as the 3D walk draws them: with the camera where the
-    photographer stood (CARRIED_STANDING) where it lays the photo better (see
-    _copy_standing) and was made from what the copy and its panorama's walls are now; else its
-    matrix (a wall drawn since: until the next night)."""
-    drawn = {i: list(c["copies"]) for i, c in carried.items()}
-    if not (stood := register.load(CARRIED_STANDING)):
-        return drawn
-    for photo_id, at, panorama, copy, made in _copies_to_stand(shown, carried, _matches()):
-        found = stood.get(photo_id, {}).get(panorama)
-        if found and (camera := _copy_standing(found)) and found["made"] == made():
-            drawn[photo_id][at] = {**copy, "standing": camera}
-    return drawn
 
 
 def _copy_panoramas(holding: set[str], folder: Path) -> None:
@@ -5053,6 +4978,45 @@ def _print_in(
 PRINT_FITTING = (_plate_cuts, _framings, _plate_of, _points_in, _print_in)
 
 
+def _prints_asked(
+    shown: dict[str, dict], spheres: dict[str, match.Panorama], carried: dict[str, dict]
+) -> tuple[list[dict], list[tuple[_Shown, str | Exception]]]:
+    """Today's matches kept (see _today_files), and each photo shown whose image is at hand,
+    as a print is fitted (see _Shown), home by home, with what its prints are made from now
+    (see _print_made; the error when that cannot be told)."""
+    confirmed, cuts, framings = _confirmed_placements(), _plate_cuts(), _framings()
+    files = _today_files()
+    drawn_in = _drawn_in(shown, carried)
+    asked: list[tuple[_Shown, str | Exception]] = []
+    for photo_id in sorted(drawn_in, key=lambda k: drawn_in[k][0]["panorama"]):
+        if not _exported(photo_id).exists():
+            continue
+        cut_by = (*framings.get(photo_id, (None, None)), cuts.get(photo_id))
+        photo = _Shown(
+            photo_id, shown[photo_id], drawn_in[photo_id], confirmed.get(photo_id), cut_by
+        )
+        try:
+            asked.append((photo, _print_made(photo, carried.get(photo_id), spheres, files)))
+        except Exception as error:  # said where it is fitted (see tirages)
+            asked.append((photo, error))
+    return files, asked
+
+
+def _prints_holding(
+    shown: dict[str, dict], spheres: dict[str, match.Panorama], carried: dict[str, dict]
+) -> dict[str, dict[str, dict]]:
+    """The prints kept (PRINTS) of the photos `shown`, by photo then panorama, those still
+    made from what they are made from now (see _print_made: the photo's image and answer, its
+    copies as `carried`, its matches, its plate): a photo placed or cropped again since, none
+    until `flaneur tirages` runs again."""
+    kept = register.load(PRINTS)
+    return {
+        photo.id: kept[photo.id]["panoramas"]
+        for photo, made in _prints_asked(shown, spheres, carried)[1]
+        if photo.id in kept and kept[photo.id]["made"] == made
+    }
+
+
 @functools.cache
 def _prints_code() -> str:
     """The code a print is fitted by (see PRINT_FITTING), and the modules it fits with,
@@ -5069,20 +5033,14 @@ def fit_prints() -> None:
     points, ni quand il se replie. Seules les photos dont quelque chose a changé sont
     refaites ; aucun modèle."""
     shown, spheres, carried = _prints_world()
-    confirmed, cuts, framings = _confirmed_placements(), _plate_cuts(), _framings()
-    files = _today_files()
+    files, asked = _prints_asked(shown, spheres, carried)
     was = register.load(PRINTS)
     out, redone, reused, failed = {}, 0, 0, 0
-    drawn_in = _drawn_in(shown, carried)
-    for photo_id in sorted(drawn_in, key=lambda k: drawn_in[k][0]["panorama"]):  # home by home
-        if not _exported(photo_id).exists():
-            continue
-        cut_by = (*framings.get(photo_id, (None, None)), cuts.get(photo_id))
-        photo = _Shown(
-            photo_id, shown[photo_id], drawn_in[photo_id], confirmed.get(photo_id), cut_by
-        )
+    for photo, made in asked:
+        photo_id = photo.id
         try:
-            made = _print_made(photo, carried.get(photo_id), spheres, files)
+            if isinstance(made, Exception):
+                raise made
             if (before := was.get(photo_id)) and before["made"] == made:
                 out[photo_id], reused = before, reused + 1
                 continue
@@ -5733,9 +5691,10 @@ def place_photos(
 @app.command("scene")
 def write_scene() -> None:
     """Écrit la scène de la balade en 3D : les panoramas d'aujourd'hui, et les photos placées
-    dans l'un d'eux (à la main, ou par `match` et pas refusées : chacune dit son statut), avec
-    leurs copies portées sur les voisins (`flaneur porter`) ; copie sur le site les panoramas
-    qui portent une photo."""
+    dans l'un d'eux (à la main, ou par `match` et pas refusées : chacune dit son statut), en
+    tirages ajustés chez elles et sur les voisins où elles sont portées (`flaneur tirages`) ;
+    sans tirage à jour, chez elles seulement. Copie sur le site les panoramas qui portent une
+    photo."""
     _write_scene(_placing_answers())
 
 
@@ -5747,14 +5706,10 @@ def _write_scene(answering: tuple) -> None:
     site = json.loads((WEB_DATA / "walk.json").read_text())
     marked = {p["id"] for p in site["photos"] if p["in_3d"]}  # by the export, on its images
     shown = {i: r for i, r in _shown_in_3d(answering).items() if i in marked}
-    now = _poised(_panoramas(pictures, lambda x, y: 0.0))
-    copies = _copies_drawn(shown, _carried(shown, now))
+    spheres = {p.id: p for p in _panoramas(pictures, lambda x, y: 0.0)}
+    held = _prints_holding(shown, spheres, _carried(shown, _poised(spheres.values())))
     built, holding = scene.build3d(
-        [p for p in pictures if (PANORAMAS / f"{p.id}.jpg").exists()],
-        shown,
-        copies,
-        walk,
-        _standing_walls,
+        [p for p in pictures if (PANORAMAS / f"{p.id}.jpg").exists()], shown, held, walk
     )
     _copy_panoramas(holding, WEB_DATA / "panoramas")
     in_scene = {p["id"] for p in built["photos"]}

@@ -2,7 +2,6 @@
 in them. And the ground and buildings of today that matching stands panoramas on (Ground,
 CameraHeights, buildings_of): metres east and north of an origin, heights above its ground."""
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -185,39 +184,42 @@ def walls_shown(around: facades.Scene) -> list[list[float]]:
 def build3d(
     pictures: list[Picture],
     shown: dict[str, dict],
-    copies: dict[str, list[dict]],
+    prints: dict[str, dict[str, dict]],
     walk: list[WalkPhoto],
-    walls_of: Callable[[str], facades.Scene | None] = lambda panorama: None,
 ) -> tuple[dict, set[str]]:
     """The 3D walk on today's panoramas: every panorama (levelled by the viewer from its
     azimuth, roll and pitch; the next ones along the street, by their index; its credit, by
     its index in `credits`), and each photo placed in one (`shown`: as placed.Placed.for_scene
-    gives them, on the image the photo has now), where it shows: its home, then its `copies`
-    carried to the neighbours, and how sure its placement is. And the panoramas that hold a
-    photo, to copy onto the site. A photo with a standing camera (see placed.Placed), or a copy
-    with one, is laid on its panorama's walls (`walls_of`), which come with that panorama;
-    without walls, its matrix."""
+    gives them, on the image the photo has now), where it shows: by its prints (`prints`: as
+    `flaneur tirages` keeps them, by panorama, those still made from what they are made from
+    now), at its home, then on the panoramas it is carried to, the nearest first (`metres`
+    from its home: the walk draws the home on top, then the nearest); a print not fitted, no
+    copy there. A photo without prints, or whose home print was not fitted, at its home by its
+    registration. And how sure its placement is. And the panoramas that hold a photo, to
+    copy onto the site. Every photo at full strength, flat: no walls, no camera standing."""
     by_id = {me.id: me for me in walk}
     known = {p.id for p in pictures}  # a photo or a copy on a panorama gone is left out
-    photos, holding, walls = [], set(), {}
+    photos, holding = [], set()
     for photo_id, row in shown.items():
         me = by_id.get(photo_id)
-        if me is None or row["registration"]["panorama"] not in known:
+        home = row["registration"]["panorama"]
+        if me is None or home not in known:
             continue
-        home = {"panorama": row["registration"]["panorama"], "registration": row["registration"]}
-        if row["standing"]:
-            home["standing"] = row["standing"]
-        where = [{**home, "strength": 1.0}] + [
-            {"panorama": c["registration"]["panorama"], **c}
-            for c in copies.get(photo_id, [])
-            if c["registration"]["panorama"] in known
+        kept = prints.get(photo_id, {})
+        at_home = (kept.get(home) or {}).get("registration") or row["registration"]
+        copies = sorted(
+            (p for q, p in kept.items() if q != home and q in known and p["registration"]),
+            key=lambda p: p["metres"],
+        )
+        where = [{"panorama": home, "registration": at_home, "strength": 1.0, "metres": 0.0}] + [
+            {
+                "panorama": p["registration"]["panorama"],
+                "registration": p["registration"],
+                "strength": 1.0,
+                "metres": p["metres"],
+            }
+            for p in copies
         ]
-        for shown_at in where:  # standing, laid on its panorama's walls; without, its matrix
-            if "standing" in shown_at:
-                if (around := walls_of(shown_at["panorama"])) is None:
-                    del shown_at["standing"]
-                else:
-                    walls[shown_at["panorama"]] = around
         holding |= {w["panorama"] for w in where}
         credit = f"{me.photographer}. {me.credit}" + ("; image retournée" if row["flipped"] else "")
         photos.append(
@@ -247,11 +249,6 @@ def build3d(
             "credit": credits.setdefault(panoramax_credit(p), len(credits)),
             "image": f"panoramas/{p.id}.jpg" if p.id in holding else p.sd_url,
             "links": [[index[i], round(b, 1), round(d, 1)] for i, b, d in ways[p.id]],
-            **(
-                {"walls": walls_shown(w), "ground": round(w.ground - w.origin[2], 2)}
-                if (w := walls.get(p.id))
-                else {}
-            ),
         }
         for p in pictures
     ]

@@ -555,3 +555,22 @@ def test_today_s_matches_are_read_home_first_else_the_latest_levelling(tmp_path)
     assert (
         cli._today_file(home, copy, [{frozenset("hc"): older}, {frozenset("hc"): both}]) == older[1]
     )
+
+
+def test_the_walk_takes_the_prints_still_made_from_what_they_are_made_from(tmp_path, monkeypatch):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0, at=(3.0, 4.0))
+    at_home, there = _registration(home), _registration(copy, heading=100.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
+    shown, copies = {PHOTO: _row(at_home)}, {PHOTO: [registration.to_json(there)]}
+    _world(tmp_path, monkeypatch, [home, copy], shown, copies, seen)
+    _paired(home, copy)
+    cli.match_prints()
+    cli.fit_prints()
+    spheres = {p.id: p for p in (home, copy)}
+
+    holding = cli._prints_holding(shown, spheres, cli._carried(shown, {}))
+    _image(seed=1)  # cropped otherwise since: until tirages runs again
+    stale = cli._prints_holding(shown, spheres, cli._carried(shown, {}))
+
+    assert holding == {PHOTO: json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]}
+    assert stale == {}
