@@ -1,5 +1,5 @@
 """A photo laid in a view by its standing camera (see registration.Standing), as the placing
-page previews it (and as the 3D walk drew it before its prints: web/src/sphere/standing.ts):
+page previews it (as the 3D walk drew it before its prints):
 each pixel of the view taken to today's point
 along its ray (facades.background: walls, street, over the roofs, the sky), seen by the
 photographer's camera. Nothing is cut hard: a point hidden from the photographer, or where the
@@ -18,7 +18,7 @@ from flaneur import facades, fill, match
 from flaneur.crop import Crop
 from flaneur.registration import Standing, ViewOf
 
-# as the 3D walk drew it (standing.ts, photo.ts)
+# as the 3D walk drew it before its prints
 STRETCHED = 6.0  # a part of the photo laid this many times larger than the photo as a whole
 HIDDEN = 1.1  # a point this much farther than a wall in the photographer's way is hidden
 FAR_M = 1000.0  # a ray of the photo meeting nothing, framed as this far

@@ -2,10 +2,10 @@
 where the photo has nothing to show there), small gaps are filled from around them and large
 ones fade to the view, and the photo's edge fades softly.
 
-Done the way a graphics chip does it, so that the 3D walk (web/src/sphere/fill.ts) draws the
-same: the layer's levels halve by box averages (mipmaps), each read at a pixel as a texture is
-(bilinear), and pulled back from the coarsest one pixel at a time (push-pull). Its reach is an
-angle, not pixels: a gap looks the same filled or faded at any size of view."""
+Done the way a graphics chip does it (as the 3D walk did before its prints): the layer's levels
+halve by box averages (mipmaps), each read at a pixel as a texture is (bilinear), and pulled back
+from the coarsest one pixel at a time (push-pull). Its reach is an angle, not pixels: a gap looks
+the same filled or faded at any size of view."""
 
 import cv2
 import numpy as np

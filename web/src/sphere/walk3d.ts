@@ -2,7 +2,6 @@
 // without the viewer: where photos show, the way on, the photo of the walk one faces.
 import type { Framed } from '../plate';
 import { shownIn, type Photo } from '../walk';
-import type { Standing, WallRow } from './standing';
 
 export type Link = [index: number, bearing: number, metres: number];
 
@@ -19,8 +18,6 @@ export interface Panorama {
   credit: number; // in Scene.credits
   image: string; // on the site (a photo in it), else on Panoramax
   links: Link[]; // the next ones along the street, by index in Scene.panoramas
-  walls?: WallRow[]; // around it, where a photo stands off it (metres from it)
-  ground?: number; // the street, metres from it (up)
 }
 
 /** An old photo in a panorama: a 3×3 matrix (row by row) from the photo's [0, 1]² to
@@ -31,11 +28,13 @@ export interface Registration {
   view: { heading: number; pitch: number; fov: number };
 }
 
+/** Where a photo shows: a flat print in a panorama (a scene written before the prints may
+ *  also give walls, a ground or a camera standing: ignored, the photo drawn flat). */
 export interface Shown {
   panorama: string;
   registration: Registration;
-  strength: number; // 1 at its home, fading on the neighbours it is carried to
-  standing?: Standing; // the camera where the photographer stood, laid on this panorama's walls (home or copy)
+  strength: number; // 1 (a scene written before the prints: fading on the neighbours)
+  metres?: number; // how far its panorama stands from the photo's home (0 there; none before the prints)
 }
 
 /** An Albert-Kahn plate's frame and label (Framed) come from walk.json, set at load (main3d). */
@@ -124,15 +123,18 @@ export function bearingOf(p: Panorama, yaw: number): number {
   return ((yaw * 180) / Math.PI + p.azimuth + 360) % 360;
 }
 
-/** The photos shown on a panorama, in the years chosen, each with how it shows there, the
- *  strongest last (drawn on top). */
+/** The photos shown on a panorama, in the years chosen, each with how it shows there, in the
+ *  order they are drawn (the last on top): those carried here, the farthest from its home first,
+ *  then those whose home this is. */
 export function shownHere(photos: OldPhoto[], panorama: string, range: [number, number], whole: boolean): [OldPhoto, Shown][] {
   const found: [OldPhoto, Shown][] = [];
   for (const photo of photos) {
     const here = photo.shown.find((s) => s.panorama === panorama);
     if (here && shownIn(photo.years, range, whole)) found.push([photo, here]);
   }
-  return found.sort((a, b) => a[1].strength - b[1].strength);
+  const under = ([photo, here]: [OldPhoto, Shown]) =>
+    photo.shown[0].panorama === panorama ? -1 : (here.metres ?? Number.MAX_VALUE);
+  return found.sort((a, b) => under(b) - under(a));
 }
 
 /** The photos near, in the years chosen, not shown on this panorama: the way to their home. */

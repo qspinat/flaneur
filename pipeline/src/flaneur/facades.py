@@ -30,7 +30,7 @@ NOTHING = -2  # nothing known: the sky, or beyond the walls
 
 GROUND_BAND_M = 0.3  # details this close above the street are the street
 STREET_REACH_M = 50.0  # a ray meets the street this far at most (beyond: nearly level, unsure)
-ROOFS_PAST_M = 2.0  # over the roofs, a wall is met this far past its ends (standing.ts)
+ROOFS_PAST_M = 2.0  # over the roofs, a wall is met this far past its ends
 MOST_POINTS = 12000  # the details a fit is made from, at most (fewer: its draws vary)
 SAMPLES = 300  # pairs of details proposing a line
 PAIR_M = (1.0, 20.0)  # how far apart a pair's details stand
@@ -545,8 +545,8 @@ def in_view(
 
 
 def background(scene: Scene, directions: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """How far along world unit `directions` a photo laid from the scene's camera is drawn, as the
-    3D walk draws it (web/src/sphere/standing.ts, reachOrSky): the nearest wall, else the street
+    """How far along world unit `directions` a photo laid from the scene's camera is drawn (as
+    the placing page's preview draws it, see drawing): the nearest wall, else the street
     (see cast), else, for a ray going up, the wall under it past the roofs (its ends ROOFS_PAST_M
     farther), else infinitely far; and whether it is the sky (neither a wall nor the street)."""
     d = np.asarray(directions, float)

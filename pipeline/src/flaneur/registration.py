@@ -248,8 +248,7 @@ class Standing:
         return np.array([[self.focal, 0.0, cx], [0.0, self.focal, cy], [0.0, 0.0, 1.0]])
 
     def lens_turn(self) -> np.ndarray:
-        """From world directions to the photo's homogeneous pixels: its lens times its turn (the
-        3D walk's lensTurn, standing.ts)."""
+        """From world directions to the photo's homogeneous pixels: its lens times its turn."""
         return self._lens() @ cv2.Rodrigues(np.array(self.turn))[0]
 
     def project(self, world: np.ndarray) -> np.ndarray:

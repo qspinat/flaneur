@@ -1,6 +1,7 @@
 """An old photo registered onto a panorama, worked on in a view cut from it."""
 
 import dataclasses
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -248,6 +249,12 @@ def test_the_composite_fades_the_photo_in_over_two_percent_of_each_side():
     assert across == sorted(across) and across[0] < 30 and across[-2:] == [255, 255]
     assert 90 <= at(0.01, 0.5) <= 165 and 90 <= at(0.5, 0.99) <= 165  # halfway in, each side's
     assert set(laid[0, 0]) == {0}  # the view outside the photo, as it was
+
+
+def test_the_walk_fades_its_photos_in_as_the_composite():
+    photo = Path(__file__).parents[2] / "web" / "src" / "sphere" / "photo.ts"
+
+    assert f"export const SOFT_EDGE = {registration.SOFT_EDGE};" in photo.read_text()
 
 
 def test_a_photo_partly_behind_the_view_is_not_drawn():

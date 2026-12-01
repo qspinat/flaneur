@@ -1,7 +1,5 @@
 """A photo laid in a view by its standing camera, without holes (drawing.composite_standing)."""
 
-from pathlib import Path
-
 import cv2
 import numpy as np
 import pytest
@@ -259,9 +257,3 @@ def test_three_walls_ending_near_one_corner_all_meet_at_one_point():
     shown = drawing.walls_shown(corner)
 
     assert shown[0][2:4] == shown[1][0:2] == shown[2][0:2]
-
-
-def test_the_walk_draws_as_many_walls_as_a_photo_is_laid_on():
-    photo = Path(__file__).parents[2] / "web" / "src" / "sphere" / "photo.ts"
-
-    assert f"const MOST_WALLS = {drawing.MOST_WALLS};" in photo.read_text()

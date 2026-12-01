@@ -22,6 +22,7 @@ function panorama(id: string, lon: number, links: [number, number, number][] = [
   return { id, lon, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '2024-05-01', credit: 0, image: `${id}.jpg`, links };
 }
 
+/** A photo shown on these panoramas ([panorama, metres from its home]), its home first. */
 function photo(id: string, years: [number, number], shown: [string, number][]): OldPhoto {
   return {
     id,
@@ -30,7 +31,7 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
     credit: 'Paris Musées',
     image: `photos/${id}.webp`,
     flipped: false,
-    shown: shown.map(([p, strength]) => ({ panorama: p, registration: { ...REG, panorama: p }, strength })),
+    shown: shown.map(([p, metres]) => ({ panorama: p, registration: { ...REG, panorama: p }, strength: 1, metres })),
     status: 'checked',
     unchecked_area: false,
     proposed_marks: false,
@@ -41,7 +42,13 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
 const SCENE: Scene = {
   credits: ['Panoramax'],
   panoramas: [panorama('p1', 2.3466, [[1, 90, 7]]), panorama('p2', 2.3467, [[0, 270, 7]]), panorama('p3', 2.351)],
-  photos: [photo('a', [1900, 1900], [['p1', 1], ['p2', 0.4]]), photo('b', [1860, 1860], [['p2', 1]]), photo('c', [1910, 1910], [['p1', 0.3]])],
+  photos: [
+    photo('a', [1900, 1900], [['p1', 0], ['p2', 7]]),
+    photo('b', [1860, 1860], [['p2', 0]]),
+    photo('c', [1910, 1910], [['p3', 0], ['p1', 30]]),
+    photo('d', [1905, 1905], [['p3', 0], ['p1', 12]]),
+    photo('f', [1940, 1940], [['p1', 0]]),
+  ],
 };
 
 describe('the 3D walk', () => {
@@ -60,20 +67,26 @@ describe('the 3D walk', () => {
     expect(yawOf(SCENE.panoramas[0], 150)).toBeCloseTo((30 * Math.PI) / 180, 9);
   });
 
-  it('shows the photos carried onto this panorama, in the years, the strongest on top', () => {
+  it('shows the photos on this panorama, in the years, its own on top, then the nearest copies', () => {
     const here = shownHere(SCENE.photos, 'p1', [1890, 1920], false);
 
-    expect(here.map(([p, s]) => [p.id, s.strength])).toEqual([
-      ['c', 0.3],
-      ['a', 1],
-    ]);
-    expect(shownHere(SCENE.photos, 'p1', [1905, 1920], false).map(([p]) => p.id)).toEqual(['c']);
+    expect(here.map(([p]) => p.id)).toEqual(['c', 'd', 'a']); // drawn in this order: the last on top
+    expect(shownHere(SCENE.photos, 'p1', [1908, 1920], false).map(([p]) => p.id)).toEqual(['c']);
+  });
+
+  it('reads a scene written before the prints: laid on walls, it is drawn flat in order', () => {
+    const old = photo('e', [1900, 1900], [['p1', 0]]);
+    const legacy = { ...old, shown: old.shown.map((s) => ({ ...s, strength: 0.4, metres: undefined, standing: { position: [1, 2, 3] } })) };
+    const panoramas = [{ ...panorama('p1', 2.3466), walls: [[0, 5, 9, 5, 12]], ground: -2.5 }];
+    const scene = JSON.parse(JSON.stringify({ ...SCENE, panoramas, photos: [SCENE.photos[3], legacy] })) as Scene;
+
+    expect(shownHere(scene.photos, 'p1', [1890, 1920], false).map(([p]) => p.id)).toEqual(['d', 'e']);
   });
 
   it('points to the photos near whose copies stopped, toward their home', () => {
     const found = pointers(SCENE, SCENE.panoramas[1], [1850, 1950], true);
 
-    expect(found.map((p) => p.photo.id)).toEqual(['c']); // a and b show here; c only on p1
+    expect(found.map((p) => p.photo.id)).toEqual(['f']); // a and b show here; f only on p1
     expect(found[0].bearing).toBeCloseTo(270, 0); // p1 lies west of p2
   });
 
