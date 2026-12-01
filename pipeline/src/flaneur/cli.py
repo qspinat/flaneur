@@ -3857,11 +3857,14 @@ def _registered_as(kept: dict) -> str:
 def _registrations(standing: dict[str, dict]) -> dict[str, placed.Registered]:
     """Each placement of match (`standing`: as kept in matches.json) registered on its own in a
     panorama it was found from (see placed.registered), as the placing page writes registrations;
-    none where none fits. With its standing camera where that lays the photo better (see _stood).
-    Kept (REGISTERED), made again only when the placement changes."""
+    none where none fits. Kept (REGISTERED), made again only when the placement changes."""
     was = register.load(REGISTERED)
     made = {k: _registered_as(m) for k, m in standing.items()}
-    kept = {k: was[k] for k in standing if was.get(k, {}).get("made") == made[k]}
+    kept = {
+        k: {"made": made[k], "registration": was[k]["registration"]}  # a camera standing: no more
+        for k in standing
+        if was.get(k, {}).get("made") == made[k]
+    }
     if todo := [k for k in standing if k not in kept]:
         by_id, fixed = _registering_world()
         for k in todo:
@@ -3871,143 +3874,9 @@ def _registrations(standing: dict[str, dict]) -> dict[str, placed.Registered]:
                 typer.echo(f"{k} : pas recalée ({error})", err=True)
                 continue
             kept[k] = {"made": made[k], "registration": found and registration.to_json(found)}
-    if any(r["registration"] for r in kept.values()):  # the walls read only then
-        kept = _stood(standing, kept)
     if kept != was:  # made, or left (no longer placed)
         write_json(REGISTERED, kept)
-    return {k: _registered_shown(kept.get(k) or {}) for k in standing}
-
-
-def _stood(standing: dict[str, dict], kept: dict[str, dict]) -> dict[str, dict]:
-    """Registered placements (`kept`, see _registrations) given their standing camera (see
-    placing.stood_against_flat) in the panorama registered in: kept with the walls it stood
-    against (see _walls_of), made again when they change (drawn by hand, fitted again)."""
-    out = dict(kept)
-    for k, row in kept.items():
-        if row["registration"] is None:
-            continue
-        home = _standing_home(row["registration"]["panorama"])
-        walls = home and _walls_of(home)
-        if (row.get("standing") or {}).get("walls") == walls:
-            continue
-        try:
-            stood = _stand_one(k, standing[k], home) if home else None
-        except Exception as error:  # this one left, tried again next time: the others go on
-            typer.echo(f"{k} : pas debout ({error})", err=True)
-            continue
-        out[k] = {**row, "standing": {"walls": walls, **_standing_as(stood, home)}}
-    return out
-
-
-def _walls_of(home: "_Home") -> str:
-    """What a standing camera is fitted from, beside its pairs, hashed: the walls and the
-    street around its panorama, from it (see scene.walls_shown), the panorama's levelling
-    (its rays), and the code."""
-    around, sphere = home.scene, home.sphere
-    made = [w.made for w in around.walls]
-    ground = round(around.ground - around.origin[2], 2)
-    levelled = [round(sphere.azimuth, 2), round(sphere.roll, 3), round(sphere.pitch, 3)]
-    return _digest([scene.walls_shown(around), made, ground, levelled, _standing_code()])
-
-
-@functools.cache
-def _standing_code() -> str:
-    """The code a standing camera is fitted and compared by, hashed (not the placing page's)."""
-    fitting = (placing.stood_against_flat, placing._depth, placing._rays)
-    return _digest([inspect.getsource(f) for f in fitting] + [_hash_of(registration, facades)])
-
-
-def _standing_as(stood: placing.Stood | None, home: "_Home | None") -> dict:
-    """A standing camera as kept: placed from its panorama (east, north, up metres: the frame
-    of heights moves as the area grows), its errors held out against the flat fit's (none: not
-    measured) and how many pairs were held out (see _standing_drawn)."""
-    if stood is None or stood.camera is None:
-        return {"camera": None, "held": stood.held if stood else 0}
-    camera = registration.standing_to_json(stood.camera)
-    camera["position"] = [
-        round(a - b, 3) for a, b in zip(camera["position"], home.scene.origin, strict=True)
-    ]
-    errors = {"flat": stood.flat, "parallax": stood.parallax}
-    return {
-        "camera": camera,
-        **{k: round(e, 5) if np.isfinite(e) else None for k, e in errors.items()},
-        "held": stood.held,
-    }
-
-
-def _standing_drawn(kept: dict, gain: float = 0.0, held: int = 0) -> dict | None:
-    """A standing camera as kept (see _standing_as) where it lays the photo better than the flat
-    fit, by `gain` at least (shares of the photo's diagonal), on `held` held-out pairs at least;
-    else none."""
-    flat, parallax = kept.get("flat"), kept.get("parallax")
-    if not kept.get("camera") or None in (flat, parallax) or kept.get("held", held) < held:
-        return None
-    better = flat - parallax >= gain - 1e-9 if gain else parallax < flat  # stored to 1e-5
-    return kept["camera"] if better else None
-
-
-def _registered_shown(row: dict) -> placed.Registered:
-    """A placement's registration, and its standing camera where that lays the photo better
-    than the flat fit (held out, see placing.stood_against_flat)."""
-    return placed.Registered(row.get("registration"), _standing_drawn(row.get("standing") or {}))
-
-
-class _Home(NamedTuple):
-    sphere: match.Panorama
-    scene: facades.Scene
-
-
-@functools.cache  # for one command: the walls read once
-def _standing_homes() -> Callable[[str], _Home | None]:
-    """Each panorama (by id) as matched against, with its walls (see _wall_scenes): where a
-    photo's standing camera is fitted, and laid in the 3D walk."""
-    _, near_by, _ = _matching()
-    walls = _wall_scenes(near_by, _colmap_fixed())
-    by_id = {p.id: p for p in near_by}
-
-    @functools.cache
-    def home(panorama: str) -> _Home | None:
-        around = walls.scene(panorama, None, made_only=True) if panorama in by_id else None
-        return _Home(by_id[panorama], around) if around is not None else None
-
-    return home
-
-
-def _standing_home(panorama: str) -> _Home | None:
-    return _standing_homes()(panorama)
-
-
-def _stand_one(
-    photo_id: str,
-    kept: dict,
-    home: _Home,
-    against: registration.Registration | None = None,
-    again: Callable[[match.Panorama, tuple[int, int]], bridging.Paired | None] | None = None,
-    least: int = 0,
-) -> placing.Stood | None:
-    """A placement's standing camera in a panorama (`home`, with its walls), from the pairs it
-    matched there (see bridging.paired; else `again`: the photo matched again there), scored
-    against the flat fit (see placing.stood_against_flat: `against` a copy's matrix, on
-    `least` held-out pairs at least); none without points or pairs."""
-    if (found := _found_from(photo_id, kept)) is None:
-        return None
-    m, points, observed = found
-    paired = bridging.paired(points, observed, home.sphere, observed.size)
-    if paired is None and again is not None:
-        paired = again(home.sphere, observed.size)
-    if paired is None:
-        return None
-    return placing.stood_against_flat(
-        paired.photo_px,
-        paired.view_px,
-        paired.view,
-        home.sphere,
-        observed.size,
-        home.scene,
-        (m.x, m.y),
-        against=against,
-        least=least,
-    )
+    return {k: placed.Registered((kept.get(k) or {}).get("registration")) for k in standing}
 
 
 class _Now(NamedTuple):

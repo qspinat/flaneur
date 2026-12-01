@@ -55,7 +55,6 @@ def _row(**kw):
         "unchecked_area": False,
         "proposed_marks": False,
         "unsure_sources": False,
-        "standing": None,
         **kw,
     }
 
