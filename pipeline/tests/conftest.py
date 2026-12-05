@@ -70,12 +70,16 @@ def _ask(server, *requests):
 
 @pytest.fixture
 def models_offline(tmp_path, monkeypatch):
-    """Models offline, as the night sets them, and an empty Hugging Face cache: a model
-    missing must be refused (the Hub itself kept offline too, should it be asked)."""
+    """Models offline, as the night sets them: the guard installed (removed after), and an
+    empty Hugging Face cache with the Hub kept offline, as the night's environment has it."""
     from huggingface_hub import constants
 
+    from flaneur import offline
     from flaneur.sources import MODELS_OFFLINE
 
     monkeypatch.setenv(MODELS_OFFLINE, "1")
     monkeypatch.setattr(constants, "HF_HUB_OFFLINE", True)
     monkeypatch.setattr(constants, "HF_HUB_CACHE", str(tmp_path / "hf"))
+    offline.install()
+    yield
+    offline.uninstall()

@@ -58,6 +58,7 @@ from flaneur import (
     level,
     marking,
     match,
+    offline,
     outlines,
     panoramas,
     panoramax,
@@ -90,10 +91,10 @@ from flaneur.panoramax import Picture
 from flaneur.read import read_all
 from flaneur.sources import (
     MODELS_OFFLINE,
+    ModelMissing,
     albert_kahn,
+    models_offline,
     paris_musees,
-    refuse_download,
-    require_cached,
     write_atomic,
     write_json,
 )
@@ -141,6 +142,8 @@ app = typer.Typer(help="Pipeline Flâneur.", no_args_is_help=True)
 def main() -> None:
     """Récolte, lecture, placement et export des photos d'archive de Paris."""
     load_dotenv(ROOT / "pipeline" / ".env")
+    if models_offline():  # the night's steps: a model missing is refused, never downloaded
+        offline.install()
 
 
 @app.command()
@@ -821,18 +824,6 @@ def _details_of(home: match.Panorama, found: list[_Paired]) -> np.ndarray:
     return np.vstack(points) if points else np.empty((0, 3))
 
 
-class _Segmenter(segment.Segmenter):
-    """segment.Segmenter, its model's files looked for first when models are offline (see
-    sources.require_cached): segment.py is part of the walls' key (see _walls_code)."""
-
-    FILES = ("config.json", "preprocessor_config.json", "model.safetensors")  # all it reads
-
-    def _model(self) -> tuple:
-        if self.loaded is None:
-            require_cached(segment.MODEL, self.FILES)
-        return super()._model()
-
-
 def _seeing(
     make: bool, segmenter: segment.Segmenter | None = None
 ) -> Callable[[match.Panorama, np.ndarray], np.ndarray]:
@@ -842,7 +833,9 @@ def _seeing(
     fetched, short of memory) or a panorama not segmented: a building everywhere (the walls
     made as before), which is said once for each; the model failing is not asked again.
     `segmenter`: one shared with the depth's (see depthmaps.fills), read once for both."""
-    segmenter = segmenter or _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make)
+    segmenter = segmenter or segment.Segmenter(
+        VIEW_STRUCTURE, threading.Lock(), _levelled_name, make
+    )
     said: set[str] = set()
     broken: list[Exception] = []
 
@@ -851,6 +844,8 @@ def _seeing(
         try:
             if not broken:
                 kinds = segmenter.kinds(panorama)
+        except ModelMissing:  # the step fails, not one panorama
+            raise
         except Exception as error:  # the walls rather than none
             if not isinstance(error, segment.NotSegmented):
                 broken.append(error)
@@ -1432,25 +1427,10 @@ MATCHERS = {  # tried in this order (see lomag); LoMa-G's descriptors are twice 
 }
 
 
-MODELS = DATA / "raw" / "models"  # the matchers' (torch.hub's folder under it: see match)
-# LightGlue's weights, as kornia keeps them there (fetched by kornia itself if missing)
-LIGHTGLUE = Path("torch", "checkpoints", "disk_lightglue_v0-1_arxiv-pth")
-
-
-def _models_at_hand(*files: Path) -> None:
-    """Models offline (sources.models_offline), the first of a model's `files` missing refused
-    by name. Checked here: match.py and lomag.py are part of the matches' keys (see _code,
-    _lomag_code), the loading left as it is."""
-    for path in files:
-        if not path.exists():
-            refuse_download(path)
-
-
 def _lomag_matcher() -> match.Matcher:
     from flaneur import lomag  # torch: never with pycolmap
 
-    _models_at_hand(*(MODELS / "torch" / "checkpoints" / name for name in lomag.WEIGHTS))
-    return lomag.LoMaGMatcher(MODELS)
+    return lomag.LoMaGMatcher(DATA / "raw" / "models")
 
 
 def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
@@ -1459,9 +1439,8 @@ def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
     if matcher == LOMAG:
         found = _lomag_matcher()
     else:
-        _models_at_hand(*(MODELS / name for name in match.MODELS), MODELS / LIGHTGLUE)
         with httpx.Client(timeout=300) as client:
-            found = match.Matcher(match.fetch_models(client, MODELS))
+            found = match.Matcher(match.fetch_models(client, DATA / "raw" / "models"))
     matching = MATCHERS[matcher]
     return match.Views(found, matching.views, matching.kept if kept is None else kept)
 
@@ -2115,16 +2094,17 @@ def _check_current(check: dict, matcher: str, area: str, near_by: list[match.Pan
 def _traces(found: dict) -> dict[str, dict[str, dict]]:
     """Each photo's last trace with each matcher (MATCH_TRACE). A file kept one per photo
     (the last matcher's run only) is read as that matcher's: the one that placed the photo in
-    `found` (its matches), else the last tried there (DISK, if it holds none: the first)."""
+    `found` (its matches): the last it was tried with (they run in order), else the one that
+    placed it, else DISK (the only one once)."""
 
     def by_matcher(trace: dict) -> bool:
         return bool(trace) and set(trace) <= set(MATCHERS)
 
-    def last(kept: dict | None) -> str:
-        return (kept or {}).get("matcher") or ((kept or {}).get("tried") or [DISK])[-1]
+    def last(kept: dict) -> str:
+        return (kept.get("tried") or [kept.get("matcher") or DISK])[-1]
 
     return {
-        k: trace if by_matcher(trace) else {last(found.get(k)): trace}
+        k: trace if by_matcher(trace) else {last(found.get(k) or {}): trace}
         for k, trace in register.load(MATCH_TRACE).items()
     }
 
@@ -3685,6 +3665,8 @@ def _segment_each(panoramas: list[match.Panorama], masks: segment.Segmenter) -> 
         try:
             if masks.made(panorama) is None:
                 typer.echo(f"{panorama.id} : image illisible")
+        except ModelMissing:  # the step fails, not one panorama
+            raise
         except Exception as error:  # this one left: the others go on
             typer.echo(f"{panorama.id} : laissé ({error})", err=True)
         if n % 50 == 0 or n == len(panoramas):
@@ -3699,6 +3681,8 @@ def _make_walls(homes: list[match.Panorama], scenes: _Scenes) -> None:
         started = time.monotonic()
         try:
             found = scenes.make(home)
+        except ModelMissing:  # the step fails, not one panorama
+            raise
         except Exception as error:  # this one left (memory, a picture): the others go on
             typer.echo(f"{home.id} : laissé ({error})", err=True)
             continue
@@ -3727,7 +3711,7 @@ def make_walls(
     homes = _wall_homes(near_by, [_place_of(me) for me in walk], placed, areas)
     typer.echo(f"{len(homes)} panoramas à moins de {SCENE_REACH_M:.0f} m d'une photo")
     if masques:
-        masks = _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name)
+        masks = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name)
         _segment_homes(homes, near_by, fixed, masks)
         return
     _make_walls(homes, _wall_scenes(near_by, fixed, lambda: _views(kept=8)))
@@ -4595,6 +4579,8 @@ def _match_prints_with(
     for panorama, photo_id in todo:
         try:
             _match_directly(photo_id, spheres[panorama], views, store, matcher)
+        except ModelMissing:  # the step fails, not one photo
+            raise
         except Exception as error:  # this one left, tried again next time
             typer.echo(f"{photo_id} sur {panorama[:8]} : pas comparée ({error})", err=True)
     typer.echo(f"{len(todo)} comparaisons directes avec {MATCHERS[matcher].label}")
@@ -4669,6 +4655,8 @@ def match_prints() -> None:
         h, c = spheres[home], spheres[copy]
         try:
             _keep_pair(PRINT_PAIRS / _pair_name(_levelled_name(h), _levelled_name(c)), h, c, disk())
+        except ModelMissing:  # the step fails, not one pair
+            raise
         except Exception as error:  # this pair left, tried again next time
             typer.echo(f"{home[:8]} et {copy[:8]} : pas appariés ({error})", err=True)
             continue
@@ -5317,7 +5305,7 @@ def segment_panoramas(answers: Path = PLACINGS, page: int = 8772) -> None:
     la segmentation. Reprend où il s'était arrêté ; refuse de tourner la page ouverte (sur le
     port `page`) : les deux ne tiennent pas en mémoire ensemble."""
     _page_closed(page)
-    segmenter = _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
+    segmenter = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
     reach = queueing.NEAR_M + depth.NEAR_M[1]
     reached = _within(answers, reach)
     if poses.APPLIED != "none":  # recaler judges them as COLMAP left them: its masks too
@@ -5452,7 +5440,7 @@ def compare_parallax(answers: Path = PLACINGS) -> None:
     rows = [r for r in held.values() if r.get("pairs") and r["registration"]]
     fixed = _colmap_fixed()
     views = _views(kept=8)  # a panorama and its neighbours
-    masks = _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
+    masks = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
     made = _Scenes(
         spheres, fixed, lambda: views, threading.Lock(), segments, WALLS, seen=_seeing(True, masks)
     )
@@ -5817,8 +5805,11 @@ def propose_landmarks(
     comparés à leurs photos d'aujourd'hui (data/overrides/landmark_refs.jsonl). Sans
     --write : mesure la justesse sur les photos que l'utilisateur a marquées (ou dites sans
     repère). Avec --write : propose des repères, « À vérifier », pour les photos qu'il n'a
-    pas encore vues (une fois par image) ; `--au-plus N` : les N premières dans l'ordre de la
-    balade, les suivantes à la prochaine fois."""
+    pas encore vues (une fois par image) ; `--au-plus N` : N photos au plus, celles jamais
+    regardées d'abord puis celles à revoir, chacune dans l'ordre de la balade ; les suivantes
+    la fois d'après."""
+    if au_plus is not None and not write:
+        raise typer.BadParameter("--au-plus va avec --write")
     if not REFERENCES.exists():
         raise typer.BadParameter(f"pas de références des repères ({REFERENCES})")
     matcher = _views().matcher
@@ -5851,8 +5842,9 @@ def propose_landmarks(
             and _exported(me.id).exists()
             and all(r["image"] == _image(me.id) for r in rows[me.id])  # marked on it as it is
         ]
-    chosen = sorted(chosen, key=_visit)
-    if write and au_plus is not None:
+    # with --write, the photos never looked at first
+    chosen = sorted(chosen, key=lambda me: (write and me.id in looked, _visit(me)))
+    if au_plus is not None:
         chosen = chosen[:au_plus]  # each written as looked at: the next run takes the rest
     total = proposals.Score(0, 0, 0)
     for me in chosen:
@@ -5908,6 +5900,9 @@ WATCH_S, QUIET_S = 5, 10  # answers looked at every WATCH_S; the update once QUI
 REFRESH_LOCK = DATA / "pilot" / ".mise-a-jour.lock"  # one light update at a time
 
 
+NIGHT_LANDMARKS = 60  # photos looked at for landmarks a night: new references redo all (~7 h)
+
+
 class NightStep(NamedTuple):
     """A step of the night: a flaneur command's arguments, and whether it loads a model (a
     matcher, the segmenter): only those that load none start once the hour is past."""
@@ -5922,8 +5917,7 @@ NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in t
     NightStep(("segmenter",), model=True),
     NightStep(("murs", "--masques"), model=True),
     NightStep(("murs",), model=True),
-    # new references redo all (~7 h): a share each night
-    NightStep(("reperes-proposer", "--write", "--au-plus", "60"), model=True),
+    NightStep(("reperes-proposer", "--write", "--au-plus", str(NIGHT_LANDMARKS)), model=True),
     *(NightStep(("match-check", "--perimes", "--matcher", m), model=True) for m in MATCHERS),
     NightStep(("match",), model=True),
     # before chaining, which the hour cuts first: chained photos carried a night late

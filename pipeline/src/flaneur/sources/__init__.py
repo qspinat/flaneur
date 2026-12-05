@@ -43,27 +43,17 @@ def _alive(pid: int) -> bool:
 MODELS_OFFLINE = "FLANEUR_MODELS_OFFLINE"  # set (the night's steps): no model is downloaded
 
 
+class ModelMissing(RuntimeError):
+    """A model's file missing while models are offline: refused, never downloaded. It fails
+    the whole step, never one panorama or photo (a model missing for one is for all)."""
+
+    def __init__(self, missing: object):
+        super().__init__(f"modèle absent, hors ligne ({MODELS_OFFLINE}) : {missing}")
+
+
 def models_offline() -> bool:
-    """Whether models must not be downloaded (MODELS_OFFLINE set): those missing are refused."""
-    return os.environ.get(MODELS_OFFLINE, "") not in ("", "0")
-
-
-def refuse_download(missing: Path | str) -> None:
-    """Raise, naming the model's file `missing`, if models are offline (see models_offline)."""
-    if models_offline():
-        raise RuntimeError(f"modèle absent, hors ligne ({MODELS_OFFLINE}) : {missing}")
-
-
-def require_cached(repo: str, files: tuple[str, ...]) -> None:
-    """A Hugging Face model's `files` in the cache, if models are offline: the first missing
-    refused by name (the Hub is not asked)."""
-    if not models_offline():
-        return
-    from huggingface_hub import try_to_load_from_cache
-
-    for name in files:
-        if not isinstance(try_to_load_from_cache(repo, name), str):
-            refuse_download(f"{repo}/{name}")
+    """Whether models must not be downloaded (MODELS_OFFLINE set to 1, true or yes)."""
+    return os.environ.get(MODELS_OFFLINE, "").strip().lower() in ("1", "true", "yes")
 
 
 def sha256(path: Path) -> str:
@@ -76,8 +66,11 @@ def pinned_file(
 ) -> Path:
     """`path`, fetched once by `download(part)` (from `source`, named if an error) and kept
     only if its SHA-256 is `digest`; one kept that no longer has it is refused (to delete by
-    hand)."""
+    hand). Models offline (see models_offline), one missing is refused (ModelMissing): only
+    the night sets it, and what it pins there is a model (LoMa-G's weights)."""
     if not path.exists():
+        if models_offline():
+            raise ModelMissing(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         part = path.with_name(f"{path.name}.part")
         download(part)

@@ -979,16 +979,24 @@ def test_the_match_trace_keeps_each_matcher_s_reason(tmp_path, monkeypatch):
 
 
 def test_a_trace_kept_one_per_photo_is_read_as_the_last_matcher_s(tmp_path, monkeypatch):
-    previous = {"pm:2": {"inputs": "i", "tried": ["lomag"]}}  # LoMa-G's run traced last
+    previous = {
+        "pm:2": {"inputs": "i", "tried": ["lomag"]},  # LoMa-G's run traced last
+        "pm:3": {"inputs": "i", "matcher": "lomag", "tried": ["lomag", "disk"]},
+    }
     _match_world(tmp_path, monkeypatch, previous, lambda matcher: None)
     _says_why(monkeypatch)
-    old = {"pm:2": {"verdict": "aucune caméra"}, "pm:9": {"verdict": "trop peu"}}
+    old = {
+        "pm:2": {"verdict": "aucune caméra"},
+        "pm:3": {"verdict": "située"},
+        "pm:9": {"verdict": "trop peu"},
+    }
     (tmp_path / "trace.json").write_text(json.dumps(old))
 
     cli.match_photos(photo=["pm:1"], again=False)
 
     traces = json.loads((tmp_path / "trace.json").read_text())
     assert traces["pm:2"] == {"lomag": {"verdict": "aucune caméra"}}
+    assert traces["pm:3"] == {"disk": {"verdict": "située"}}  # the last tried, run last
     assert traces["pm:9"] == {"disk": {"verdict": "trop peu"}}  # no match kept: DISK's
     assert set(traces["pm:1"]) == {"lomag", "disk"}
 
@@ -2587,53 +2595,37 @@ def test_every_night_step_runs_with_models_offline(monkeypatch):
         assert env["TRANSFORMERS_OFFLINE"] == "1"
 
 
-def _never_downloaded(monkeypatch) -> None:
-    """Any download of the matchers' models fails the test (none is loaded either)."""
-    real = cli.httpx.Client
-
-    def never(request):
-        raise AssertionError(f"downloaded: {request.url}")
-
-    monkeypatch.setattr(
-        cli.httpx, "Client", lambda **k: real(transport=cli.httpx.MockTransport(never))
-    )
-    monkeypatch.setattr(cli.match, "Matcher", lambda folder: pytest.fail("matcher loaded"))
+def _missing(*args):
+    raise cli.ModelMissing("disk.onnx")
 
 
-def test_offline_disk_missing_is_refused_by_name(monkeypatch, models_offline):
-    _never_downloaded(monkeypatch)
+def test_a_model_missing_fails_the_segmentation_not_one_panorama():
+    masks = SimpleNamespace(made=_missing)
 
-    with pytest.raises(RuntimeError, match="disk.onnx"):
-        cli._views()
-
-
-def test_offline_lightglue_s_weights_missing_are_refused_by_name(monkeypatch, models_offline):
-    _never_downloaded(monkeypatch)
-    models = cli.DATA / "raw" / "models"
-    models.mkdir(parents=True)
-    (models / "disk.onnx").write_bytes(b"model")
-
-    with pytest.raises(RuntimeError, match="disk_lightglue"):
-        cli._views()
+    with pytest.raises(cli.ModelMissing):
+        cli._segment_each([match.Panorama("p", 0.0, 0.0, 0.0, 0.0, None)] * 2, masks)
 
 
-def test_offline_lomag_s_weights_missing_are_refused_by_name(monkeypatch, models_offline):
-    from flaneur import lomag
+def test_a_model_missing_fails_the_walls_not_one_panorama():
+    scenes = SimpleNamespace(make=_missing)
 
-    monkeypatch.setattr(lomag, "LoMaGMatcher", lambda folder: pytest.fail("LoMa-G loaded"))
-    monkeypatch.setattr(
-        lomag.torch.hub, "download_url_to_file", lambda *a, **k: pytest.fail("downloaded")
-    )
-
-    with pytest.raises(RuntimeError, match="loma_G.pth"):
-        cli._lomag_matcher()
+    with pytest.raises(cli.ModelMissing):
+        cli._make_walls([match.Panorama("p", 0.0, 0.0, 0.0, 0.0, None)] * 2, scenes)
 
 
-def test_offline_the_segmenter_s_model_missing_is_refused_by_name(tmp_path, models_offline):
-    segmenter = cli._Segmenter(tmp_path, threading.Lock(), lambda p: p.id)
+def test_walls_seen_without_their_segmentation_model_fail(monkeypatch):
+    seen = cli._seeing(True, SimpleNamespace(kinds=_missing))
 
-    with pytest.raises(RuntimeError, match=f"{segment.MODEL}.*config.json"):
-        segmenter._model()
+    with pytest.raises(cli.ModelMissing):
+        seen(match.Panorama("p", 0.0, 0.0, 0.0, 0.0, None), np.zeros((1, 3)))
+
+
+def test_a_step_failing_on_a_model_missing_is_said_failed(capsys):
+    ran, run = _ran({cli.NIGHT_STEPS[1].args: 1})  # the segmenter's exit code
+
+    cli._run_night(None, run=run, clock=lambda: 0.0)
+
+    assert "segmenter : échouée (1)" in capsys.readouterr().err
 
 
 def test_data_is_still_fetched_with_models_offline(tmp_path, models_offline):
@@ -3457,8 +3449,31 @@ def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_ord
     assert looked == in_order[60:]  # the next run takes the rest
 
 
-def test_the_night_proposes_landmarks_for_60_photos_at_most():
-    assert ("reperes-proposer", "--write", "--au-plus", "60") in _args(cli.NIGHT_STEPS)
+def test_photos_never_looked_at_for_landmarks_come_before_those_to_look_at_again(monkeypatch):
+    walk, looked = _stale_landmarks(monkeypatch, 4)
+    in_order = sorted(walk, key=cli._visit)
+    seen = {in_order[0].id: "image old", in_order[2].id: "image old"}  # looked at before
+    cli.write_json(cli.PROPOSED, seen)
+
+    result = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "3"])
+
+    assert result.exit_code == 0, result.output
+    places = [cli._place_of(me) for me in in_order]
+    assert looked == [places[1], places[3], places[0]]  # new ones first, each in walk order
+
+
+def test_at_most_so_many_photos_only_with_write(monkeypatch):
+    _stale_landmarks(monkeypatch, 1)
+
+    result = CliRunner().invoke(app, ["reperes-proposer", "--au-plus", "3"])
+
+    assert result.exit_code != 0 and "--write" in result.output
+
+
+def test_the_night_proposes_landmarks_for_so_many_photos_at_most():
+    step = ("reperes-proposer", "--write", "--au-plus", str(cli.NIGHT_LANDMARKS))
+
+    assert step in _args(cli.NIGHT_STEPS)
 
 
 def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
