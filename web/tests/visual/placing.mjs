@@ -214,6 +214,7 @@ await deep.waitForTimeout(300);
 const overlaid = await overView(deep);
 check(overlaid >= 3, `the walls are drawn over the view too: foot, top, ends (${overlaid})`);
 check(!(await deep.locator('#third-box').isVisible()), 'pairing keeps two large pictures: the photo and the view');
+asked.flatLaid = 0;  // those laid on opening aside: the fit's own
 await pairsAt(SIX);
 check(await until(() => asked.parallax.length > 0 && asked.flatLaid > 0), `six pairs refit by parallax, the photo laid flat as the walk draws it (${asked.parallax.length}, ${asked.flatLaid})`);
 await shows(deep, '#strip button.wall', 6);  // the plates drawn from the answer
@@ -529,7 +530,7 @@ await nearby.close();
 
 // a photo placed by hand, with the print tirages fitted proposed beside it: taken, or the hand's kept
 const printed = { ...registration, view: { ...registration.view, heading: registration.view.heading + 6 } };
-const printPage = async (key) => {
+const printPage = async (keys) => {
   const told = { choice: null, answer: null, laid: 0 };
   const opened = await pageWith((head) => {
     delete head.offer;
@@ -546,17 +547,19 @@ const printPage = async (key) => {
   await opened.locator('#print-box').waitFor({ timeout: 60000 }).catch(() => {});
   const seen = await opened.locator('#print-box').isVisible() && await until(() => told.laid > 0);
   const why = await opened.textContent('#progress');
-  await opened.keyboard.press(key);
-  await until(() => told.choice && (key === 'g' || told.answer));
+  for (const key of keys) await opened.keyboard.press(key);
+  await until(() => told.choice, keys.length > 1 ? 3000 : 30000);
   await opened.waitForTimeout(300);
   await opened.close();
   return { ...told, seen, why };
 };
-const taken = await printPage('t');
+const taken = await printPage(['t']);
 check(taken.seen && taken.why.includes('tirage ajusté'), `a photo placed by hand shows the print proposed beside it, drawn as the walk would (« ${taken.why} »)`);
-check(taken.choice?.choice === 'print' && taken.choice.made === 'm1' && JSON.stringify(taken.answer?.registration) === JSON.stringify(printed)
-  && taken.answer.answer === 'fits', 'T takes the print: kept as the photo\'s answer, the choice recorded');
-const mine = await printPage('g');
+check(taken.choice?.choice === 'print' && taken.choice.made === 'm1' && taken.answer === null,
+  'T takes the print: the server saves it as the photo\'s answer, in the same request');
+const turned = await printPage(['r', 't']);
+check(turned.choice === null, 'once the photo is turned over, the print fitted the other way is not taken');
+const mine = await printPage(['g']);
 check(mine.choice?.choice === 'mine' && mine.answer === null, 'G keeps the hand\'s placement: the choice recorded, no answer changed');
 
 await browser.close();

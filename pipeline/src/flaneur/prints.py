@@ -78,6 +78,15 @@ class Cut:
 
         return Cut(flip(self.plate), flip(self.label))
 
+    @staticmethod
+    def drawn(kept: dict | None, framed: tuple, flipped: bool = False) -> "Cut":
+        """What of a photo the 3D walk draws: the cut its prints were fitted on (`kept`, as
+        tirages keeps them), else the walk's `framed` plate and label (none: the whole photo);
+        as a flipped photo's registration reads it when `flipped`."""
+        boxes = (kept.get("plate"), kept.get("label")) if kept else framed
+        found = Cut(*(tuple(box) if box else None for box in boxes))
+        return found.mirrored() if flipped else found
+
 
 def _unit(v: np.ndarray) -> np.ndarray:
     return v / np.linalg.norm(v, axis=-1, keepdims=True)

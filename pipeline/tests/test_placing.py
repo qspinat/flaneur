@@ -48,6 +48,7 @@ def page(tmp_path):
         [sphere],
         tmp_path / "placings.jsonl",
         lambda *_: {"registration": proposal, "carried_from": None},
+        tmp_path / "print_choices.jsonl",
     )
     by_id = lambda i: next(p for p in sources.spheres if p.id == i)  # noqa: E731
     sources.pair = lambda home, other: depth.Pair(np.eye(3), placing._at(by_id(other)))  # as placed
@@ -1429,7 +1430,7 @@ def test_a_photo_judged_near_opens_with_the_pairs_match_found(page, one):
     assert head["offer"] == {k: offer[k] for k in ("panorama", "view", "pairs")}  # it once only
 
 
-def _placed_by_hand(sources, proposal) -> None:
+def _placed_by_hand(sources, proposal) -> dict:
     """pm:1 answered by hand on the page, and a print proposed instead (made "m1")."""
     placings.record(
         sources.placings,
@@ -1443,34 +1444,85 @@ def _placed_by_hand(sources, proposal) -> None:
         inputs="",
     )
     printed = {**registration.to_json(proposal), "view": {"heading": 141.0, "pitch": 5, "fov": 75}}
+    printed["m"] = [v * 1.01 if i == 2 else v for i, v in enumerate(printed["m"])]
     sources.photos["pm:1"]["print"] = {"registration": printed, "made": "m1"}
+    return printed
 
 
-def test_a_photo_placed_by_hand_comes_again_with_the_print_proposed(page, one, tmp_path):
+def _choices(sources) -> list[tuple]:
+    return [(r["photo_id"], r["choice"]) for r in placing.rows(sources.print_choices)]
+
+
+def test_a_photo_placed_by_hand_comes_again_with_the_print_proposed(page, one):
     sources, proposal = page
     _placed_by_hand(sources, proposal)
-    sources.print_choices = tmp_path / "print_choices.jsonl"
 
     status, body = one(sources, "GET", "/api/queue")
     head = json.loads(body)["photo"]
 
     assert status == 200 and head["id"] == "pm:1" and head["print"]["made"] == "m1"
     assert registration.from_json(head["registration"]) == proposal  # the hand's, shown beside
-    assert "tirage" in head["why"]
+    assert head["why"] == "tirage"
 
 
-def test_a_print_proposed_answered_is_not_offered_again_for_what_it_is_made_from(
-    page, one, tmp_path
-):
+def test_a_print_kept_as_the_hand_s_is_not_offered_again_whatever_its_made(page, one):
     sources, proposal = page
     _placed_by_hand(sources, proposal)
-    sources.print_choices = tmp_path / "print_choices.jsonl"
 
     status, _ = one(
         sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "mine"}
     )
+    sources.photos["pm:1"]["print"]["made"] = "m2"  # fitted again by other code: the same print
     _, body = one(sources, "GET", "/api/queue")
 
     assert status == 200 and json.loads(body)["photo"] is None
-    kept = [json.loads(line) for line in sources.print_choices.read_text().splitlines()]
-    assert [(r["photo_id"], r["made"], r["choice"]) for r in kept] == [("pm:1", "m1", "mine")]
+    assert _choices(sources) == [("pm:1", "mine")]
+
+
+def test_a_print_answered_on_an_offer_gone_since_is_refused(page, one):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m0", "choice": "mine"}
+    )
+
+    assert status == 400 and not sources.print_choices.exists()
+
+
+def test_a_print_taken_is_saved_as_the_photo_s_answer_where_the_hand_put_it(page, one):
+    sources, proposal = page
+    printed = _placed_by_hand(sources, proposal)
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "print"}
+    )
+
+    held = placings.holding(sources.placings)["pm:1"]
+    assert status == 200 and held["answer"] == "fits" and held["registration"]["m"] == printed["m"]
+    assert (held["lon"], held["lat"], held["heading"]) == (2.3466, 48.852, 40.0)
+    assert _choices(sources) == [("pm:1", "print")]
+
+
+def test_a_print_whose_answer_cannot_be_saved_is_not_taken(page, one):
+    sources, proposal = page
+    printed = _placed_by_hand(sources, proposal)
+    printed["panorama"] = "gone"
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "print"}
+    )
+
+    assert status == 400 and not sources.print_choices.exists()
+
+
+def test_a_photo_with_a_print_proposed_answered_otherwise_keeps_its_answer(page, one):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+    answer = {**ANSWER, "answer": "fits", "registration": registration.to_json(proposal)}
+
+    status, _ = one(sources, "POST", "/api/answer", answer)  # Enter on the hand's placement
+    _, body = one(sources, "GET", "/api/queue")
+
+    assert status == 200 and json.loads(body)["photo"] is None
+    assert _choices(sources) == [("pm:1", "mine")]

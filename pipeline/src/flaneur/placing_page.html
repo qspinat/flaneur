@@ -28,7 +28,7 @@
   #nav button:disabled { opacity: 0.35; cursor: default; }
   /* what can be done now: each action a button with its key */
   #actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-  #actions button { font: 600 16px/1 var(--plate); letter-spacing: 0.01em; color: var(--paper); background: #3a352e;
+  #actions button, #print-box button { font: 600 16px/1 var(--plate); letter-spacing: 0.01em; color: var(--paper); background: #3a352e;
                     border: 1px solid #6b6255; border-radius: 5px; padding: 6px 10px; cursor: pointer;
                     display: inline-flex; gap: 7px; align-items: center; }
   #actions button.main { background: var(--enamel); border-color: #8fa6c9; }
@@ -109,6 +109,7 @@
   #print-box[hidden] { display: none; }
   #print-box img { width: 100%; display: block; }
   #print-box .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  #print-box button.main { background: var(--enamel); border-color: #8fa6c9; }
   #pinned { position: absolute; top: 10px; left: 10px; max-width: 22%; max-height: 30%;
             border: 2px solid var(--paper); box-shadow: 0 2px 8px #000a; z-index: 2; }
   #pair { display: none; grid-template-columns: 1fr 1fr; gap: 8px; height: 100%; padding: 8px; }
@@ -237,7 +238,7 @@
     <div id="print-box" hidden aria-label="Le tirage ajusté, proposé">
       <span>Le tirage ajusté, tel que la balade le poserait :</span>
       <img id="print-laid" alt="">
-      <div class="row"><button id="print-take">Prendre le tirage <kbd>T</kbd></button>
+      <div class="row"><button id="print-take" class="main">Prendre le tirage <kbd>T</kbd></button>
         <button id="print-mine">Garder la mienne <kbd>G</kbd></button></div>
     </div>
     <div id="pair">
@@ -1138,6 +1139,7 @@ function togglePoints() {
 }
 function flip() {
   flipped = !flipped; proposal = null; carried = null; $('pinned').src = photoUrl();
+  showPrint(flipped === !!photo?.flipped ? photo?.print : null);  // fitted the way it was placed
   say(flipped ? 'Image retournée : la poser par points.' : ''); enterPairing();
 }
 function turnView(side) {
@@ -1178,8 +1180,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '[' || e.key === ']') turnView(e.key === '[' ? -1 : 1);
   else if (e.key === ',' || e.key === '.') goTo(at + (e.key === ',' ? -1 : 1));
   else if (e.key === 'p' || e.key === 'P') toggleParallax();
-  else if ((e.key === 't' || e.key === 'T') && photo?.print) answerPrint('print');
-  else if ((e.key === 'g' || e.key === 'G') && photo?.print) answerPrint('mine');
+  else if (e.key === 't' || e.key === 'T') answerPrint('print');
+  else if (e.key === 'g' || e.key === 'G') answerPrint('mine');
   else if (e.key === 'Escape' && deepening) { deepening = false; showThird(); }
   else if (e.key === 'Escape' && tool) setTool(null);  // out of the depth room, back to the photo
   else if (e.key === 'w' || e.key === 'W') toggleTool('walls');
@@ -1373,35 +1375,35 @@ function show(next) {
   $('progress').textContent = `encore ${left} à placer · ${why[photo.why] || ''}`;
   $('pinned').src = photoUrl();
   map.jumpTo({ center: [spot.lon, spot.lat] });
-  drawCone(); findNear(); shownAt = Date.now(); showPrint();
+  drawCone(); findNear(); shownAt = Date.now(); showPrint(photo.print);
 }
 
 // --- a print proposed: fitted by tirages to its own points, beside the photo placed by hand
-/** The print proposed for the photo shown, drawn as the 3D walk would (none: hidden). */
-async function showPrint() {
-  const offered = photo?.print;
+/** A print proposed for the photo shown (`offered`), drawn as the 3D walk would; none:
+ *  hidden (none offered, or the photo turned over since: it was fitted the way it was placed). */
+async function showPrint(offered) {
+  const mine = photo;
   $('print-box').hidden = !offered;
   shown($('print-laid'), '');
   if (!offered) return;
-  try { shown($('print-laid'), await post('/api/composite', { photo_id: photo.id, registration: offered.registration, flipped })); }
-  catch (error) { say(error.message); }
+  try {
+    const laid = await post('/api/composite', { photo_id: photo.id, registration: offered.registration, flipped });
+    if (photo === mine && !$('print-box').hidden) shown($('print-laid'), laid); else URL.revokeObjectURL(laid);
+  } catch (error) { if (photo === mine) say(error.message); }
 }
-/** The print proposed answered: taken (kept as the photo's answer), or the hand's kept; not
- *  offered again for what it is made from. */
+/** The print proposed answered: taken (the server saves it as the photo's answer, where the
+ *  hand put the photographer), or the hand's kept; not offered again either way. */
 async function answerPrint(choice) {
   const offered = photo?.print;
-  if (!offered || answering) return;
-  try { await post('/api/print', { photo_id: photo.id, made: offered.made, choice }); }
-  catch (error) { say(error.message); return; }
-  photo.print = null; $('print-box').hidden = true;
-  if (choice === 'print') { proposal = offered.registration; made = 'proposal'; await answer('fits'); }
-  else await next();
-}
-
-// the dots, in the stage, move with the picture zoomed, and keep their size (see .dot)
-for (const name of ['photo', 'view', 'third']) {
-  const stage = $(`${name}-stage`);
-  zoomable($(`${name}-box`), stage, { onZoom: (scale) => stage.style.setProperty('--zoom', scale) });
+  if (!offered || answering || $('print-box').hidden) return;
+  answering = true;
+  try {
+    const seconds = (Date.now() - shownAt) / 1000;
+    await post('/api/print', { photo_id: photo.id, made: offered.made, choice, seconds });
+    say(choice === 'print' ? 'Tirage pris : la balade le posera.' : 'Placement à la main gardé.');
+    await next();
+  } catch (error) { say(error.message); }
+  finally { answering = false; refreshChrome(); }
 }
 $('print-take').addEventListener('click', () => answerPrint('print'));
 $('print-mine').addEventListener('click', () => answerPrint('mine'));

@@ -659,9 +659,9 @@ def test_the_placing_page_draws_a_photo_cut_as_the_walk_will(tmp_path, monkeypat
     cli.match_prints()
     cli.fit_prints()
 
-    holding = cli._drawn_cuts(cli._prints_now(None)[1])
+    holding = cli._placing_prints(None)
     _image(seed=1)  # cropped otherwise since: the walk's framing until tirages runs again
-    stale = cli._drawn_cuts(cli._prints_now(None)[1])
+    stale = cli._placing_prints(None)
 
     assert holding == {PHOTO: {"plate": [0.5, 0.0, 1.0, 1.0], "label": None}} and stale == {}
 
@@ -687,7 +687,7 @@ def test_a_photo_placed_by_hand_is_proposed_its_print_where_that_is_drawn_otherw
     assert near["differs"] < 0.03 and not near["offered"]  # drawn alike: not offered
 
 
-def test_a_print_proposed_is_offered_on_the_placing_page_until_answered(tmp_path, monkeypatch):
+def test_a_print_proposed_is_offered_on_the_placing_page_as_tirages_kept_it(tmp_path, monkeypatch):
     home = _sphere(tmp_path, "h")
     at_home, off = _registration(home), _registration(home, heading=146.0)
     seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
@@ -695,13 +695,43 @@ def test_a_print_proposed_is_offered_on_the_placing_page_until_answered(tmp_path
     _world(tmp_path, monkeypatch, [home], shown, seen=seen)
     cli.match_prints()
     cli.fit_prints()
-    made = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]["h"]["proposed"]["made"]
+    proposed = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]["h"]["proposed"]
 
-    offered = cli._print_offers(*cli._prints_now(None))
-    cli.PRINT_CHOICES.parent.mkdir(parents=True, exist_ok=True)
-    row = {"photo_id": PHOTO, "made": made, "choice": "mine"}
-    cli.PRINT_CHOICES.write_text(json.dumps(row) + "\n")
-    answered = cli._print_offers(*cli._prints_now(None))
+    offered = cli._placing_prints(None)[PHOTO]["print"]
 
-    assert offered[PHOTO]["made"] == made and _off(offered[PHOTO], at_home) <= 0.1
-    assert answered == {}
+    assert offered == {k: proposed[k] for k in ("registration", "made")}
+    assert _off(offered, at_home) <= 0.1
+
+
+def test_a_proposal_that_fails_leaves_the_copies_fitted(tmp_path, monkeypatch, capsys):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0)
+    at_home, there = _registration(home), _registration(copy, heading=100.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
+    shown = {PHOTO: {**_row(at_home), "source": "page"}}
+    _world(tmp_path, monkeypatch, [home, copy], shown, {PHOTO: [registration.to_json(there)]}, seen)
+    _paired(home, copy)
+    cli.match_prints()
+
+    def broken(*args):
+        raise MemoryError("trop grand")
+
+    monkeypatch.setattr(cli, "_proposed", broken)
+
+    cli.fit_prints()
+
+    kept = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    assert "proposed" not in kept["h"] and _off(kept["c"], there) <= 0.1
+    assert "trop grand" in capsys.readouterr().err
+
+
+def test_the_placing_page_opens_though_the_prints_cannot_be_read(tmp_path, monkeypatch, capsys):
+    _world(
+        tmp_path,
+        monkeypatch,
+        [_sphere(tmp_path, "h")],
+        {PHOTO: _row(_registration(_sphere(tmp_path, "h")))},
+    )
+    cli.PRINTS.parent.mkdir(parents=True, exist_ok=True)
+    cli.PRINTS.write_text("{")  # written wrong
+
+    assert cli._placing_prints(None) == {} and capsys.readouterr().err

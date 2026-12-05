@@ -8,7 +8,7 @@ import numpy as np
 from shapely.geometry import Point, shape
 from shapely.geometry.base import BaseGeometry
 
-from flaneur import buildings, panoramas, placed
+from flaneur import buildings, panoramas, placed, prints
 from flaneur.blocks import MOST_PAIRS
 from flaneur.export import WalkPhoto, image_name, panoramax_credit
 from flaneur.panoramas import PANORAMA_HEIGHT_M
@@ -121,8 +121,8 @@ class CameraHeights:
 def _cut(kept: dict | None, me: WalkPhoto) -> dict:
     """What of a photo the walk draws: the plate its prints were cut to and its label (`kept`:
     its prints), else the walk's framing of it (none: the whole photo, no label)."""
-    found = kept if kept else {"plate": me.plate, "label": me.label}
-    return {k: (box := found.get(k)) and list(box) for k in ("plate", "label")}
+    found = prints.Cut.drawn(kept, (me.plate, me.label))
+    return {k: (box := getattr(found, k)) and list(box) for k in ("plate", "label")}
 
 
 def build3d(

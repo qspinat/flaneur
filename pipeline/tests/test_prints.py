@@ -272,3 +272,13 @@ def test_a_plate_cut_to_nothing_is_none():
     cut = prints.plate_cut(_scan(0), None, None, {"left": 400, "right": 300})  # 700 px of 600
 
     assert cut.plate is None and cut.mirrored().plate is None
+
+
+def test_what_of_a_photo_is_drawn_is_its_prints_cut_else_the_walk_s_framing():
+    kept = {"plate": [0.1, 0.2, 0.7, 0.9], "label": None}
+    framed = ((0.0, 0.05, 1.0, 0.95), (0.6, 0.8, 0.9, 0.95))
+
+    assert prints.Cut.drawn(kept, framed) == prints.Cut((0.1, 0.2, 0.7, 0.9), None)
+    assert prints.Cut.drawn(None, framed) == prints.Cut(*framed)
+    assert prints.Cut.drawn(None, (None, None)) == prints.Cut(None, None)  # the whole photo
+    assert prints.Cut.drawn(kept, framed, flipped=True) == prints.Cut((0.3, 0.2, 0.9, 0.9), None)
