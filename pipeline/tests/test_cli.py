@@ -3459,3 +3459,8 @@ def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_ord
 
 def test_the_night_proposes_landmarks_for_60_photos_at_most():
     assert ("reperes-proposer", "--write", "--au-plus", "60") in _args(cli.NIGHT_STEPS)
+
+
+def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
+    assert ("chain-check",) not in _args(cli.NIGHT_STEPS)  # its output read by nothing
+    assert "chain-check" in CliRunner().invoke(app, ["--help"]).output

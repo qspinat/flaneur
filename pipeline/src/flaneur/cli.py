@@ -5931,7 +5931,6 @@ NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in t
     NightStep(("tirages-paires",), model=True),  # the photos matched where they are carried
     # then fitted there, from the copies last carried (its key holds what they were made from)
     NightStep(("tirages",), model=False),
-    NightStep(("chain-check",), model=True),
     NightStep(("chain",), model=True),  # both matchers, for the photos' features
 )
 
