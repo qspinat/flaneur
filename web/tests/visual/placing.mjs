@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 
 const [url = 'http://127.0.0.1:8772/', fixture] = process.argv.slice(2);
-const registration = JSON.parse(readFileSync(fixture, 'utf8')).registration;
+const registration = JSON.parse(readFileSync(fixture, 'utf8')).photos[0].shown[0].registration;
 const browser = await chromium.launch();
 /** A page whose queue's photo `edit` changes (by default, no pairs offered: a photo said near
  *  opens with them, checked last). */
@@ -144,7 +144,7 @@ const wallsAround = (lon, lat, panorama, neighbour, place) => {
     segments: [[at(-12, -5), at(-12, 35)]],
     mine: { drawn: [{ a: at(6, 0), b: at(6, 30), top: null }], removed: [] } };
 };
-const asked = { depth: [], parallax: [], standingLaid: 0, answer: null, epipolar: 0, second: null, walls: [], tint: 0 };
+const asked = { depth: [], parallax: [], flatLaid: 0, answer: null, epipolar: 0, second: null, walls: [], tint: 0 };
 /** /api/parallax's answer to `body`: the photographer at `at`, every pair with a depth. */
 const parallaxReply = (body, at, errors = Array(body.photo_px.length).fill(0.001)) => {
   const n = body.photo_px.length;
@@ -184,7 +184,8 @@ const [deep, pairsAt] = await onPoints({
   '**/api/depthview': (route) => { asked.tint++; return route.fulfill(JPEG); },
   '**/api/wallsview': wallsView,
   '**/api/composite': (route) => {
-    if (route.request().postDataJSON().standing) asked.standingLaid++;
+    const body = route.request().postDataJSON();
+    if (body.registration && !body.standing) asked.flatLaid++;  // as the walk draws it
     return route.fulfill(JPEG);
   },
   '**/api/answer': (route) => { asked.answer = route.request().postDataJSON(); return route.fulfill({ json: {} }); },
@@ -213,8 +214,9 @@ await deep.waitForTimeout(300);
 const overlaid = await overView(deep);
 check(overlaid >= 3, `the walls are drawn over the view too: foot, top, ends (${overlaid})`);
 check(!(await deep.locator('#third-box').isVisible()), 'pairing keeps two large pictures: the photo and the view');
+asked.flatLaid = 0;  // those laid on opening aside: the fit's own
 await pairsAt(SIX);
-check(await until(() => asked.parallax.length > 0 && asked.standingLaid > 0), `six pairs refit by parallax and laid through depth (${asked.parallax.length}, ${asked.standingLaid})`);
+check(await until(() => asked.parallax.length > 0 && asked.flatLaid > 0), `six pairs refit by parallax, the photo laid flat as the walk draws it (${asked.parallax.length}, ${asked.flatLaid})`);
 await shows(deep, '#strip button.wall', 6);  // the plates drawn from the answer
 check((await deep.locator('#view-stage .dot.off').count()) >= 1, 'a pair far from the fit shows on its dot');
 check((await deep.locator('#strip button.wall').count()) === 6, 'each pair\'s plate says its depth came from a wall');
@@ -353,12 +355,7 @@ check(await deep.locator('#photo-box').isVisible(), 'Échap brings the photo bac
 await deep.locator('#tint').uncheck();
 await deep.waitForTimeout(1500);  // the view itself again
 await deep.screenshot({ path: 'screenshots/placing-walls.png' });
-check(await deep.locator('#stood-ok').isVisible(), 'a button offers to put the camera where the fit found it');
-await deep.locator('#stood-ok').click();
-await deep.waitForTimeout(300);
-const pin = await deep.evaluate(() => spot);
-check(Math.abs(pin.lon - stood.lon) < 1e-9 && Math.abs(pin.lat - stood.lat) < 1e-9 && pin.heading === 120,
-  'clicking where the photographer stood moves the pin there, the cone turned as its camera looked');
+check(!(await deep.locator('#stood-ok').count()), 'no camera standing offered: the photo is laid flat, as the walk draws it');
 await deep.keyboard.press('Enter');
 await deep.waitForTimeout(800);
 const sent = asked.answer || {};
@@ -530,6 +527,40 @@ check(offering.proposals === 0, `no proposal asked for the offered panorama (${o
 await nearby.keyboard.press('r');
 check(await nearby.evaluate(() => pairs.length) === 0, 'flipped, the pairs offered go');
 await nearby.close();
+
+// a photo placed by hand, with the print tirages fitted proposed beside it: taken, or the hand's kept
+const printed = { ...registration, view: { ...registration.view, heading: registration.view.heading + 6 } };
+const printPage = async (keys) => {
+  const told = { choice: null, answer: null, laid: 0 };
+  const opened = await pageWith((head) => {
+    delete head.offer;
+    Object.assign(head, { print: { registration: printed, made: 'm1' }, why: 'tirage', registration, answer: 'fits' });
+  });
+  await opened.route('**/api/proposal/**', (route) => route.fulfill({ json: null }));
+  await opened.route('**/api/composite', (route) => {
+    if (JSON.stringify(route.request().postDataJSON().registration) === JSON.stringify(printed)) told.laid++;
+    return route.fulfill(JPEG);
+  });
+  await opened.route('**/api/print', (route) => { told.choice = route.request().postDataJSON(); return route.fulfill({ json: {} }); });
+  await opened.route('**/api/answer', (route) => { told.answer = route.request().postDataJSON(); return route.fulfill({ json: {} }); });
+  await opened.goto(url);
+  await opened.locator('#print-box').waitFor({ timeout: 60000 }).catch(() => {});
+  const seen = await opened.locator('#print-box').isVisible() && await until(() => told.laid > 0);
+  const why = await opened.textContent('#progress');
+  for (const key of keys) await opened.keyboard.press(key);
+  await until(() => told.choice, keys.length > 1 ? 3000 : 30000);
+  await opened.waitForTimeout(300);
+  await opened.close();
+  return { ...told, seen, why };
+};
+const taken = await printPage(['t']);
+check(taken.seen && taken.why.includes('tirage ajusté'), `a photo placed by hand shows the print proposed beside it, drawn as the walk would (« ${taken.why} »)`);
+check(taken.choice?.choice === 'print' && taken.choice.made === 'm1' && taken.answer === null,
+  'T takes the print: the server saves it as the photo\'s answer, in the same request');
+const turned = await printPage(['r', 't']);
+check(turned.choice === null, 'once the photo is turned over, the print fitted the other way is not taken');
+const mine = await printPage(['g']);
+check(mine.choice?.choice === 'mine' && mine.answer === null, 'G keeps the hand\'s placement: the choice recorded, no answer changed');
 
 await browser.close();
 process.exit(failed ? 1 : 0);

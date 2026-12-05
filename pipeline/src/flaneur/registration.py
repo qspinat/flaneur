@@ -248,8 +248,7 @@ class Standing:
         return np.array([[self.focal, 0.0, cx], [0.0, self.focal, cy], [0.0, 0.0, 1.0]])
 
     def lens_turn(self) -> np.ndarray:
-        """From world directions to the photo's homogeneous pixels: its lens times its turn (the
-        3D walk's lensTurn, standing.ts)."""
+        """From world directions to the photo's homogeneous pixels: its lens times its turn."""
         return self._lens() @ cv2.Rodrigues(np.array(self.turn))[0]
 
     def project(self, world: np.ndarray) -> np.ndarray:
@@ -494,29 +493,49 @@ def frame_ok(h: np.ndarray) -> bool:
     return inside >= MIN_FRAME
 
 
+_CENTRES_TO_CORNERS = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])  # pixels
+_CORNERS_TO_CENTRES = np.linalg.inv(_CENTRES_TO_CORNERS)
+SOFT_EDGE = 0.02  # a photo laid fades in over this share of each side's own length (the walk too)
+
+
 def composite(
-    view_bgr: np.ndarray, photo_bgr: np.ndarray, r: Registration, view: ViewOf, axes: np.ndarray
+    view_bgr: np.ndarray,
+    photo_bgr: np.ndarray,
+    r: Registration,
+    view: ViewOf,
+    axes: np.ndarray,
+    plate: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
+    label: tuple[float, float, float, float] | None = None,
 ) -> np.ndarray:
     """The view (cut from the panorama levelled with `axes`) with the photo laid in where the
-    registration puts it, opaque; as it was when the photo is not all ahead of the view."""
+    registration puts it: its `plate` alone (shares of the photo as the registration reads it),
+    fading in from each of the plate's sides over SOFT_EDGE of that side's length (its alpha
+    linear), its `label` never; as it was when the photo is not all ahead of the view."""
     if np.any(_CORNERS_1 @ in_view(r, view, axes).T[:, 2] <= 0):
         return view_bgr.copy()
     (ph, pw), (vh, vw) = photo_bgr.shape[:2], view_bgr.shape[:2]
-    half = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])  # centres to corners
     h = (
-        np.linalg.inv(half)
+        _CORNERS_TO_CENTRES
         @ np.diag([vw, vh, 1.0])
         @ in_view(r, view, axes)
         @ np.diag([1 / pw, 1 / ph, 1.0])
-        @ half
+        @ _CENTRES_TO_CORNERS
     )
     warped = cv2.warpPerspective(photo_bgr, h, (vw, vh), borderMode=cv2.BORDER_REPLICATE)
-    lands = cv2.warpPerspective(
-        np.full((ph, pw), 255, np.uint8), h, (vw, vh), flags=cv2.INTER_NEAREST
-    )
-    laid = view_bgr.copy()
-    cv2.copyTo(warped, lands, laid)
-    return laid
+    x0, y0, x1, y1 = plate
+    u, v = ((np.arange(n, dtype=np.float32) + 0.5) / n for n in (pw, ph))
+    across = np.minimum(u - x0, x1 - u) / (x1 - x0)
+    down = np.minimum(v - y0, y1 - v) / (y1 - y0)
+    ramp = np.minimum(across[None, :], down[:, None])
+    ramp = np.clip(ramp / np.float32(SOFT_EDGE), 0, 1)  # on the photo, its pixels' centres
+    if label is not None:
+        lx0, ly0, lx1, ly1 = label
+        on = ((u >= lx0) & (u <= lx1))[None, :] & ((v >= ly0) & (v <= ly1))[:, None]
+        ramp[on] = 0
+    alpha = cv2.warpPerspective(ramp, h, (vw, vh), flags=cv2.INTER_LINEAR, borderValue=0)
+    alpha = alpha.reshape(vh, vw, *([1] * (view_bgr.ndim - 2)))
+    laid = warped.astype(np.float32) * alpha + view_bgr.astype(np.float32) * (1 - alpha)
+    return np.clip(np.rint(laid), 0, 255).astype(view_bgr.dtype)
 
 
 def carried(

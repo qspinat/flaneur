@@ -1,7 +1,9 @@
-// The 3D walk checked in a browser, on the built site with its security policy: a photo laid in
-// a panorama where the pipeline puts it (a checkerboard registered on a leaning panorama, see
-// alignment_fixture.py, or one laid on a wall by the camera that took it: standing_fixture.py;
-// the page's view against the pipeline's drawing, within 2 px), no script
+// The 3D walk checked in a browser, on the built site with its security policy: photos laid in
+// a panorama where the pipeline puts them (a checkerboard registered on a leaning panorama, see
+// alignment_fixture.py, or four of them over each other, a home and copies: prints_fixture.py;
+// the page's view against the pipeline's drawing, each board within 2 px, in the same order,
+// cut to its plate (its margin and label never drawn, a flipped one too), its edge soft as
+// the pipeline's), no script
 // error, nothing refused, the credits, a click on the photo opening its card (saying how sure its
 // placement is), a step forward.
 // Usage: node tests/visual/walk3d.mjs <base-url> <fixture-folder> [screenshot-folder]
@@ -20,21 +22,18 @@ await page.addInitScript(() => {
   window.__refused = [];
   document.addEventListener('securitypolicyviolation', (e) => window.__refused.push(`${e.violatedDirective} ${e.blockedURI}`));
 });
-// the test photo, laid in the scene as the export would (nothing written in the site's data)
+// the test photos, laid in the scene as the export would (nothing written in the site's data)
 await page.route('**/data/scene.json', async (route) => {
   const scene = await (await route.fetch()).json();
   const home = scene.panoramas.find((p) => p.id === fixture.panorama);
   home.image = `panoramas/${fixture.panorama}.jpg`;
-  const shown = { panorama: fixture.panorama, registration: fixture.registration, strength: 1 };
-  if (fixture.standing) {
-    Object.assign(home, { walls: fixture.walls, ground: fixture.ground });
-    shown.standing = fixture.standing;
+  for (const { id, image, shown, plate, label, flipped } of fixture.photos) {
+    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
   }
-  scene.photos.push({ id: 'test:board', title: 'Damier', years: [1900, 1900], credit: 'Essai', image: 'photos/test-board.png', flipped: false, shown: [shown], status: 'automatic', unchecked_area: true, proposed_marks: false });
   await route.fulfill({ json: scene });
 });
 await page.route(`**/data/panoramas/${fixture.panorama}.jpg`, (route) => route.fulfill({ path: `${fixtures}/panorama.jpg` }));
-await page.route('**/data/photos/test-board.png', (route) => route.fulfill({ path: `${fixtures}/board.png` }));
+await page.route('**/data/photos/test-*.png', (route) => route.fulfill({ path: `${fixtures}/${new URL(route.request().url()).pathname.split('/test-').pop()}` }));
 
 let failed = 0;
 const check = (ok, what) => {
@@ -42,7 +41,7 @@ const check = (ok, what) => {
   if (!ok) failed++;
 };
 
-await page.goto(`${base}3d.html#photo=test%3Aboard,1850-2026`); // as the photo walk's "En 3D" opens it
+await page.goto(`${base}3d.html#photo=${encodeURIComponent(fixture.photos[0].id)},1850-2026`); // as the photo walk's "En 3D" opens it
 // the policy blocks waitForFunction's evaluation: evaluate is not, polled
 const ready = async () => {
   for (let i = 0; i < 100 && !(await page.evaluate(() => window.ready)); i++) await page.waitForTimeout(100);
@@ -54,17 +53,41 @@ await page.evaluate(() => document.querySelectorAll('body > :not(#view)').forEac
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/walk3d-shown.png` });
 const python = process.env.PYTHON ?? '../pipeline/.venv/bin/python'; // the pipeline's, with OpenCV
-const measured = execFileSync(python, ['-c', `
-import cv2, numpy as np, sys
-red = lambda im: ((im[:,:,2] > 200) & (im[:,:,0] < 90) & (im[:,:,1] < 90)).astype(np.float32)
-a, b = red(cv2.imread(sys.argv[1])), red(cv2.imread(sys.argv[2]))
-(dx, dy), _ = cv2.phaseCorrelate(a, b)
-print(f"{((a > 0) & (b > 0)).sum() / max(1, ((a > 0) | (b > 0)).sum()):.3f} {abs(dx):.2f} {abs(dy):.2f} {int(b.sum())}")
-`, `${fixtures}/expected.png`, `${out}/walk3d-shown.png`]).toString().trim().split(' ').map(Number);
-const [overlap, dx, dy, shown] = measured;
-console.log(`alignment: overlap ${overlap}, shift ${dx} px, ${dy} px (${shown} red pixels shown)`);
-// a shift means something only where the boards overlap
-check(shown > 1000 && overlap >= 0.6 && Math.hypot(dx, dy) <= 2, 'the photo lies where the pipeline puts it (within 2 px)');
+const measured = JSON.parse(execFileSync(python, ['-c', `
+import cv2, json, numpy as np, sys
+colours = {"red": (2, 0, 1), "green": (1, 0, 2), "blue": (0, 1, 2)}  # strong, and both weak
+def mask(im, colour):
+    im = im.astype(int)
+    if colour == "yellow":
+        return ((im[:,:,2] > 200) & (im[:,:,1] > 200) & (im[:,:,0] < 90)).astype(np.float32)
+    strong, a, b = colours[colour]
+    return ((im[:,:,strong] > 150) & (im[:,:,a] < 90) & (im[:,:,b] < 90)).astype(np.float32)
+expected, hard, shown = (cv2.imread(f) for f in sys.argv[1:4])
+found = {}
+for colour in sys.argv[4].split(","):
+    a, b = mask(expected, colour), mask(shown, colour)
+    (dx, dy), _ = cv2.phaseCorrelate(a, b)
+    both, either = ((a > 0) & (b > 0)).sum(), ((a > 0) | (b > 0)).sum()
+    found[colour] = [round(float(both / max(1, either)), 3), round(abs(dx), 2), round(abs(dy), 2), int(b.sum())]
+hidden = lambda im: int(((im[:,:,2] > 200) & (im[:,:,0] > 200) & (im[:,:,1] < 90)).sum())
+found["hidden"] = [hidden(expected), hidden(shown)]  # a scan's margin, a label: magenta
+band = np.abs(expected.astype(int) - hard.astype(int)).sum(axis=2) > 30  # where the edge is soft
+off = lambda im: float(np.abs(shown.astype(int) - im.astype(int))[band].mean())
+found["edge"] = [int(band.sum()), round(off(expected), 1), round(off(hard), 1)]
+print(json.dumps(found))
+`, `${fixtures}/expected.png`, `${fixtures}/expected_hard.png`, `${out}/walk3d-shown.png`, fixture.photos.map((p) => p.colour).join(',')]).toString());
+for (const { colour } of fixture.photos) {
+  const [overlap, dx, dy, pixels] = measured[colour];
+  console.log(`${colour}: overlap ${overlap}, shift ${dx} px, ${dy} px (${pixels} pixels shown)`);
+  // a shift means something only where the boards overlap; drawn in another order, the
+  // boards under others show where they should not: the overlap falls
+  check(pixels > 1000 && overlap >= 0.6 && Math.hypot(dx, dy) <= 2, `the ${colour} photo lies where the pipeline puts it, in its order (within 2 px)`);
+}
+const [hiddenThere, hiddenHere] = measured.hidden;
+check(hiddenThere === 0 && hiddenHere < 20, `no margin nor label drawn (${hiddenHere} pixels shown)`);
+const [band, soft, hard] = measured.edge;
+console.log(`edge: ${band} pixels, off the soft drawing by ${soft}, off the hard one by ${hard}`);
+check(band > 200 && soft < hard, 'the photos\' edges are soft as the pipeline draws them');
 
 await page.evaluate(() => document.querySelectorAll('body > *').forEach((e) => (e.style.visibility = '')));
 const credits = await page.locator('#credits-list').textContent(); // folded away: its text still

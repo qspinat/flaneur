@@ -1,6 +1,7 @@
 """An old photo registered onto a panorama, worked on in a view cut from it."""
 
 import dataclasses
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -234,13 +235,48 @@ def test_points_whose_warp_fails_the_shape_check_are_refused():
         )
 
 
-def test_the_composite_has_no_dark_seam_at_the_photos_edge():
+def test_the_composite_fades_the_photo_in_over_two_percent_of_each_side():
     r, _ = _fit(SPREAD)
     laid = registration.composite(
         np.zeros((SIDE, SIDE, 3), np.uint8), np.full((600, 800, 3), 255, np.uint8), r, VIEW, TILTED
     )
 
-    assert set(np.unique(laid)) <= {0, 255}
+    def at(u: float, v: float) -> int:
+        x, y = _onto(np.array([[u, v]]))[0] * SIDE
+        return int(laid[int(y), int(x), 0])
+
+    across = [at(u, 0.5) for u in (0.0005, 0.005, 0.01, 0.015, 0.025, 0.5)]
+    assert across == sorted(across) and across[0] < 30 and across[-2:] == [255, 255]
+    assert 90 <= at(0.01, 0.5) <= 165 and 90 <= at(0.5, 0.99) <= 165  # halfway in, each side's
+    assert set(laid[0, 0]) == {0}  # the view outside the photo, as it was
+
+
+def test_the_composite_draws_the_plate_alone_fading_in_from_its_own_sides_its_label_never():
+    r, _ = _fit(SPREAD)
+    plate, label = (0.2, 0.1, 0.8, 0.9), (0.6, 0.7, 0.8, 0.9)  # the label in a corner of it
+    laid = registration.composite(
+        np.zeros((SIDE, SIDE, 3), np.uint8),
+        np.full((600, 800, 3), 255, np.uint8),
+        r,
+        VIEW,
+        TILTED,
+        plate,
+        label,
+    )
+
+    def at(u: float, v: float) -> int:
+        x, y = _onto(np.array([[u, v]]))[0] * SIDE
+        return int(laid[int(y), int(x), 0])
+
+    assert at(0.1, 0.5) == 0 and at(0.5, 0.05) == 0  # the margins out of the plate: not drawn
+    assert 90 <= at(0.2 + 0.01 * 0.6, 0.5) <= 165  # halfway in: 2 % of the plate's own width
+    assert at(0.3, 0.5) == 255 and at(0.7, 0.8) == 0  # inside it; on its label: not drawn
+
+
+def test_the_walk_fades_its_photos_in_as_the_composite():
+    photo = Path(__file__).parents[2] / "web" / "src" / "sphere" / "photo.ts"
+
+    assert f"export const SOFT_EDGE = {registration.SOFT_EDGE};" in photo.read_text()
 
 
 def test_a_photo_partly_behind_the_view_is_not_drawn():
