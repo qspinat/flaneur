@@ -24,7 +24,6 @@ p, axes, equirect, _ = pilot(out)
 side = 640
 spread = np.array([[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9], [0.5, 0.4], [0.3, 0.7]])
 # id, colour (BGR), where it lies in the view (x, y of its corner, its width: shares), metres
-# from its home (0: this is its home)
 # from its home (0: this is its home), its plate and label (shares of the scan), flipped
 boards = [
     (

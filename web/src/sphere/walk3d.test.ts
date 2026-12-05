@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   bearingOf,
-  framed,
+  normalised,
   cameraAxes,
   correction,
   nearestTo,
@@ -75,13 +75,19 @@ describe('the 3D walk', () => {
     expect(shownHere(SCENE.photos, 'p1', [1908, 1920], false).map(([p]) => p.id)).toEqual(['c']);
   });
 
-  it('reads a scene written before the prints: laid on walls, it is drawn flat in order', () => {
-    const old = photo('e', [1900, 1900], [['p1', 0]]);
-    const legacy = { ...old, shown: old.shown.map((s) => ({ ...s, strength: 0.4, metres: undefined, standing: { position: [1, 2, 3] } })) };
+  it('reads a scene written before the prints: drawn flat, its own on top, then the stronger copies', () => {
+    const legacy = (id: string, shown: [string, number][]) => {
+      const old = photo(id, [1900, 1900], []);
+      const standing = { position: [1, 2, 3], turn: [0, 0, 0], focal: 700, shift: [0, 0], size: [600, 800] };
+      return { ...old, shown: shown.map(([p, strength]) => ({ panorama: p, registration: { ...REG, panorama: p }, strength, standing })) };
+    };
     const panoramas = [{ ...panorama('p1', 2.3466), walls: [[0, 5, 9, 5, 12]], ground: -2.5 }];
-    const scene = JSON.parse(JSON.stringify({ ...SCENE, panoramas, photos: [SCENE.photos[3], legacy] })) as Scene;
+    const photos = [legacy('e', [['p1', 1]]), legacy('g', [['p2', 1], ['p1', 0.6]]), legacy('h', [['p3', 1], ['p1', 0.3]])];
+    const scene = normalised(JSON.parse(JSON.stringify({ ...SCENE, panoramas, photos })) as Scene);
 
-    expect(shownHere(scene.photos, 'p1', [1890, 1920], false).map(([p]) => p.id)).toEqual(['d', 'e']);
+    expect(shownHere(scene.photos, 'p1', [1890, 1920], false).map(([p]) => p.id)).toEqual(['h', 'g', 'e']);
+    expect(scene.photos.flatMap((p) => p.shown).some((s) => 'standing' in s)).toBe(false);
+    expect('walls' in scene.panoramas[0] || 'ground' in scene.panoramas[0]).toBe(false);
   });
 
   it('points to the photos near whose copies stopped, toward their home', () => {
@@ -143,21 +149,5 @@ describe('statusLabel', () => {
     expect(statusLabel({ ...base, status: 'automatic', unsure_sources: true })).toBe(
       'Placement automatique, pas encore vérifié. Trouvé surtout depuis des panoramas de bénévoles dont la position n\'est pas vérifiée.',
     );
-  });
-});
-
-describe('what of a photo is drawn', () => {
-  it('is the plate its prints were cut to, else the walk’s framing', () => {
-    const [cut, plain] = [photo('a', [1900, 1900], [['p1', 0]]), photo('b', [1900, 1900], [['p1', 0]])];
-    Object.assign(cut, { plate: [0.1, 0.05, 0.9, 0.95], label: null });
-    const walk = [{ id: 'a', plate: [0, 0, 1, 1] }, { id: 'b', plate: [0.02, 0.03, 0.98, 0.9], label: [0.7, 0.8, 0.98, 0.9] }];
-
-    framed([cut, plain], walk as Parameters<typeof framed>[1]);
-
-    expect([cut.plate, cut.label]).toEqual([[0.1, 0.05, 0.9, 0.95], undefined]);
-    expect([plain.plate, plain.label]).toEqual([
-      [0.02, 0.03, 0.98, 0.9],
-      [0.7, 0.8, 0.98, 0.9],
-    ]);
   });
 });

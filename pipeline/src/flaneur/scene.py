@@ -118,6 +118,13 @@ class CameraHeights:
         return self.ground.at_many(xs, ys) - self.origin_z
 
 
+def _cut(kept: dict | None, me: WalkPhoto) -> dict:
+    """What of a photo the walk draws: the plate its prints were cut to and its label (`kept`:
+    its prints), else the walk's framing of it (none: the whole photo, no label)."""
+    found = kept if kept else {"plate": me.plate, "label": me.label}
+    return {k: (box := found.get(k)) and list(box) for k in ("plate", "label")}
+
+
 def build3d(
     pictures: list[Picture],
     shown: dict[str, dict],
@@ -132,10 +139,10 @@ def build3d(
     now), at its home, then on the panoramas it is carried to, the nearest first (`metres`
     from its home: the walk draws the home on top, then the nearest); a print not fitted, no
     copy there; and the plate they were cut to, its label never drawn (shares of the scan, as
-    it is: the walk mirrors them for a flipped photo). A photo without prints, or whose home
-    print was not fitted, at its home by its registration (without prints, as the walk frames
-    it). And how sure its placement is. And the panoramas that hold a photo, to copy onto the
-    site. Every photo at full strength, flat: no walls, no camera standing."""
+    it is: the walk mirrors them for a flipped photo; without prints, the walk's framing, see
+    _cut). A photo without prints, or whose home print was not fitted, at its home by its
+    registration. And how sure its placement is. And the panoramas that hold a photo, to copy
+    onto the site. Every photo at full strength, flat: no walls, no camera standing."""
     by_id = {me.id: me for me in walk}
     known = {p.id for p in pictures}  # a photo or a copy on a panorama gone is left out
     photos, holding = [], set()
@@ -166,7 +173,7 @@ def build3d(
                 "image": image_name(me.id),
                 "flipped": row["flipped"],
                 "shown": where,
-                **({"plate": kept["plate"], "label": kept["label"]} if kept else {}),
+                **_cut(kept, me),
                 **{k: row[k] for k in ("status", *placed.NOTES)},
             }
         )

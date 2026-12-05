@@ -5,7 +5,7 @@
 // give a photo a camera standing off the panorama, and walls: ignored, the photo drawn flat.
 import type { Viewer } from '@photo-sphere-viewer/core';
 import * as THREE from 'three';
-import { drawn, framing, type Framed } from '../plate';
+import { drawn, framing, type Cutting } from '../plate';
 import { cameraAxes, yawOf, type OldPhoto, type Panorama, type Shown } from './walk3d';
 
 const DISTANCE = 5; // inside the viewer's sphere (radius 10)
@@ -63,7 +63,7 @@ export function flatMatrices(
   m: number[],
 ): { fromPhoto: THREE.Matrix3; toPhoto: THREE.Matrix3 } | null {
   if (!m.every(Number.isFinite) || !m.some((x) => x !== 0)) return null;
-  const fromPhoto = unitScale(fromWorld.clone().multiply(rows(a.flat()).transpose()).multiply(unitScale(rows(m))));
+  const fromPhoto = unitScale(fromWorld.clone().multiply(new THREE.Matrix3().fromArray(a.flat())).multiply(unitScale(rows(m))));
   if (Math.abs(fromPhoto.determinant()) < 1e-12) return null;
   const toPhoto = unitScale(fromPhoto.clone().invert());
   return [...fromPhoto.elements, ...toPhoto.elements].every(Number.isFinite) ? { fromPhoto, toPhoto } : null;
@@ -110,7 +110,10 @@ export class PhotoLayer {
     const fromWorld = worldToViewer(this.viewer, p);
     photos.forEach(([photo, shown], order) => {
       const found = flatMatrices(fromWorld, a, shown.registration.m);
-      const geometry = found && quad([[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => new THREE.Vector3(u, v, 1).applyMatrix3(found.fromPhoto)));
+      const [x0, y0, x1, y1] = framing(photo).plate; // the photo drawn: its plate, as it reads it
+      const [u0, u1] = photo.flipped ? [1 - x1, 1 - x0] : [x0, x1];
+      const corners = [[u0, y0], [u1, y0], [u1, y1], [u0, y1]];
+      const geometry = found && quad(corners.map(([u, v]) => new THREE.Vector3(u, v, 1).applyMatrix3(found.fromPhoto)));
       if (!found || !geometry) return;
       const { toPhoto } = found;
       const material = this.materials[order] ?? (this.materials[order] = newMaterial());
@@ -118,7 +121,6 @@ export class PhotoLayer {
         toPhoto: { value: toPhoto },
         photo: { value: this.texture(photo) },
         strength: { value: shown.strength * this.fade },
-        edge: { value: SOFT_EDGE },
         flipped: { value: photo.flipped },
         ...framedUniforms(photo),
       });
@@ -150,7 +152,8 @@ export class PhotoLayer {
 
   /** The photo shown on top in a direction of the viewer's frame, if any: the last first. */
   at(direction: THREE.Vector3): OldPhoto | null {
-    for (const d of [...this.drawn].reverse()) {
+    for (let i = this.drawn.length - 1; i >= 0; i--) {
+      const d = this.drawn[i];
       if (!d.mesh.visible || d.strength * this.fade < UNSEEN) continue;
       const uv = d.at(direction);
       if (uv && drawn(d.photo, d.photo.flipped ? 1 - uv[0] : uv[0], uv[1])) return d.photo;
@@ -178,6 +181,7 @@ export class PhotoLayer {
     const found = this.textures.get(image) ?? this.loader.load(image, () => this.viewer.needsUpdate());
     this.textures.delete(image);
     this.textures.set(image, found); // the latest used, last
+    if (this.textures.size <= KEPT_TEXTURES) return found;
     const drawn = new Set(this.drawn.map((d) => this.imageOf(d.photo)));
     for (const [old, texture] of this.textures) {
       if (this.textures.size <= KEPT_TEXTURES) break;
@@ -190,7 +194,7 @@ export class PhotoLayer {
 }
 
 /** A photo's plate and label as the shader takes them. */
-function framedUniforms(photo: Framed): Record<string, { value: THREE.Vector4 }> {
+function framedUniforms(photo: Cutting): Record<string, { value: THREE.Vector4 }> {
   const { plate, label } = framing(photo);
   return { plate: { value: new THREE.Vector4(...plate) }, label: { value: new THREE.Vector4(...label) } };
 }

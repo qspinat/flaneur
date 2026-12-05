@@ -493,6 +493,8 @@ def frame_ok(h: np.ndarray) -> bool:
     return inside >= MIN_FRAME
 
 
+_CENTRES_TO_CORNERS = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])  # pixels
+_CORNERS_TO_CENTRES = np.linalg.inv(_CENTRES_TO_CORNERS)
 SOFT_EDGE = 0.02  # a photo laid fades in over this share of each side's own length (the walk too)
 
 
@@ -512,13 +514,12 @@ def composite(
     if np.any(_CORNERS_1 @ in_view(r, view, axes).T[:, 2] <= 0):
         return view_bgr.copy()
     (ph, pw), (vh, vw) = photo_bgr.shape[:2], view_bgr.shape[:2]
-    half = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])  # centres to corners
     h = (
-        np.linalg.inv(half)
+        _CORNERS_TO_CENTRES
         @ np.diag([vw, vh, 1.0])
         @ in_view(r, view, axes)
         @ np.diag([1 / pw, 1 / ph, 1.0])
-        @ half
+        @ _CENTRES_TO_CORNERS
     )
     warped = cv2.warpPerspective(photo_bgr, h, (vw, vh), borderMode=cv2.BORDER_REPLICATE)
     x0, y0, x1, y1 = plate

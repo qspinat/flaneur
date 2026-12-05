@@ -30,8 +30,8 @@ import './walk3d.css';
 import {
   bearingOf,
   correction,
-  framed,
   nearestTo,
+  normalised,
   pointers,
   shownHere,
   statusLabel,
@@ -323,7 +323,7 @@ class Walk3d {
 Promise.all([json<Scene>('scene.json'), json<Walk>('walk.json')]) // the photos' sizes with the scene
   .then(async ([scene, walk]) => {
     const maps = import('../map'); // fetched alongside the first panorama, built after it
-    framed(scene.photos, walk.photos); // the plate their prints were cut to, else the walk's framing
+    normalised(scene);
     const walk3d = new Walk3d(newViewer(), scene, walk.photos);
     await walk3d.start();
     await walk3d.loadMaps(maps);

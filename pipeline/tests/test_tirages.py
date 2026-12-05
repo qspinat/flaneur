@@ -591,3 +591,36 @@ def test_a_print_keeps_its_plate_cut_as_the_scan_is_for_a_flipped_photo_too(tmp_
     kept = json.loads(cli.PRINTS.read_text())[PHOTO]
     assert (kept["plate"], kept["label"]) == ([0.5, 0.0, 1.0, 1.0], None)  # the scan's right half
     assert kept["panoramas"]["h"]["points"] == 150  # read mirrored: the left half of its points
+
+
+def test_a_photo_whose_plate_is_cut_to_nothing_has_no_print_and_says_why(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    rows = [{"photo_id": PHOTO, "side": s, "pixels": 500} for s in ("left", "right")]
+    cli.PLATE_CUTS.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    kept = json.loads(cli.PRINTS.read_text())[PHOTO]
+    assert kept["plate"] is None and kept["panoramas"]["h"]["registration"] is None
+    assert kept["panoramas"]["h"]["why"]
+
+
+def test_a_print_kept_in_another_shape_is_stale(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    shown = {PHOTO: _row(at_home)}
+    _world(tmp_path, monkeypatch, [home], shown, seen=seen)
+    cli.match_prints()
+    cli.fit_prints()
+    kept = json.loads(cli.PRINTS.read_text())
+    old = {PHOTO: {"made": kept[PHOTO]["made"], "panoramas": kept[PHOTO]["panoramas"]}}
+    cli.write_json(cli.PRINTS, old)  # as kept before prints had a plate: the same key
+    monkeypatch.setattr(cli, "PRINTS_FORMAT", cli.PRINTS_FORMAT + 1)
+
+    assert cli._prints_holding(shown, {"h": home}, cli._carried(shown, {}), {}) == {}

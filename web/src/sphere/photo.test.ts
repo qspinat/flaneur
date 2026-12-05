@@ -62,18 +62,6 @@ describe('the photos drawn in a panorama', () => {
     expect(uniforms.edge.value).toBe(SOFT_EDGE);
     expect(SOFT_EDGE).toBe(0.02); // the pipeline's registration.SOFT_EDGE
   });
-
-  it('draws a photo laid on walls in a scene written before the prints flat, on its matrix', () => {
-    vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
-    const { viewer: v, added } = viewer();
-    const legacy = { ...shown(), strength: 0.4, standing: { position: [1, 2, 0], turn: [0, 0, 0], focal: 700, shift: [0, 0], size: [600, 800] } };
-    const old = { ...PANORAMA, walls: [[0, 5, 9, 5, 12]], ground: -2.5 } as Panorama;
-
-    new PhotoLayer(v, (p) => p.image, 1).stand(old, [[photo('a', legacy), legacy]]);
-
-    expect(added).toHaveLength(1);
-    expect((added[0].material as THREE.ShaderMaterial).uniforms.toPhoto.value).toBeInstanceOf(THREE.Matrix3);
-  });
 });
 
 describe('a flipped photo cut to its plate', () => {
@@ -89,6 +77,19 @@ describe('a flipped photo cut to its plate', () => {
 
     expect(layer.at(toward(0.2))?.id).toBe('a'); // the scan's 0.8: on its plate
     expect(layer.at(toward(0.8))).toBeNull(); // the scan's 0.2: cut off
+  });
+});
+
+describe('a print cut to its plate', () => {
+  it('is drawn though its scan’s margin, never drawn, lies behind the panorama’s camera', () => {
+    vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+    const { viewer: v, added } = viewer();
+    const edgeOn = [0.2, 0, -0.1, 0, 0.2, -0.1, 1, 0, -0.15]; // the scan's left edge behind: its plate ahead
+    const cut = { ...photo('a', shown(edgeOn)), plate: [0.2, 0, 1, 1] as [number, number, number, number] };
+
+    new PhotoLayer(v, (p) => p.image, 1).stand(PANORAMA, [[cut, shown(edgeOn)]]);
+
+    expect(added).toHaveLength(1);
   });
 });
 

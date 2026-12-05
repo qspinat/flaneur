@@ -1,6 +1,6 @@
 // The 3D walk's scene (scene.json, see pipeline scene.build3d) and what is worked out of it
 // without the viewer: where photos show, the way on, the photo of the walk one faces.
-import type { Framed } from '../plate';
+import type { Cutting } from '../plate';
 import { shownIn, type Photo } from '../walk';
 
 export type Link = [index: number, bearing: number, metres: number];
@@ -28,18 +28,18 @@ export interface Registration {
   view: { heading: number; pitch: number; fov: number };
 }
 
-/** Where a photo shows: a flat print in a panorama (a scene written before the prints may
- *  also give walls, a ground or a camera standing: ignored, the photo drawn flat). */
+/** Where a photo shows: a flat print in a panorama (see normalised for a scene written before
+ *  the prints). */
 export interface Shown {
   panorama: string;
   registration: Registration;
   strength: number; // 1 (a scene written before the prints: fading on the neighbours)
-  metres?: number; // how far its panorama stands from the photo's home (0 there; none before the prints)
+  metres: number; // how far its panorama stands from the photo's home (0 there; see normalised)
 }
 
-/** What of it is drawn (Framed): the plate its prints were cut to (from the scene), else an
- *  Albert-Kahn plate's frame and label (from walk.json): see framed. */
-export interface OldPhoto extends Framed {
+/** What of it is drawn (Cutting): the plate its prints were cut to, else the walk's framing of
+ *  it (the scene says which). */
+export interface OldPhoto extends Cutting {
   id: string;
   title: string;
   years: [number | null, number | null];
@@ -133,22 +133,29 @@ export function shownHere(photos: OldPhoto[], panorama: string, range: [number, 
     const here = photo.shown.find((s) => s.panorama === panorama);
     if (here && shownIn(photo.years, range, whole)) found.push([photo, here]);
   }
-  const under = ([photo, here]: [OldPhoto, Shown]) =>
-    photo.shown[0].panorama === panorama ? -1 : (here.metres ?? Number.MAX_VALUE);
-  return found.sort((a, b) => under(b) - under(a));
+  const under = ([photo, here]: [OldPhoto, Shown]) => (photo.shown[0].panorama === panorama ? -1 : here.metres);
+  return found.sort((a, b) => under(b) - under(a) || a[1].strength - b[1].strength); // before the prints, by strength
 }
 
 /** The photos near, in the years chosen, not shown on this panorama: the way to their home. */
 const indexed = new WeakMap<Scene, Map<string, Panorama>>();
 
-/** Each photo of the scene given what of it is drawn: the plate its prints were cut to and
- *  their label (the scene's, shares of the scan as it is), else the walk's framing of it. */
-export function framed(photos: OldPhoto[], walk: (Framed & { id: string })[]): void {
-  const walked = new Map(walk.map((p) => [p.id, p]));
-  for (const p of photos) {
-    const { plate, label } = p.plate ? p : (walked.get(p.id) ?? {});
-    Object.assign(p, { plate, label: label ?? undefined });
+/** A scene as read, in the shape of today's (one written before the prints: each copy as far
+ *  as can be, below the home; no walls, ground nor camera standing kept). */
+export function normalised(scene: Scene): Scene {
+  for (const p of scene.panoramas) {
+    delete (p as Panorama & { walls?: unknown }).walls;
+    delete (p as Panorama & { ground?: unknown }).ground;
   }
+  for (const photo of scene.photos) {
+    photo.shown = photo.shown.map(({ panorama, registration, strength, metres }, i) => ({
+      panorama,
+      registration,
+      strength,
+      metres: metres ?? (i ? Number.MAX_VALUE : 0),
+    }));
+  }
+  return scene;
 }
 
 /** The scene's panoramas by id, made once. */

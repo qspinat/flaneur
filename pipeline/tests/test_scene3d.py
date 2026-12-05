@@ -1,5 +1,7 @@
 """The 3D walk's scene: today's panoramas, and the photos placed in them."""
 
+from dataclasses import replace
+
 from flaneur import scene
 from flaneur.export import WalkPhoto
 from flaneur.panoramax import Picture
@@ -64,7 +66,7 @@ def _build(shown, prints=None):
     """The scene of the photos `shown`, with their prints (`prints`: by photo, by panorama),
     each photo's cut to CUT."""
     pictures = [_picture("p1", 2.3466), _picture("p2", 2.3467), _picture("p3", 2.3500)]
-    walk = [_photo("pm:1"), _photo("pm:2")]
+    walk = [_photo("pm:1"), replace(_photo("pm:2"), plate=(0.02, 0.03, 0.98, 0.9))]
     kept = {k: {**CUT, "panoramas": v} for k, v in (prints or {}).items()}
     return scene.build3d(pictures, shown, kept, walk)
 
@@ -178,4 +180,4 @@ def test_a_photo_with_prints_is_drawn_cut_as_they_were_fitted_one_without_as_the
 
     cut, framed = built["photos"]
     assert (cut["plate"], cut["label"]) == (CUT["plate"], CUT["label"])
-    assert "plate" not in framed and "label" not in framed
+    assert (framed["plate"], framed["label"]) == ([0.02, 0.03, 0.98, 0.9], None)  # the walk's

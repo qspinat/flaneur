@@ -7,7 +7,7 @@ import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 
 const [url = 'http://127.0.0.1:8772/', fixture] = process.argv.slice(2);
-const registration = JSON.parse(readFileSync(fixture, 'utf8')).registration;
+const registration = JSON.parse(readFileSync(fixture, 'utf8')).photos[0].shown[0].registration;
 const browser = await chromium.launch();
 /** A page whose queue's photo `edit` changes (by default, no pairs offered: a photo said near
  *  opens with them, checked last). */

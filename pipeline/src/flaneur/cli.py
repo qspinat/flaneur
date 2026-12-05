@@ -4611,6 +4611,7 @@ def match_prints() -> None:
 
 
 PRINTS = DATA / "pilot" / "prints.json"  # each photo shown, its print in each panorama it is in
+PRINTS_FORMAT = 2  # raised when a print is kept in another shape: those kept before are stale
 PLATE_CUTS = DATA / "overrides" / "plate_cuts.jsonl"  # mounts' edges set by eye (prints.plate_cut)
 PRINT_SOURCES = ("own_old", "own_new", *prints.CARRIED.values())
 
@@ -4748,7 +4749,7 @@ def _print_made(
     today = [k and [k[0].parent.name, k[0].name] for k in kept]
     made = [_image(photo.id), _answered_as(photo.row), carried and carried["made"], photo.drawn]
     placement = photo.placement and _registered_as(photo.placement)
-    return _digest([*made, photo.cut_by, placement, directs, today, _prints_code()])
+    return _digest([PRINTS_FORMAT, *made, photo.cut_by, placement, directs, today, _prints_code()])
 
 
 def _points_there(
@@ -4826,6 +4827,8 @@ def _print_in(
         return {"registration": None, **where, "points": 0, "sources": {}, "why": "panorama absent"}
     cut, aspect = plate
     cut = cut.mirrored() if photo.row["flipped"] else cut
+    if cut.plate is None:
+        return {"registration": None, **where, "points": 0, "sources": {}, "why": "plaque vide"}
     x0, y0, x1, y1 = cut.plate
     u, v = pairs.uv[:, 0], pairs.uv[:, 1]
     inside = pairs[(u >= x0) & (u <= x1) & (v >= y0) & (v <= y1)]
@@ -4890,7 +4893,7 @@ def _prints_holding(
     kept = register.load(PRINTS)
     asked, _ = _prints_asked(shown, spheres, carried, confirmed, _today_files())
     return {
-        photo.id: {k: kept[photo.id][k] for k in ("plate", "label", "panoramas")}
+        photo.id: {k: kept[photo.id].get(k) for k in ("plate", "label", "panoramas")}
         for photo, made in asked
         if photo.id in kept and kept[photo.id]["made"] == made
     }
@@ -4936,7 +4939,7 @@ def fit_prints() -> None:
             if photo_id in was:
                 out[photo_id] = was[photo_id]
             continue
-        cut = {"plate": list(plate[0].plate), "label": plate[0].label and list(plate[0].label)}
+        cut = {k: (box := getattr(plate[0], k)) and list(box) for k in ("plate", "label")}
         out[photo_id], redone = {"made": made, **cut, "panoramas": fitted}, redone + 1
     if failed and not (redone or reused):  # every photo failed: nothing to say it better
         typer.echo(

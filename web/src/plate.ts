@@ -8,11 +8,14 @@ export interface Framed {
   label?: Box | null; // none: no label
 }
 
+/** What of a photo the 3D walk draws, as its scene says (none: the whole photo, no label). */
+export type Cutting = { plate?: Box | null; label?: Box | null };
+
 const WHOLE: Box = [0, 0, 1, 1];
 const NOTHING: Box = [-1, -1, -1, -1]; // an empty box: no pixel of the photo falls in it
 
 /** What the 3D walk draws of a photo: its plate (else the whole of it), its label never. */
-export function framing(photo: Framed): { plate: Box; label: Box } {
+export function framing(photo: Cutting): { plate: Box; label: Box } {
   return { plate: photo.plate ?? WHOLE, label: photo.label ?? NOTHING };
 }
 
@@ -20,7 +23,7 @@ const inside = ([x0, y0, x1, y1]: Box, u: number, v: number) => u >= x0 && u <= 
 
 /** Whether the point (u, v) of a photo (shares of its image) is drawn: as the 3D walk's
  *  shaders (photo.ts, PLATE) decide it. */
-export function drawn(photo: Framed, u: number, v: number): boolean {
+export function drawn(photo: Cutting, u: number, v: number): boolean {
   const { plate, label } = framing(photo);
   return inside(plate, u, v) && !inside(label, u, v);
 }

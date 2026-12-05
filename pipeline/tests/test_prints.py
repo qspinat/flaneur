@@ -266,3 +266,9 @@ def test_points_at_a_copy_are_its_own_first_then_its_home_s_carried_old_then_new
     assert _deg(got.rays[6:], rays[:30] @ turn.T).max() < 0.05
     assert prints.points_at(None, there, home, None).source.tolist() == ["own_new"] * 6
     assert len(prints.points_at(None, None)) == 0
+
+
+def test_a_plate_cut_to_nothing_is_none():
+    cut = prints.plate_cut(_scan(0), None, None, {"left": 400, "right": 300})  # 700 px of 600
+
+    assert cut.plate is None and cut.mirrored().plate is None

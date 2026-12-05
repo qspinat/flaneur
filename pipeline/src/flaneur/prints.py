@@ -67,7 +67,7 @@ class TodayPairs:
 
 @dataclass(frozen=True)
 class Cut:
-    plate: Crop  # the scan's share shown
+    plate: Crop | None  # the scan's share shown (none: cut to nothing)
     label: Crop | None  # a caption never drawn
 
     def mirrored(self) -> "Cut":
@@ -285,7 +285,8 @@ def plate_cut(
     80 %, at most MARGIN_MAX of it, plus MARGIN_SAFE) and its mount (the strongest line step
     within EDGE_MAX of the side, EDGE_STEP × the median step, the paper outside brighter by
     PAPER_BRIGHTER), or the mount's edge set by eye in `override` (pixels in from that side);
-    the `label` raised by LABEL_UP and reaching the plate's bottom."""
+    the `label` raised by LABEL_UP and reaching the plate's bottom. None left (the sides'
+    cuts overlap): no plate, no label."""
     hs, ws = scan.shape[:2]
     fx0, fy0, fx1, fy1 = framing or (0.0, 0.0, 1.0, 1.0)
     x0, y0, x1, y1 = round(fx0 * ws), round(fy0 * hs), round(fx1 * ws), round(fy1 * hs)
@@ -322,6 +323,8 @@ def plate_cut(
         round((x1 - cut["right"]) / ws, 4),
         round((y1 - cut["bottom"]) / hs, 4),
     )
+    if plate[2] <= plate[0] or plate[3] <= plate[1]:  # margins and edges set by eye overlap
+        return Cut(None, None)
     if label:
         label = (
             round(min(label[0], plate[0]), 4),

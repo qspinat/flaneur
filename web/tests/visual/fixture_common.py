@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flaneur import cli, db, match, panoramas, registration
+from flaneur import cli, db, match, panoramas, prints, registration
 
 # The 3D walk's opening view: Photo Sphere Viewer's defaultZoomLvl 30 (web/src/sphere/main3d.ts)
 # between its default widest 90° and narrowest 30°: 90 - 0.30 * (90 - 30).
@@ -37,11 +37,6 @@ def board(colour=(0, 0, 255), plate=PLATE, label=None) -> np.ndarray:
     return found
 
 
-def mirrored(box):
-    """A box of a scan, as a flipped photo's registration reads it."""
-    return box and (1 - box[2], box[1], 1 - box[0], box[3])
-
-
 def laid(view: np.ndarray, photos, axes, seen) -> tuple[np.ndarray, np.ndarray]:
     """The view with the photos ((scan, registration, plate, label, flipped), the last on top)
     laid as the pipeline lays them (registration.composite, a flipped one mirrored): with
@@ -49,11 +44,8 @@ def laid(view: np.ndarray, photos, axes, seen) -> tuple[np.ndarray, np.ndarray]:
     soft, hard = view, view
     for image, r, plate, label, flipped in photos:
         if flipped:
-            image, plate, label = (
-                np.ascontiguousarray(image[:, ::-1]),
-                mirrored(plate),
-                mirrored(label),
-            )
+            image = np.ascontiguousarray(image[:, ::-1])
+            plate, label = (cut := prints.Cut(plate, label).mirrored()).plate, cut.label
         soft = registration.composite(soft, image, r, seen, axes, plate, label)
         edge, registration.SOFT_EDGE = registration.SOFT_EDGE, 1e-9
         hard = registration.composite(hard, image, r, seen, axes, plate, label)
