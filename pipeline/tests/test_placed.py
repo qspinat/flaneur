@@ -69,18 +69,15 @@ def _matched(verdict=None, area_checked=True, marks=None, unsure=False) -> place
     return placed.Matched({"x": 0.0}, verdict, "img", area_checked, marks, unsure)
 
 
-STANDING = {"position": [1.0, 2.0, 30.0]}
-
-
 def _build(matched, answers=None, far=frozenset(), registered=None):
     """The list from `matched` placements of match, the page's `answers`, those answered
-    `far`; each registered in panorama "p", standing (the photos asked to register noted in
+    `far`; each registered in panorama "p" (the photos asked to register noted in
     `registered`)."""
 
     def register(placements: dict) -> dict:
         if registered is not None:
             registered.update(placements)
-        return {k: placed.Registered(REG, STANDING) for k in placements}
+        return {k: REG for k in placements}
 
     return placed.build(answers or {}, set(far), matched, register)
 
@@ -95,12 +92,12 @@ def test_a_yes_is_checked_a_near_is_near_an_unseen_one_is_automatic():
     }
 
 
-def test_one_on_panoramas_nothing_checks_keeps_its_matrix_alone():
+def test_one_on_panoramas_nothing_checks_says_so_until_seen():
     unsure = _build({"x": _matched(unsure=True)})["x"]
     seen = _build({"x": _matched("yes", unsure=True)})["x"]  # the note is for those not seen
 
-    assert (unsure.registration, unsure.standing) == (REG, None)
-    assert seen.standing == STANDING
+    assert (unsure.registration, unsure.unsure_sources) == (REG, True)
+    assert not seen.unsure_sources
 
 
 def test_a_no_leaves_the_list():

@@ -48,6 +48,7 @@ def page(tmp_path):
         [sphere],
         tmp_path / "placings.jsonl",
         lambda *_: {"registration": proposal, "carried_from": None},
+        tmp_path / "print_choices.jsonl",
     )
     by_id = lambda i: next(p for p in sources.spheres if p.id == i)  # noqa: E731
     sources.pair = lambda home, other: depth.Pair(np.eye(3), placing._at(by_id(other)))  # as placed
@@ -710,23 +711,6 @@ def test_parallax_on_a_panorama_without_walls_says_why(page, one):
     assert status == 400 and "aucun mur" in reason.decode()
 
 
-def test_a_photo_laid_by_its_standing_camera_is_drawn(page, one):
-    sources, _ = page
-    sphere = sources.spheres[0]
-    camera, _, _, _, scene = _street(sphere)
-    sources.scene = lambda panorama, chosen: scene
-    body = {
-        "photo_id": "pm:1",
-        "panorama": "p1",
-        "view": {"heading": 140.0, "pitch": 5, "fov": 75},
-        "standing": registration.standing_to_json(camera),
-    }
-
-    status, jpeg = one(sources, "POST", "/api/composite", body)
-
-    assert status == 200 and cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1) is not None
-
-
 def test_an_answer_in_parallax_keeps_the_camera_its_pairs_give(page, one):
     sources, proposal = page
     sphere = sources.spheres[0]
@@ -859,13 +843,29 @@ def test_an_answer_in_parallax_refits_from_the_pin_it_started_from(page, one):
     assert status == 200 and kept == registration.standing_from_json(shown["standing"])
 
 
-def test_a_composite_with_no_standing_camera_is_the_flat_one(page, one):
+def test_the_photo_is_previewed_as_the_walk_draws_it_cut_to_its_plate(page, one, monkeypatch):
     sources, proposal = page
-    body = {"photo_id": "pm:1", "registration": registration.to_json(proposal), "standing": None}
+    sources.photos["pm:1"].update(plate=[0.1, 0.2, 0.7, 0.9], label=[0.5, 0.8, 0.7, 0.9])
+    laid = []
+    composite = registration.composite
+    monkeypatch.setattr(
+        placing.registration, "composite", lambda *a: laid.append(a[5:]) or composite(*a)
+    )
+    standing = {"position": [0, 0, 0], "turn": [0, 0, 0], "focal": 500, "shift": [0, 0]}
+    body = {
+        "photo_id": "pm:1",
+        "registration": registration.to_json(proposal),
+        "standing": standing,
+    }
 
-    status, _ = one(sources, "POST", "/api/composite", body)
+    status, jpeg = one(sources, "POST", "/api/composite", body)  # a camera standing: drawn flat
+    flipped, _ = one(sources, "POST", "/api/composite", {**body, "flipped": True})
 
-    assert status == 200
+    assert status == flipped == 200 and cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1) is not None
+    assert laid == [
+        ((0.1, 0.2, 0.7, 0.9), (0.5, 0.8, 0.7, 0.9)),
+        ((0.3, 0.2, 0.9, 0.9), (0.3, 0.8, 0.5, 0.9)),  # the photo mirrored, its cut too
+    ]
 
 
 def test_a_photo_reopened_says_which_fit_it_kept(page, one):
@@ -1411,97 +1411,6 @@ def test_a_wall_drawn_higher_than_any_is_refused(page, one, tmp_path):
     assert status == 400 and not sources.walls.exists()
 
 
-def _deep_street(sphere: match.Panorama, walls: bool = True, off=(1.5, 1.3, -1.0)):
-    """As _street, with details all along both facades (6 to 28 m) and on the street's end: the
-    photo's pixels (80 × 60), the view's, the scene, and the camera that took it (`off` the
-    panorama)."""
-    home = np.array([sphere.x, sphere.y, sphere.z])
-    camera = registration.Standing(
-        tuple(home + off),
-        tuple(cv2.Rodrigues(_facing(140.0))[0].ravel()),
-        70.0,
-        (0.0, 0.0),
-        (60, 80),
-    )
-    details = [(d, side, z) for d in range(6, 29, 2) for side in (-4, 4) for z in (-1.0, 1.5, 3.5)]
-    details += [(30, x, z) for x in (-3, -1, 1, 3) for z in (0.0, 3.0)]
-    world = np.array([home + d * AHEAD + x * RIGHT + [0.0, 0.0, z] for d, x, z in details])
-    rays = (world - home) / np.linalg.norm(world - home, axis=1, keepdims=True)
-    view_px = registration.view_pixels(
-        rays @ sphere.axes.T, ViewOf(140.0), sphere.axes, placing.SHOWN
-    )
-    photo_px = camera.project(world)
-    seen = ((photo_px >= 0) & (photo_px <= [80, 60])).all(axis=1)
-
-    def wall(d0, x0, d1, x1):
-        a, b = (home + d * AHEAD + x * RIGHT for d, x in ((d0, x0), (d1, x1)))
-        return facades.Wall(tuple(a[:2]), tuple(b[:2]), sphere.z + 12.0, "fitted")
-
-    found = [wall(0, -4, 40, -4), wall(0, 4, 40, 4), wall(30, -6, 30, 6)] if walls else []
-    scene = facades.Scene(sphere.id, tuple(home), sphere.z - 2.5, tuple(found), ("p2",), 40)
-    return camera, photo_px[seen], view_px[seen], scene
-
-
-def test_a_camera_off_the_panorama_is_drawn_better_standing_than_flat(page):
-    sources, _ = page
-    sphere = sources.spheres[0]
-    camera, photo_px, view_px, scene = _deep_street(sphere)
-    pin = (sphere.x + 2.5, sphere.y + 0.3)  # where match put it: a metre off
-
-    stood = placing.stood_against_flat(
-        photo_px, view_px, ViewOf(140.0), sphere, (60, 80), scene, pin
-    )
-
-    assert stood.parallax < stood.flat / 2  # held out band by band
-    assert np.hypot(*np.subtract(stood.camera.position[:2], camera.position[:2])) < 0.3
-
-
-def test_a_standing_camera_is_scored_against_a_matrix_given_on_the_same_held_out_pairs(page):
-    sources, _ = page
-    sphere = sources.spheres[0]
-    _, photo_px, view_px, scene = _deep_street(sphere, off=(0.05, 0.05, 0.0))  # all pairs kept
-    size, view = (60, 80), ViewOf(140.0)
-    given = registration.fit(
-        photo_px[::2], view_px[::2], size, placing.SHOWN, sphere.id, view, sphere.axes
-    )[0]
-
-    stood = placing.stood_against_flat(
-        photo_px, view_px, view, sphere, size, scene, (sphere.x, sphere.y), against=given
-    )
-
-    off = registration.errors_flat(given, photo_px, view_px, size, placing.SHOWN, view, sphere.axes)
-    assert stood.held == len(photo_px)  # every pair has a depth here: each held out once
-    assert stood.flat == pytest.approx(np.median(off))
-
-
-def test_pairs_no_flat_warp_agrees_with_are_left_out_as_the_walk_leaves_them(page):
-    sources, _ = page
-    sphere = sources.spheres[0]
-    camera, photo_px, view_px, scene = _deep_street(sphere)
-    wrong = np.array([[5.0, 5.0], [75.0, 8.0], [40.0, 55.0], [10.0, 50.0], [70.0, 52.0]])
-    photo_px = np.vstack([photo_px, wrong])
-    view_px = np.vstack([view_px, view_px[:5][::-1] + [300.0, -200.0]])
-
-    stood = placing.stood_against_flat(
-        photo_px, view_px, ViewOf(140.0), sphere, (60, 80), scene, (sphere.x, sphere.y)
-    )
-
-    assert stood.parallax < 0.005 and np.isfinite(stood.flat)
-    assert np.hypot(*np.subtract(stood.camera.position[:2], camera.position[:2])) < 0.3
-
-
-def test_without_walls_no_camera_stands_and_parallax_is_the_worst(page):
-    sources, _ = page
-    sphere = sources.spheres[0]
-    _, photo_px, view_px, scene = _deep_street(sphere, walls=False)
-
-    stood = placing.stood_against_flat(
-        photo_px, view_px, ViewOf(140.0), sphere, (60, 80), scene, (sphere.x, sphere.y)
-    )
-
-    assert stood.camera is None and stood.parallax == np.inf
-
-
 def test_a_photo_judged_near_opens_with_the_pairs_match_found(page, one):
     sources, _ = page
     offer = {
@@ -1519,3 +1428,101 @@ def test_a_photo_judged_near_opens_with_the_pairs_match_found(page, one):
     head = json.loads(queue)["photo"]
     assert (head["lon"], head["lat"], head["heading"]) == (2.3467, 48.8521, 50.0)  # match's camera
     assert head["offer"] == {k: offer[k] for k in ("panorama", "view", "pairs")}  # it once only
+
+
+def _placed_by_hand(sources, proposal) -> dict:
+    """pm:1 answered by hand on the page, and a print proposed instead (made "m1")."""
+    placings.record(
+        sources.placings,
+        "pm:1",
+        "fits",
+        3.0,
+        lon=2.3466,
+        lat=48.852,
+        heading=40.0,
+        registration=proposal,
+        inputs="",
+    )
+    printed = {**registration.to_json(proposal), "view": {"heading": 141.0, "pitch": 5, "fov": 75}}
+    printed["m"] = [v * 1.01 if i == 2 else v for i, v in enumerate(printed["m"])]
+    sources.photos["pm:1"]["print"] = {"registration": printed, "made": "m1"}
+    return printed
+
+
+def _choices(sources) -> list[tuple]:
+    return [(r["photo_id"], r["choice"]) for r in placing.rows(sources.print_choices)]
+
+
+def test_a_photo_placed_by_hand_comes_again_with_the_print_proposed(page, one):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+
+    status, body = one(sources, "GET", "/api/queue")
+    head = json.loads(body)["photo"]
+
+    assert status == 200 and head["id"] == "pm:1" and head["print"]["made"] == "m1"
+    assert registration.from_json(head["registration"]) == proposal  # the hand's, shown beside
+    assert head["why"] == "tirage"
+
+
+def test_a_print_kept_as_the_hand_s_is_not_offered_again_whatever_its_made(page, one):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "mine"}
+    )
+    sources.photos["pm:1"]["print"]["made"] = "m2"  # fitted again by other code: the same print
+    _, body = one(sources, "GET", "/api/queue")
+
+    assert status == 200 and json.loads(body)["photo"] is None
+    assert _choices(sources) == [("pm:1", "mine")]
+
+
+def test_a_print_answered_on_an_offer_gone_since_is_refused(page, one):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m0", "choice": "mine"}
+    )
+
+    assert status == 400 and not sources.print_choices.exists()
+
+
+def test_a_print_taken_is_saved_as_the_photo_s_answer_where_the_hand_put_it(page, one):
+    sources, proposal = page
+    printed = _placed_by_hand(sources, proposal)
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "print"}
+    )
+
+    held = placings.holding(sources.placings)["pm:1"]
+    assert status == 200 and held["answer"] == "fits" and held["registration"]["m"] == printed["m"]
+    assert (held["lon"], held["lat"], held["heading"]) == (2.3466, 48.852, 40.0)
+    assert _choices(sources) == [("pm:1", "print")]
+
+
+def test_a_print_whose_answer_cannot_be_saved_is_not_taken(page, one):
+    sources, proposal = page
+    printed = _placed_by_hand(sources, proposal)
+    printed["panorama"] = "gone"
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "print"}
+    )
+
+    assert status == 400 and not sources.print_choices.exists()
+
+
+def test_a_photo_with_a_print_proposed_answered_otherwise_keeps_its_answer(page, one):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+    answer = {**ANSWER, "answer": "fits", "registration": registration.to_json(proposal)}
+
+    status, _ = one(sources, "POST", "/api/answer", answer)  # Enter on the hand's placement
+    _, body = one(sources, "GET", "/api/queue")
+
+    assert status == 200 and json.loads(body)["photo"] is None
+    assert _choices(sources) == [("pm:1", "mine")]

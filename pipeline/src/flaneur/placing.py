@@ -21,19 +21,19 @@ from shapely.geometry import Point
 
 from flaneur import (
     depth,
-    drawing,
     facades,
     localpage,
     match,
     placings,
     poses,
+    prints,
     queueing,
     registration,
 )
 from flaneur.gazetteer import to_degrees, to_metres
 from flaneur.panoramas import PANORAMA_HEIGHT_M
 from flaneur.registration import ViewOf
-from flaneur.sources import number
+from flaneur.sources import append_row, number, rows
 
 PAGE = Path(__file__).with_name("placing_page.html")
 HIGHEST_WALL_M = 80.0  # a wall's top, over the street, at most (the page's field says so too)
@@ -75,6 +75,9 @@ class Sources:
     placings: Path
     # (photo, panorama): {registration, carried_from} or None: proposed, not carried
     proposal: Callable[[str, str], dict | None]
+    # where the prints proposed to photos placed by hand (a photo's "print": registration,
+    # made; see cli._placing_prints) are answered
+    print_choices: Path
     # the photos to come first, with why, in order (asked after each answer)
     ahead: Callable[[], dict[str, str]] = dict
     graph: dict[str, set[str]] = field(default_factory=dict)  # old neighbours, by photo
@@ -283,99 +286,6 @@ def _standing(
     fitting = (photo_px, world, size, start, sphere.axes, pin, scene.ground)
     camera, used = registration.fit_standing(*fitting)
     return _Standing(camera, used, world, metres, source, fitting)
-
-
-BANDS = 4  # the pairs held out by quarter of the photo's width (one facade's pairs are alike)
-
-
-@dataclass(frozen=True)
-class Stood:
-    """A placement's standing camera, fitted on all its pairs (None: too few pairs on a wall,
-    or not fitted), and the median errors, held out band by band, of it and of the flat fit
-    (shares of the photo's diagonal, on the held-out pairs with a depth; inf: not measured)."""
-
-    camera: registration.Standing | None
-    flat: float
-    parallax: float
-    held: int = 0  # the held-out pairs scored
-
-
-def stood_against_flat(
-    photo_px: np.ndarray,
-    view_px: np.ndarray,
-    view: ViewOf,
-    sphere: match.Panorama,
-    size: tuple,
-    scene: facades.Scene,
-    pin: tuple[float, float],
-    against: registration.Registration | None = None,
-    least: int = 0,
-) -> Stood:
-    """Where the photographer stood, from pairs given their depth by the panorama's walls, and
-    whether that camera lays the photo better than the flat fit: each band of the photo held
-    out in turn, both refitted on the rest and scored on it (or, `against` given, that flat
-    fit as it is, scored on the same held-out pairs: a copy's; fewer than `least` scored: no
-    camera fitted). On the pairs the 3D walk's matrix keeps (see registration.turned_through):
-    the others are false matches."""
-    try:
-        _, kept = registration.turned_through(
-            photo_px, view_px, size, SHOWN, sphere.id, view, sphere.axes
-        )
-    except (registration.NotFitted, cv2.error):
-        return Stood(None, np.inf, np.inf)
-    photo_px, view_px = photo_px[kept], view_px[kept]
-    rays = _rays(view_px, view, sphere)
-    metres, _ = _depth(scene, rays)
-    has = ~np.isnan(metres)
-    if has.sum() < registration.MIN_STANDING + 2:
-        return Stood(None, np.inf, np.inf)
-    world = np.array(scene.origin) + metres[:, None] * rays
-    band = np.minimum((photo_px[:, 0] / size[1] * BANDS).astype(int), BANDS - 1)
-
-    def fitted(on: np.ndarray) -> tuple:
-        """The flat fit and the standing camera on the pairs `on` (either none: not fitted)."""
-        try:
-            flat = registration.fit(
-                photo_px[on], view_px[on], size, SHOWN, sphere.id, view, sphere.axes
-            )[0]
-        except registration.NotFitted:
-            return None, None
-        try:
-            standing = registration.fit_standing(
-                photo_px[on], world[on], size, flat, sphere.axes, pin, scene.ground
-            )
-        except registration.NotFitted:
-            return flat, None
-        return flat, standing[0]
-
-    flat_off, stand_off = [], []
-    for b in range(BANDS):
-        out, rest = (band == b) & has, band != b
-        if not out.any() or rest.sum() < registration.MIN_STANDING:
-            continue
-        flat, camera = fitted(rest)
-        if flat is None:
-            continue
-        flat_off += list(
-            registration.errors_flat(
-                against or flat, photo_px[out], view_px[out], size, SHOWN, view, sphere.axes
-            )
-        )
-        stand_off += (
-            list(
-                np.nan_to_num(
-                    registration.errors_standing(camera, photo_px[out], world[out]), nan=np.inf
-                )
-            )
-            if camera is not None
-            else [np.inf] * int(out.sum())
-        )
-    if not flat_off or len(flat_off) < least:
-        return Stood(None, np.inf, np.inf, len(flat_off))
-    camera = fitted(np.ones(len(photo_px), bool))[1]
-    if camera is None:
-        return Stood(None, np.inf, np.inf, len(flat_off))
-    return Stood(camera, float(np.median(flat_off)), float(np.median(stand_off)), len(flat_off))
 
 
 def _flat_without(
@@ -671,8 +581,32 @@ def _metres(lon: float, lat: float) -> tuple[float, float]:
 
 
 def _shown(photo: dict) -> dict:
-    """A photo as the page gets it (not its file nor its image's hash)."""
-    return {k: v for k, v in photo.items() if k not in ("image", "inputs")}
+    """A photo as the page gets it (not its file, its image's hash nor a print proposed)."""
+    return {k: v for k, v in photo.items() if k not in ("image", "inputs", "print")}
+
+
+def print_key(found: dict) -> list:
+    """What a print proposed is answered for: its panorama and matrix, to 1e-4 (fitted again
+    alike by other code, the same print: not asked again)."""
+    return [found["panorama"], *(round(float(v), 4) for v in found["m"])]
+
+
+def proposed_prints(sources: Sources) -> dict[str, dict]:
+    """The prints proposed to photos placed by hand (a photo's "print") not answered yet (see
+    Sources.print_choices, print_key), by photo."""
+    answered = {(r["photo_id"], tuple(r["print"])) for r in rows(sources.print_choices)}
+    return {
+        i: p["print"]
+        for i, p in sources.photos.items()
+        if p.get("print") and (i, tuple(print_key(p["print"]["registration"]))) not in answered
+    }
+
+
+def _print_answered(sources: Sources, photo_id: str, choice: str) -> dict:
+    """The print proposed to a photo answered: taken, or the hand's placement kept."""
+    offered = sources.photos[photo_id]["print"]
+    row = {"photo_id": photo_id, "made": offered["made"], "choice": choice}
+    return append_row(sources.print_choices, {**row, "print": print_key(offered["registration"])})
 
 
 def carried(sources: Sources) -> dict[str, dict]:
@@ -696,7 +630,9 @@ def next_photo(sources: Sources, nearest: dict[str, float], where: dict) -> dict
         if r["answer"] in placings.PLACED
         and r["inputs"] != sources.photos.get(i, {}).get("inputs", "")
     }
-    held = {i: r for i, r in held.items() if i not in stale}
+    printed = {i: p for i, p in proposed_prints(sources).items() if i in held and i not in stale}
+    again = {**{i: "revoir" for i in sorted(stale)}, **{i: "tirage" for i in sorted(printed)}}
+    held = {i: r for i, r in held.items() if i not in again}
     found = queueing.order(
         list(sources.photos),
         where=where,
@@ -705,20 +641,22 @@ def next_photo(sources: Sources, nearest: dict[str, float], where: dict) -> dict
             for i, r in held.items()
         },
         skipped=skipped,
-        ahead={**{i: "revoir" for i in sorted(stale)}, **sources.ahead()},
+        ahead={**again, **sources.ahead()},
         graph=sources.graph,
         nearest_m=nearest,
         answered=sum(i in sources.photos for i in answers),
     )
     head = found and {"id": found[0][0], **_shown(sources.photos[found[0][0]]), "why": found[0][1]}
-    offered = head and sources.offer(head["id"])
+    if head and head["id"] in printed:  # its hand placement, and the print proposed beside
+        head.update(reopened(sources, head["id"]), why=head["why"], print=printed[head["id"]])
+    offered = head and "print" not in head and sources.offer(head["id"])
     if offered:  # opened on match's pairs, in the panorama it found them in, at its camera
         camera = ("lon", "lat", "heading")
         head.update(
             offer={k: v for k, v in offered.items() if k not in camera},
             **{k: offered[k] for k in camera},
         )
-    proposed = head and not offered and carried(sources).get(head["id"])
+    proposed = head and "print" not in head and not offered and carried(sources).get(head["id"])
     if proposed:  # opened where its source was placed, on the panorama it was carried onto
         head.update(
             registration=registration.to_json(proposed["registration"]),
@@ -726,12 +664,16 @@ def next_photo(sources: Sources, nearest: dict[str, float], where: dict) -> dict
             carried_from=proposed["carried_from"],
             **{k: proposed[k] for k in ("lon", "lat", "heading")},
         )
-    placed = [
+    return {"photo": head or None, "left": len(found), "placed": _placed(held, sources)}
+
+
+def _placed(held: dict[str, dict], sources: Sources) -> list[dict]:
+    """The photos placed, as the map shows them (to reopen)."""
+    return [
         {"id": i, "answer": r["answer"], "lon": r["lon"], "lat": r["lat"]}
         for i, r in held.items()
         if i in sources.photos
     ]
-    return {"photo": head or None, "left": len(found), "placed": placed}
 
 
 def reopened(sources: Sources, photo_id: str) -> dict:
@@ -835,6 +777,10 @@ def serve(sources: Sources, port: int) -> HTTPServer:
         return match.perspective(
             picture(panorama), sphere.axes, view.heading, view.fov, SHOWN, view.pitch
         )
+
+    @lru_cache(maxsize=4)  # the views a photo is laid in, while it is placed
+    def view_cut(panorama: str, view: ViewOf) -> np.ndarray:
+        return cut(panorama, view)
 
     def known(body: dict) -> tuple[str, match.Panorama | None]:
         photo_id = body.get("photo_id")
@@ -959,41 +905,34 @@ def serve(sources: Sources, port: int) -> HTTPServer:
         return sources.fill(scene)
 
     @lru_cache(maxsize=KEPT_VIEWS)
-    def depth_in(scene: facades.Scene, view: ViewOf) -> tuple[np.ndarray, np.ndarray]:
-        """How far along each pixel's ray of a view (SHOWN × SHOWN), and whether it is the sky:
-        as the 3D walk draws it (facades.background); made once (walls drawn since: another
-        scene)."""
-        rays = match.view_directions(
-            match.pixels_of((SHOWN, SHOWN)), view.heading, view.fov, SHOWN, view.pitch
-        )
-        metres, sky = drawing.depth(scene, rays)
-        return metres.astype(np.float32).reshape(SHOWN, SHOWN), sky.reshape(SHOWN, SHOWN)
-
-    @lru_cache(maxsize=KEPT_VIEWS)
     def metres_in(scene: facades.Scene, view: ViewOf) -> np.ndarray:
         # the depth a clicked pair gets: the walls, else the model (as for the pairs)
         fill = fill_of(scene)
         along = None if fill is None else (lambda rays: _depth(scene, rays, fill)[0])
         return facades.in_view(scene, view, SHOWN, along).astype(np.float32)
 
-    def laid_standing(
-        body: dict, photo_id: str, flipped: bool, sphere: match.Panorama
-    ) -> np.ndarray:
-        """The view with the photo laid by its standing camera, through the walls there, as the
-        3D walk draws it (an Albert-Kahn photo: its plate, never its label)."""
-        view = ViewOf(**body["view"])
-        scene = scene_of(sphere, body)
-        about = sources.photos[photo_id]
-        boxes = (tuple(about[k]) if about.get(k) else None for k in ("plate", "label"))
-        return drawing.composite_standing(
-            cut(sphere.id, view),
-            photo_image(photo_id, False),
-            registration.standing_from_json(body["standing"]),
-            scene,
-            view,
-            depth_in(scene, view),
-            flipped,
-            *boxes,
+    def take_print(photo_id: str, found: dict, seconds: float) -> dict:
+        """The print proposed to a photo placed by hand, saved as its answer: where the hand's
+        answer put the photographer, the way round it was shown, carried from nothing."""
+        laid = registration.from_json(found)
+        if laid.panorama not in spheres:
+            raise ValueError(f"panorama inconnu : {laid.panorama}")
+        held, kept = (
+            placings.holding(sources.placings, sources.now)[photo_id],
+            spheres[laid.panorama],
+        )
+        return placings.record(
+            sources.placings,
+            photo_id,
+            "fits",
+            seconds,
+            lon=held["lon"],
+            lat=held["lat"],
+            heading=held["heading"],
+            registration=laid,
+            flipped=held.get("flipped", False),
+            inputs=sources.photos[photo_id].get("inputs", ""),
+            panorama_at=poses.at(kept.x, kept.y, kept.azimuth),
         )
 
     def answered_in_parallax(body: dict, photo_id: str, sphere: match.Panorama) -> dict:
@@ -1094,6 +1033,24 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             panorama_at=kept and poses.at(kept.x, kept.y, kept.azimuth),
                         )
                     )
+                    if body.get("answer") in placings.PLACED and photo_id in proposed_prints(
+                        sources
+                    ):
+                        _print_answered(sources, photo_id, "mine")  # answered otherwise: kept
+                elif self.path == "/api/print":  # a print proposed, answered
+                    offered = proposed_prints(sources).get(photo_id)
+                    if not offered or body.get("made") != offered["made"]:
+                        raise ValueError("ce tirage n'est plus proposé : recharger la page")
+                    if body.get("choice") not in ("mine", "print"):
+                        raise ValueError("un tirage proposé : « mine » ou « print »")
+                    saved = None
+                    if body["choice"] == "print":  # its answer saved first: taken only then
+                        saved = take_print(
+                            photo_id, offered["registration"], body.get("seconds", 0.0)
+                        )
+                    self._json(
+                        {**_print_answered(sources, photo_id, body["choice"]), "answer": saved}
+                    )
                 elif self.path == "/api/fit":
                     sphere = here(sphere)
                     photo_px, view_px, view, size = clicked(body, photo_id)
@@ -1161,19 +1118,23 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             fill=fill_of(scene),
                         )
                     )
-                elif self.path == "/api/composite" and body.get("standing") is not None:
-                    laid = laid_standing(body, photo_id, bool(body.get("flipped")), here(sphere))
-                    self._send(200, _jpeg(laid), "image/jpeg")
-                elif self.path == "/api/composite":
+                elif self.path == "/api/composite":  # as the 3D walk will draw it
                     laid = registration.from_json(body["registration"])
-                    image = photo_image(photo_id, bool(body.get("flipped")))
-                    axes = spheres[laid.panorama].axes
-                    view = cut(laid.panorama, laid.view)
-                    self._send(
-                        200,
-                        _jpeg(registration.composite(view, image, laid, laid.view, axes)),
-                        "image/jpeg",
+                    flipped = bool(body.get("flipped"))
+                    about = sources.photos[photo_id]  # its cut as the scene gives it
+                    drawn = prints.Cut.drawn(
+                        None, (about.get("plate"), about.get("label")), flipped
                     )
+                    composite = registration.composite(
+                        view_cut(laid.panorama, laid.view),
+                        photo_image(photo_id, flipped),
+                        laid,
+                        laid.view,
+                        spheres[laid.panorama].axes,
+                        drawn.plate or (0.0, 0.0, 1.0, 1.0),
+                        drawn.label,
+                    )
+                    self._send(200, _jpeg(composite), "image/jpeg")
                 else:
                     self._send(404, b"not found", "text/plain")
             except (ValueError, KeyError, TypeError) as error:
