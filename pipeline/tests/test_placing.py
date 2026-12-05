@@ -1427,3 +1427,50 @@ def test_a_photo_judged_near_opens_with_the_pairs_match_found(page, one):
     head = json.loads(queue)["photo"]
     assert (head["lon"], head["lat"], head["heading"]) == (2.3467, 48.8521, 50.0)  # match's camera
     assert head["offer"] == {k: offer[k] for k in ("panorama", "view", "pairs")}  # it once only
+
+
+def _placed_by_hand(sources, proposal) -> None:
+    """pm:1 answered by hand on the page, and a print proposed instead (made "m1")."""
+    placings.record(
+        sources.placings,
+        "pm:1",
+        "fits",
+        3.0,
+        lon=2.3466,
+        lat=48.852,
+        heading=40.0,
+        registration=proposal,
+        inputs="",
+    )
+    printed = {**registration.to_json(proposal), "view": {"heading": 141.0, "pitch": 5, "fov": 75}}
+    sources.photos["pm:1"]["print"] = {"registration": printed, "made": "m1"}
+
+
+def test_a_photo_placed_by_hand_comes_again_with_the_print_proposed(page, one, tmp_path):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+    sources.print_choices = tmp_path / "print_choices.jsonl"
+
+    status, body = one(sources, "GET", "/api/queue")
+    head = json.loads(body)["photo"]
+
+    assert status == 200 and head["id"] == "pm:1" and head["print"]["made"] == "m1"
+    assert registration.from_json(head["registration"]) == proposal  # the hand's, shown beside
+    assert "tirage" in head["why"]
+
+
+def test_a_print_proposed_answered_is_not_offered_again_for_what_it_is_made_from(
+    page, one, tmp_path
+):
+    sources, proposal = page
+    _placed_by_hand(sources, proposal)
+    sources.print_choices = tmp_path / "print_choices.jsonl"
+
+    status, _ = one(
+        sources, "POST", "/api/print", {"photo_id": "pm:1", "made": "m1", "choice": "mine"}
+    )
+    _, body = one(sources, "GET", "/api/queue")
+
+    assert status == 200 and json.loads(body)["photo"] is None
+    kept = [json.loads(line) for line in sources.print_choices.read_text().splitlines()]
+    assert [(r["photo_id"], r["made"], r["choice"]) for r in kept] == [("pm:1", "m1", "mine")]

@@ -151,6 +151,9 @@ def _world(tmp_path, monkeypatch, spheres, shown, copies=None, seen=None, uv=Non
     }
     cli.write_json(cli.CARRIED, carried)
     _image()
+    for sphere in spheres:  # their pictures, for what is drawn in their views
+        picture = np.random.default_rng(len(sphere.id)).integers(0, 255, (256, 512, 3), np.uint8)
+        cv2.imwrite(str(sphere.path), cv2.resize(picture, (2048, 1024)))
     return loaded, matchers
 
 
@@ -643,7 +646,7 @@ def test_a_photo_placed_by_hand_keeps_its_registration_at_home_its_copies_fitted
 
     kept = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
     assert kept["h"]["registration"] is None and kept["h"]["why"]
-    assert _off(kept["c"], there) <= 0.1 and len(fitted) == 1
+    assert _off(kept["c"], there) <= 0.1 and len(fitted) == 2  # the home's proposed, the copy
 
 
 def test_the_placing_page_draws_a_photo_cut_as_the_walk_will(tmp_path, monkeypatch):
@@ -656,8 +659,49 @@ def test_the_placing_page_draws_a_photo_cut_as_the_walk_will(tmp_path, monkeypat
     cli.match_prints()
     cli.fit_prints()
 
-    holding = cli._drawn_cuts(None)
+    holding = cli._drawn_cuts(cli._prints_now(None)[1])
     _image(seed=1)  # cropped otherwise since: the walk's framing until tirages runs again
-    stale = cli._drawn_cuts(None)
+    stale = cli._drawn_cuts(cli._prints_now(None)[1])
 
     assert holding == {PHOTO: {"plate": [0.5, 0.0, 1.0, 1.0], "label": None}} and stale == {}
+
+
+def test_a_photo_placed_by_hand_is_proposed_its_print_where_that_is_drawn_otherwise(
+    tmp_path, monkeypatch
+):
+    home = _sphere(tmp_path, "h")
+    at_home, off = _registration(home), _registration(home, heading=146.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    shown = {PHOTO: {**_row(off), "source": "page"}, "pm:2": {**_row(at_home), "source": "page"}}
+    _world(tmp_path, monkeypatch, [home], shown, seen=seen)
+    _image(photo="pm:2")
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    kept = json.loads(cli.PRINTS.read_text())
+    far, near = (kept[k]["panoramas"]["h"]["proposed"] for k in (PHOTO, "pm:2"))
+    assert kept[PHOTO]["panoramas"]["h"]["registration"] is None  # the walk keeps the hand's
+    assert _off({"registration": far["registration"]}, at_home) <= 0.1
+    assert far["made"] == kept[PHOTO]["made"] and far["differs"] >= 0.03 and far["offered"]
+    assert near["differs"] < 0.03 and not near["offered"]  # drawn alike: not offered
+
+
+def test_a_print_proposed_is_offered_on_the_placing_page_until_answered(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home, off = _registration(home), _registration(home, heading=146.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    shown = {PHOTO: {**_row(off), "source": "page"}}
+    _world(tmp_path, monkeypatch, [home], shown, seen=seen)
+    cli.match_prints()
+    cli.fit_prints()
+    made = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]["h"]["proposed"]["made"]
+
+    offered = cli._print_offers(*cli._prints_now(None))
+    cli.PRINT_CHOICES.parent.mkdir(parents=True, exist_ok=True)
+    row = {"photo_id": PHOTO, "made": made, "choice": "mine"}
+    cli.PRINT_CHOICES.write_text(json.dumps(row) + "\n")
+    answered = cli._print_offers(*cli._prints_now(None))
+
+    assert offered[PHOTO]["made"] == made and _off(offered[PHOTO], at_home) <= 0.1
+    assert answered == {}

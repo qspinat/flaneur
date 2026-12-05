@@ -527,5 +527,37 @@ await nearby.keyboard.press('r');
 check(await nearby.evaluate(() => pairs.length) === 0, 'flipped, the pairs offered go');
 await nearby.close();
 
+// a photo placed by hand, with the print tirages fitted proposed beside it: taken, or the hand's kept
+const printed = { ...registration, view: { ...registration.view, heading: registration.view.heading + 6 } };
+const printPage = async (key) => {
+  const told = { choice: null, answer: null, laid: 0 };
+  const opened = await pageWith((head) => {
+    delete head.offer;
+    Object.assign(head, { print: { registration: printed, made: 'm1' }, why: 'tirage', registration, answer: 'fits' });
+  });
+  await opened.route('**/api/proposal/**', (route) => route.fulfill({ json: null }));
+  await opened.route('**/api/composite', (route) => {
+    if (JSON.stringify(route.request().postDataJSON().registration) === JSON.stringify(printed)) told.laid++;
+    return route.fulfill(JPEG);
+  });
+  await opened.route('**/api/print', (route) => { told.choice = route.request().postDataJSON(); return route.fulfill({ json: {} }); });
+  await opened.route('**/api/answer', (route) => { told.answer = route.request().postDataJSON(); return route.fulfill({ json: {} }); });
+  await opened.goto(url);
+  await opened.locator('#print-box').waitFor({ timeout: 60000 }).catch(() => {});
+  const seen = await opened.locator('#print-box').isVisible() && await until(() => told.laid > 0);
+  const why = await opened.textContent('#progress');
+  await opened.keyboard.press(key);
+  await until(() => told.choice && (key === 'g' || told.answer));
+  await opened.waitForTimeout(300);
+  await opened.close();
+  return { ...told, seen, why };
+};
+const taken = await printPage('t');
+check(taken.seen && taken.why.includes('tirage ajusté'), `a photo placed by hand shows the print proposed beside it, drawn as the walk would (« ${taken.why} »)`);
+check(taken.choice?.choice === 'print' && taken.choice.made === 'm1' && JSON.stringify(taken.answer?.registration) === JSON.stringify(printed)
+  && taken.answer.answer === 'fits', 'T takes the print: kept as the photo\'s answer, the choice recorded');
+const mine = await printPage('g');
+check(mine.choice?.choice === 'mine' && mine.answer === null, 'G keeps the hand\'s placement: the choice recorded, no answer changed');
+
 await browser.close();
 process.exit(failed ? 1 : 0);

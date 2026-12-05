@@ -4621,6 +4621,8 @@ def match_prints() -> None:
 
 PRINTS = DATA / "pilot" / "prints.json"  # each photo shown, its print in each panorama it is in
 PRINTS_FORMAT = 2  # raised when a print is kept in another shape: those kept before are stale
+PROPOSED_SHARE, PROPOSED_GREY = 0.03, 12  # a print proposed: drawn otherwise on this share at least
+PRINT_CHOICES = DATA / "overrides" / "print_choices.jsonl"  # the prints proposed, answered
 PLATE_CUTS = DATA / "overrides" / "plate_cuts.jsonl"  # mounts' edges set by eye (prints.plate_cut)
 PRINT_SOURCES = ("own_old", "own_new", *prints.CARRIED.values())
 
@@ -4847,16 +4849,49 @@ def _print_in(
         "points": len(inside),
         "sources": {s: int((inside.source == s).sum()) for s in PRINT_SOURCES},
     }
-    if where["home"] and photo.row.get("source") == "page":  # its points carried, not fitted
-        return {"registration": None, **row, "why": "placée à la main"}
+    axes, found = _shown_axes(sphere), None
+    if (
+        len(inside) >= prints.MIN_POINTS
+        and (m := prints.fit_print(pairs, cut.plate, aspect, axes)) is not None
+    ):
+        view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
+        found = registration.of(sphere.id, m, view, axes)
+    if where["home"] and photo.row.get("source") == "page":  # the walk keeps the hand's
+        proposed = found and _proposed(photo, cut, sphere, found)
+        return {"registration": None, **row, "why": "placée à la main"} | (
+            {"proposed": proposed} if proposed else {}
+        )
     if len(inside) < prints.MIN_POINTS:
         return {"registration": None, **row, "why": f"{len(inside)} points sur le tirage"}
-    axes = _shown_axes(sphere)
-    m = prints.fit_print(pairs, cut.plate, aspect, axes)
-    if m is None:
+    if found is None:
         return {"registration": None, **row, "why": "le tirage se replie"}
-    view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
-    return {"registration": registration.to_json(registration.of(sphere.id, m, view, axes)), **row}
+    return {"registration": registration.to_json(found), **row}
+
+
+def _proposed(
+    photo: _Shown, cut: prints.Cut, sphere: match.Panorama, found: registration.Registration
+) -> dict:
+    """The print fitted at the home of a photo placed by hand, proposed instead of the hand's
+    placement where the two are drawn otherwise in the hand's view (as the walk draws them, see
+    registration.composite): more than PROPOSED_GREY grey levels apart on PROPOSED_SHARE of its
+    pixels at least, as the blind checks judged a drawing changed (none told: not offered)."""
+    hand = registration.from_json(photo.row["registration"])
+    picture, scan = cv2.imread(str(sphere.path)), cv2.imread(str(_exported(photo.id)))
+    differs = None
+    if picture is not None and scan is not None:
+        scan = np.ascontiguousarray(scan[:, ::-1]) if photo.row["flipped"] else scan
+        v = hand.view
+        today = match.perspective(picture, sphere.axes, v.heading, v.fov, match.VIEW_SIDE, v.pitch)
+        a, b = (
+            cv2.cvtColor(
+                registration.composite(today, scan, r, v, sphere.axes, cut.plate, cut.label),
+                cv2.COLOR_BGR2GRAY,
+            )
+            for r in (hand, found)
+        )
+        differs = round(float((cv2.absdiff(a, b) > PROPOSED_GREY).mean()), 4)
+    offered = differs is not None and differs >= PROPOSED_SHARE
+    return {"registration": registration.to_json(found), "differs": differs, "offered": offered}
 
 
 # what a print depends on beside its inputs (see _print_made): these and all they call
@@ -4911,14 +4946,33 @@ def _prints_holding(
     }
 
 
-def _drawn_cuts(answering: tuple | None) -> dict[str, dict]:
-    """What of each photo the 3D walk draws where its prints hold (see _prints_holding;
-    `answering`: the placing page's answers, already read): the plate they were cut to and its
-    label, as the scene writes them (the others: the walk's framing)."""
+def _prints_now(answering: tuple | None) -> tuple[dict[str, dict], dict[str, dict]]:
+    """The photos shown in 3D (`answering`: the placing page's answers, already read) and
+    their prints that hold (see _prints_holding)."""
     shown, spheres = _shown_in_3d(answering), _spheres_now().spheres
     carried = _carried(shown, _poised(spheres.values()))
-    held = _prints_holding(shown, spheres, carried, _confirmed_placements())
+    return shown, _prints_holding(shown, spheres, carried, _confirmed_placements())
+
+
+def _drawn_cuts(held: dict[str, dict]) -> dict[str, dict]:
+    """What of each photo the 3D walk draws where its prints hold (`held`, see _prints_now):
+    the plate they were cut to and its label, as the scene writes them (the others: the walk's
+    framing)."""
     return {k: {"plate": row["plate"], "label": row["label"]} for k, row in held.items()}
+
+
+def _print_offers(shown: dict[str, dict], held: dict[str, dict]) -> dict[str, dict]:
+    """The prints proposed to the photos placed by hand (see _proposed), those whose prints
+    hold (`shown`, `held`: see _prints_now) and that are drawn otherwise, not answered yet for
+    what they are made from (see PRINT_CHOICES): by photo, its registration and that `made`."""
+    answered = {(r["photo_id"], r["made"]) for r in jsonl_rows(PRINT_CHOICES)}
+    offers = {}
+    for photo_id, row in held.items():
+        home = shown[photo_id]["registration"]["panorama"]
+        proposed = (row["panoramas"] or {}).get(home, {}).get("proposed")
+        if proposed and proposed["offered"] and (photo_id, proposed["made"]) not in answered:
+            offers[photo_id] = {k: proposed[k] for k in ("registration", "made")}
+    return offers
 
 
 @functools.cache
@@ -4962,6 +5016,9 @@ def fit_prints() -> None:
                 out[photo_id] = was[photo_id]
             continue
         cut = {k: (box := getattr(plate[0], k)) and list(box) for k in ("plate", "label")}
+        for row in fitted.values():  # a print proposed: answered once for what it is made from
+            if "proposed" in row:
+                row["proposed"]["made"] = made
         out[photo_id], redone = {"made": made, **cut, "panoramas": fitted}, redone + 1
     if failed and not (redone or reused):  # every photo failed: nothing to say it better
         typer.echo(
@@ -5422,9 +5479,13 @@ def place_photos(
         for me in walk
         if _exported(me.id).exists()
     }
-    for photo_id, drawn in _drawn_cuts(answering).items():  # previewed as the walk draws them
+    shown, held = _prints_now(answering)
+    for photo_id, drawn in _drawn_cuts(held).items():  # previewed as the walk draws them
         if photo_id in photos:
             photos[photo_id].update(drawn)
+    for photo_id, offer in _print_offers(shown, held).items():  # instead of a hand placement
+        if photo_id in photos:
+            photos[photo_id]["print"] = offer
     if live:  # at their heights (parallax needs them), BD TOPO's facades read
         spheres, segments = _placing_world()
     else:
@@ -5587,6 +5648,7 @@ def place_photos(
         segments=segments,
         fixed=fixed,
         walls=WALLS,
+        print_choices=PRINT_CHOICES,
         matching=matching,
         fill=depthmaps.fills(maps_of, parts_of),
     )

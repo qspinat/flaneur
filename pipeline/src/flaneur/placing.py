@@ -33,7 +33,7 @@ from flaneur import (
 from flaneur.gazetteer import to_degrees, to_metres
 from flaneur.panoramas import PANORAMA_HEIGHT_M
 from flaneur.registration import ViewOf
-from flaneur.sources import number
+from flaneur.sources import append_row, number, rows
 
 PAGE = Path(__file__).with_name("placing_page.html")
 HIGHEST_WALL_M = 80.0  # a wall's top, over the street, at most (the page's field says so too)
@@ -102,6 +102,9 @@ class Sources:
     fill: Callable[[facades.Scene], Fill | None] = lambda _: None
     # the matcher, one thing at a time: proposals, and depth when it must be made
     matching: threading.Lock = field(default_factory=threading.Lock)
+    # where the prints proposed to photos placed by hand are answered (a photo's "print":
+    # registration, made); none: not answered here
+    print_choices: Path | None = None
     # where the panoramas stand (see placings.where): answers follow them
     now: dict[str, tuple[float, float, float]] = field(init=False, default_factory=dict)
 
@@ -578,8 +581,20 @@ def _metres(lon: float, lat: float) -> tuple[float, float]:
 
 
 def _shown(photo: dict) -> dict:
-    """A photo as the page gets it (not its file nor its image's hash)."""
-    return {k: v for k, v in photo.items() if k not in ("image", "inputs")}
+    """A photo as the page gets it (not its file, its image's hash nor a print proposed)."""
+    return {k: v for k, v in photo.items() if k not in ("image", "inputs", "print")}
+
+
+def proposed_prints(sources: Sources) -> dict[str, dict]:
+    """The prints proposed to photos placed by hand (see cli._print_offers) not answered yet
+    for what each is made from (see Sources.print_choices), by photo."""
+    path = sources.print_choices
+    answered = {(r["photo_id"], r["made"]) for r in (rows(path) if path else [])}
+    return {
+        i: p["print"]
+        for i, p in sources.photos.items()
+        if p.get("print") and (i, p["print"]["made"]) not in answered
+    }
 
 
 def carried(sources: Sources) -> dict[str, dict]:
@@ -603,7 +618,8 @@ def next_photo(sources: Sources, nearest: dict[str, float], where: dict) -> dict
         if r["answer"] in placings.PLACED
         and r["inputs"] != sources.photos.get(i, {}).get("inputs", "")
     }
-    held = {i: r for i, r in held.items() if i not in stale}
+    printed = {i: p for i, p in proposed_prints(sources).items() if i in held and i not in stale}
+    held = {i: r for i, r in held.items() if i not in stale and i not in printed}
     found = queueing.order(
         list(sources.photos),
         where=where,
@@ -612,12 +628,26 @@ def next_photo(sources: Sources, nearest: dict[str, float], where: dict) -> dict
             for i, r in held.items()
         },
         skipped=skipped,
-        ahead={**{i: "revoir" for i in sorted(stale)}, **sources.ahead()},
+        ahead={
+            **{i: "revoir" for i in sorted(stale)},
+            **{i: "tirage" for i in sorted(printed)},
+            **sources.ahead(),
+        },
         graph=sources.graph,
         nearest_m=nearest,
         answered=sum(i in sources.photos for i in answers),
     )
     head = found and {"id": found[0][0], **_shown(sources.photos[found[0][0]]), "why": found[0][1]}
+    if head and head["id"] in printed:  # its hand placement, and the print proposed beside
+        return {
+            "photo": {
+                **reopened(sources, head["id"]),
+                "why": head["why"],
+                "print": printed[head["id"]],
+            },
+            "left": len(found),
+            "placed": _placed(held, sources),
+        }
     offered = head and sources.offer(head["id"])
     if offered:  # opened on match's pairs, in the panorama it found them in, at its camera
         camera = ("lon", "lat", "heading")
@@ -633,12 +663,16 @@ def next_photo(sources: Sources, nearest: dict[str, float], where: dict) -> dict
             carried_from=proposed["carried_from"],
             **{k: proposed[k] for k in ("lon", "lat", "heading")},
         )
-    placed = [
+    return {"photo": head or None, "left": len(found), "placed": _placed(held, sources)}
+
+
+def _placed(held: dict[str, dict], sources: Sources) -> list[dict]:
+    """The photos placed, as the map shows them (to reopen)."""
+    return [
         {"id": i, "answer": r["answer"], "lon": r["lon"], "lat": r["lat"]}
         for i, r in held.items()
         if i in sources.photos
     ]
-    return {"photo": head or None, "left": len(found), "placed": placed}
 
 
 def reopened(sources: Sources, photo_id: str) -> dict:
@@ -979,6 +1013,13 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             panorama_at=kept and poses.at(kept.x, kept.y, kept.azimuth),
                         )
                     )
+                elif self.path == "/api/print":  # a print proposed, answered
+                    if sources.print_choices is None:
+                        raise ValueError("pas de fichier où garder les tirages répondus")
+                    if body.get("choice") not in ("mine", "print") or not body.get("made"):
+                        raise ValueError("un tirage proposé : « mine » ou « print », et son made")
+                    row = {k: body[k] for k in ("photo_id", "made", "choice")}
+                    self._json(append_row(sources.print_choices, row))
                 elif self.path == "/api/fit":
                     sphere = here(sphere)
                     photo_px, view_px, view, size = clicked(body, photo_id)

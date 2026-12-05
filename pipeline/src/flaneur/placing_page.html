@@ -104,6 +104,11 @@
   .square { position: relative; height: 100%; aspect-ratio: 1; max-width: 100%; }
   .square img { position: absolute; inset: 0; width: 100%; height: 100%; }
   #laid { opacity: 0.6; }
+  #print-box { position: absolute; top: 10px; right: 10px; width: 34%; display: grid; gap: 6px;
+               padding: 8px; background: #2b2722ee; border: 1px solid #8fa6c9; border-radius: 6px; z-index: 5; }
+  #print-box[hidden] { display: none; }
+  #print-box img { width: 100%; display: block; }
+  #print-box .row { display: flex; gap: 6px; flex-wrap: wrap; }
   #pinned { position: absolute; top: 10px; left: 10px; max-width: 22%; max-height: 30%;
             border: 2px solid var(--paper); box-shadow: 0 2px 8px #000a; z-index: 2; }
   #pair { display: none; grid-template-columns: 1fr 1fr; gap: 8px; height: 100%; padding: 8px; }
@@ -229,6 +234,12 @@
       <svg class="in-view" viewBox="0 0 1280 1280" preserveAspectRatio="none" aria-hidden="true"></svg>
     </div>
     <img id="pinned" alt="">
+    <div id="print-box" hidden aria-label="Le tirage ajusté, proposé">
+      <span>Le tirage ajusté, tel que la balade le poserait :</span>
+      <img id="print-laid" alt="">
+      <div class="row"><button id="print-take">Prendre le tirage <kbd>T</kbd></button>
+        <button id="print-mine">Garder la mienne <kbd>G</kbd></button></div>
+    </div>
     <div id="pair">
       <div class="box" id="photo-box"><div class="zoomed-stage" id="photo-stage"><img id="photo" alt=""></div></div>
       <div class="box" id="view-box"><div class="zoomed-stage" id="view-stage"><img id="view" alt=""><img id="view-laid" alt=""><svg class="in-view" viewBox="0 0 1280 1280" preserveAspectRatio="none" aria-hidden="true"></svg></div></div>
@@ -1167,6 +1178,8 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === '[' || e.key === ']') turnView(e.key === '[' ? -1 : 1);
   else if (e.key === ',' || e.key === '.') goTo(at + (e.key === ',' ? -1 : 1));
   else if (e.key === 'p' || e.key === 'P') toggleParallax();
+  else if ((e.key === 't' || e.key === 'T') && photo?.print) answerPrint('print');
+  else if ((e.key === 'g' || e.key === 'G') && photo?.print) answerPrint('mine');
   else if (e.key === 'Escape' && deepening) { deepening = false; showThird(); }
   else if (e.key === 'Escape' && tool) setTool(null);  // out of the depth room, back to the photo
   else if (e.key === 'w' || e.key === 'W') toggleTool('walls');
@@ -1355,11 +1368,34 @@ function show(next) {
   const why = { revoir: 'déjà jugée, à revoir', voisins: 'porte d\'autres photos', proche: 'un panorama tout près',
                 isolée: 'loin des autres',
                 'sans panorama': 'aucun panorama proche', passée: 'passée une fois', rouverte: 'rouverte',
-                portée: 'proposée depuis une photo placée', près: 'jugée près : à corriger' };
+                portée: 'proposée depuis une photo placée', près: 'jugée près : à corriger',
+                tirage: 'placée à la main : un tirage ajusté à comparer' };
   $('progress').textContent = `encore ${left} à placer · ${why[photo.why] || ''}`;
   $('pinned').src = photoUrl();
   map.jumpTo({ center: [spot.lon, spot.lat] });
-  drawCone(); findNear(); shownAt = Date.now();
+  drawCone(); findNear(); shownAt = Date.now(); showPrint();
+}
+
+// --- a print proposed: fitted by tirages to its own points, beside the photo placed by hand
+/** The print proposed for the photo shown, drawn as the 3D walk would (none: hidden). */
+async function showPrint() {
+  const offered = photo?.print;
+  $('print-box').hidden = !offered;
+  shown($('print-laid'), '');
+  if (!offered) return;
+  try { shown($('print-laid'), await post('/api/composite', { photo_id: photo.id, registration: offered.registration, flipped })); }
+  catch (error) { say(error.message); }
+}
+/** The print proposed answered: taken (kept as the photo's answer), or the hand's kept; not
+ *  offered again for what it is made from. */
+async function answerPrint(choice) {
+  const offered = photo?.print;
+  if (!offered || answering) return;
+  try { await post('/api/print', { photo_id: photo.id, made: offered.made, choice }); }
+  catch (error) { say(error.message); return; }
+  photo.print = null; $('print-box').hidden = true;
+  if (choice === 'print') { proposal = offered.registration; made = 'proposal'; await answer('fits'); }
+  else await next();
 }
 
 // the dots, in the stage, move with the picture zoomed, and keep their size (see .dot)
@@ -1367,6 +1403,8 @@ for (const name of ['photo', 'view', 'third']) {
   const stage = $(`${name}-stage`);
   zoomable($(`${name}-box`), stage, { onZoom: (scale) => stage.style.setProperty('--zoom', scale) });
 }
+$('print-take').addEventListener('click', () => answerPrint('print'));
+$('print-mine').addEventListener('click', () => answerPrint('mine'));
 whenDrawable(map, next);
 </script>
 </body>
