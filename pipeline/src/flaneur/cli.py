@@ -4872,7 +4872,8 @@ def _print_in(
     it: registered with the panorama's axes as the walk levels it (see _shown_axes), in a
     view toward it (see _looking_at, as wide as its view there); whether it is the home, how
     far its panorama stands from the home's; the points it was fitted to (inside the plate)
-    and where they come from; none (and why) under MIN_POINTS of them or when it folds.
+    and where they come from; none (and why) under MIN_POINTS of them, when it folds or
+    when it leans more than LEAN_MAX (see prints.leans).
     `plate`: its cut and aspect (see _plate_of)."""
     sphere, home = spheres.get(r["panorama"]), spheres.get(photo.drawn[0]["panorama"])
     where = {
@@ -4895,10 +4896,11 @@ def _print_in(
         "points": len(inside),
         "sources": {s: int((inside.source == s).sum()) for s in PRINT_SOURCES},
     }
-    axes, found = _shown_axes(sphere), None
+    axes, found, lean = _shown_axes(sphere), None, None
     if (
         len(inside) >= prints.MIN_POINTS
         and (m := prints.fit_print(pairs, cut.plate, aspect, axes)) is not None
+        and (lean := prints.leans(axes.T @ m, cut.plate)) <= prints.LEAN_MAX
     ):
         view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
         found = registration.of(sphere.id, m, view, axes)
@@ -4913,6 +4915,8 @@ def _print_in(
         )
     if len(inside) < prints.MIN_POINTS:
         return {"registration": None, **row, "why": f"{len(inside)} points sur le tirage"}
+    if lean is not None and found is None:
+        return {"registration": None, **row, "why": f"le tirage penche de {lean:.0f}°"}
     if found is None:
         return {"registration": None, **row, "why": "le tirage se replie"}
     return {"registration": registration.to_json(found), **row}

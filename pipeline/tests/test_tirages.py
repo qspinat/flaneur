@@ -24,10 +24,10 @@ def _sphere(
     return match.Panorama(name, *at, 0.0, azimuth, tmp_path / f"{name}.jpg", roll, pitch)
 
 
-def _registration(sphere: match.Panorama, heading=140.0) -> registration.Registration:
+def _registration(sphere: match.Panorama, heading=140.0, roll=-2.0) -> registration.Registration:
     """The photo as a camera at the panorama facing `heading` saw it, in its own frame."""
     h, w = SIZE
-    right, ahead, up = match.camera_axes(heading, 6.0, -2.0)
+    right, ahead, up = match.camera_axes(heading, 6.0, roll)
     lens = np.column_stack([right, -up, ahead]) @ np.array(
         [[1.0, 0.0, -w / 2], [0.0, 1.0, -h / 2], [0.0, 0.0, 700.0]]
     )
@@ -409,6 +409,22 @@ def test_a_panorama_with_too_few_points_has_no_print_and_says_why(tmp_path, monk
 
     found = _printed("h")
     assert found["registration"] is None and found["points"] == 0 and found["why"]
+
+
+def test_a_print_leaning_more_than_the_blind_check_allows_is_not_shown_and_says_why(
+    tmp_path, monkeypatch
+):
+    home = _sphere(tmp_path, "h")
+    leaning = _registration(home, roll=20.0)
+    seen = {cli.LOMAG: {"h": _views(home, leaning, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(leaning)}, seen=seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    found = _printed("h")
+    assert found["registration"] is None and found["points"] == 300
+    assert "penche" in found["why"]
 
 
 def test_a_print_is_fitted_again_only_when_what_it_is_made_from_changes(tmp_path, monkeypatch):
