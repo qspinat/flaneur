@@ -40,6 +40,32 @@ def _alive(pid: int) -> bool:
     return True
 
 
+MODELS_OFFLINE = "FLANEUR_MODELS_OFFLINE"  # set (the night's steps): no model is downloaded
+
+
+def models_offline() -> bool:
+    """Whether models must not be downloaded (MODELS_OFFLINE set): those missing are refused."""
+    return os.environ.get(MODELS_OFFLINE, "") not in ("", "0")
+
+
+def refuse_download(missing: Path | str) -> None:
+    """Raise, naming the model's file `missing`, if models are offline (see models_offline)."""
+    if models_offline():
+        raise RuntimeError(f"modèle absent, hors ligne ({MODELS_OFFLINE}) : {missing}")
+
+
+def require_cached(repo: str, files: tuple[str, ...]) -> None:
+    """A Hugging Face model's `files` in the cache, if models are offline: the first missing
+    refused by name (the Hub is not asked)."""
+    if not models_offline():
+        return
+    from huggingface_hub import try_to_load_from_cache
+
+    for name in files:
+        if not isinstance(try_to_load_from_cache(repo, name), str):
+            refuse_download(f"{repo}/{name}")
+
+
 def sha256(path: Path) -> str:
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()

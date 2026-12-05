@@ -8,6 +8,7 @@ import inspect
 import io
 import json
 import math
+import os
 import re
 import shutil
 import socket
@@ -87,7 +88,15 @@ from flaneur.gazetteer import Gazetteer, angle, to_degrees, to_metres
 from flaneur.panoramas import PANORAMA_HEIGHT_M
 from flaneur.panoramax import Picture
 from flaneur.read import read_all
-from flaneur.sources import albert_kahn, paris_musees, write_atomic, write_json
+from flaneur.sources import (
+    MODELS_OFFLINE,
+    albert_kahn,
+    paris_musees,
+    refuse_download,
+    require_cached,
+    write_atomic,
+    write_json,
+)
 from flaneur.sources import rows as jsonl_rows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -812,6 +821,18 @@ def _details_of(home: match.Panorama, found: list[_Paired]) -> np.ndarray:
     return np.vstack(points) if points else np.empty((0, 3))
 
 
+class _Segmenter(segment.Segmenter):
+    """segment.Segmenter, its model's files looked for first when models are offline (see
+    sources.require_cached): segment.py is part of the walls' key (see _walls_code)."""
+
+    FILES = ("config.json", "preprocessor_config.json", "model.safetensors")  # all it reads
+
+    def _model(self) -> tuple:
+        if self.loaded is None:
+            require_cached(segment.MODEL, self.FILES)
+        return super()._model()
+
+
 def _seeing(
     make: bool, segmenter: segment.Segmenter | None = None
 ) -> Callable[[match.Panorama, np.ndarray], np.ndarray]:
@@ -821,9 +842,7 @@ def _seeing(
     fetched, short of memory) or a panorama not segmented: a building everywhere (the walls
     made as before), which is said once for each; the model failing is not asked again.
     `segmenter`: one shared with the depth's (see depthmaps.fills), read once for both."""
-    segmenter = segmenter or segment.Segmenter(
-        VIEW_STRUCTURE, threading.Lock(), _levelled_name, make
-    )
+    segmenter = segmenter or _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make)
     said: set[str] = set()
     broken: list[Exception] = []
 
@@ -1412,10 +1431,25 @@ MATCHERS = {  # tried in this order (see lomag); LoMa-G's descriptors are twice 
 }
 
 
+MODELS = DATA / "raw" / "models"  # the matchers' (torch.hub's folder under it: see match)
+# LightGlue's weights, as kornia keeps them there (fetched by kornia itself if missing)
+LIGHTGLUE = Path("torch", "checkpoints", "disk_lightglue_v0-1_arxiv-pth")
+
+
+def _models_at_hand(*files: Path) -> None:
+    """Models offline (sources.models_offline), the first of a model's `files` missing refused
+    by name. Checked here: match.py and lomag.py are part of the matches' keys (see _code,
+    _lomag_code), the loading left as it is."""
+    for path in files:
+        if not path.exists():
+            refuse_download(path)
+
+
 def _lomag_matcher() -> match.Matcher:
     from flaneur import lomag  # torch: never with pycolmap
 
-    return lomag.LoMaGMatcher(DATA / "raw" / "models")
+    _models_at_hand(*(MODELS / "torch" / "checkpoints" / name for name in lomag.WEIGHTS))
+    return lomag.LoMaGMatcher(MODELS)
 
 
 def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
@@ -1424,8 +1458,9 @@ def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
     if matcher == LOMAG:
         found = _lomag_matcher()
     else:
+        _models_at_hand(*(MODELS / name for name in match.MODELS), MODELS / LIGHTGLUE)
         with httpx.Client(timeout=300) as client:
-            found = match.Matcher(match.fetch_models(client, DATA / "raw" / "models"))
+            found = match.Matcher(match.fetch_models(client, MODELS))
     matching = MATCHERS[matcher]
     return match.Views(found, matching.views, matching.kept if kept is None else kept)
 
@@ -3673,7 +3708,7 @@ def make_walls(
     homes = _wall_homes(near_by, [_place_of(me) for me in walk], placed, areas)
     typer.echo(f"{len(homes)} panoramas à moins de {SCENE_REACH_M:.0f} m d'une photo")
     if masques:
-        masks = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name)
+        masks = _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name)
         _segment_homes(homes, near_by, fixed, masks)
         return
     _make_walls(homes, _wall_scenes(near_by, fixed, lambda: _views(kept=8)))
@@ -5263,7 +5298,7 @@ def segment_panoramas(answers: Path = PLACINGS, page: int = 8772) -> None:
     la segmentation. Reprend où il s'était arrêté ; refuse de tourner la page ouverte (sur le
     port `page`) : les deux ne tiennent pas en mémoire ensemble."""
     _page_closed(page)
-    segmenter = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
+    segmenter = _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
     reach = queueing.NEAR_M + depth.NEAR_M[1]
     reached = _within(answers, reach)
     if poses.APPLIED != "none":  # recaler judges them as COLMAP left them: its masks too
@@ -5398,7 +5433,7 @@ def compare_parallax(answers: Path = PLACINGS) -> None:
     rows = [r for r in held.values() if r.get("pairs") and r["registration"]]
     fixed = _colmap_fixed()
     views = _views(kept=8)  # a panorama and its neighbours
-    masks = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
+    masks = _Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
     made = _Scenes(
         spheres, fixed, lambda: views, threading.Lock(), segments, WALLS, seen=_seeing(True, masks)
     )
@@ -5882,6 +5917,15 @@ def _update_light() -> None:
         _write_scene(answering)
 
 
+# what the night's steps run under: no model downloaded, by the pipeline nor Hugging Face's
+OFFLINE = {MODELS_OFFLINE: "1", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+
+
+def _offline() -> dict[str, str]:
+    """This process's environment, models offline (OFFLINE)."""
+    return {**os.environ, **OFFLINE}
+
+
 def _flaneur(*args: str) -> list[str]:
     """A flaneur command, run in a process of its own."""
     return [sys.executable, "-m", "flaneur", *args]
@@ -5902,7 +5946,7 @@ def _run_night(
     chaining is redone whole): one that fails is said and the next goes on; none starts after
     `until` (epoch seconds), and the one running then is stopped (each writes its files whole:
     one panorama or photo lost at most). Then the light update, whatever the hour: it is what
-    shows the night's work."""
+    shows the night's work. Every step runs with models offline: one missing fails its step."""
     for step in NIGHT_STEPS:
         name, left = " ".join(step), None if until is None else until - clock()
         if left is not None and left <= 0:
@@ -5910,12 +5954,12 @@ def _run_night(
             break
         typer.echo(f"{name} : lancée {datetime.now():%H:%M}")
         try:
-            failed = run(_flaneur(*step), timeout=left).returncode
+            failed = run(_flaneur(*step), timeout=left, env=_offline()).returncode
         except subprocess.TimeoutExpired:
             failed = "arrêtée à l'heure"
         if failed:
             typer.echo(f"{name} : échouée ({failed}), la suite continue", err=True)
-    run(_flaneur("mettre-a-jour"), timeout=None)
+    run(_flaneur("mettre-a-jour"), timeout=None, env=_offline())
 
 
 def _stamp(paths: Iterable[Path]) -> tuple:
@@ -5966,14 +6010,15 @@ def update(
     refait dès que les pages ont enregistré une annotation (après 10 s de calme).
     `--nuit` : les étapes lourdes dans l'ordre (segmenter, murs, repères proposés, contrôles
     périmés, match, porter, tirages : chacune ne refait que ce qui est périmé ; puis l'enchaînement,
-    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes."""
+    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes. Aucun
+    modèle n'y est téléchargé : un modèle absent fait échouer son étape, en le nommant."""
     if suivre and nuit:
         raise typer.BadParameter("--suivre ou --nuit : pas les deux")
     if nuit:
         _run_night(_until(jusqua))
     elif suivre:
         typer.echo(f"regarde {', '.join(p.name for p in ANSWER_FILES)} (Ctrl-C pour arrêter)")
-        _follow(lambda: subprocess.run(_flaneur("mettre-a-jour")), ANSWER_FILES)
+        _follow(lambda: subprocess.run(_flaneur("mettre-a-jour"), env=_offline()), ANSWER_FILES)
     else:
         _update_light()
 

@@ -23,9 +23,10 @@ from collections.abc import Callable
 import cv2
 import numpy as np
 
-from flaneur import behind, facades, match, segment
+from flaneur import behind, facades, match, segment, sources
 
 MODEL = "Ruicheng/moge-2-vitl-normal"
+MODEL_FILE = "model.pt"  # all MoGe-2 reads
 LEVEL = 0  # MoGe-2's resolution level: its lowest, as good here as its finest
 NEAR_M = 30.0  # a wall this near scales a view (farther, its own depth is less sure)
 FAR_M = 150.0  # scaled, farther than this: the sky (models put it hundreds of metres off)
@@ -241,6 +242,7 @@ class Depthmaps:
         if self.loaded is None:
             if "pycolmap" in sys.modules:  # their OpenMP runtimes abort one process (see match)
                 raise RuntimeError("MoGe-2 et pycolmap ne se chargent pas ensemble")
+            sources.require_cached(MODEL, (MODEL_FILE,))
             import torch
             from moge.model.v2 import MoGeModel
 

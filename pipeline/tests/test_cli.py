@@ -2460,12 +2460,14 @@ def test_the_light_update_lists_on_the_images_the_export_wrote(monkeypatch, tmp_
 
 def _ran(outcomes: dict | None = None, clock=None):
     """A night's runner noting each step run (its arguments), returning its outcome (an exit
-    code, or an exception raised), advancing `clock` by a step's hour."""
-    ran = []
+    code, or an exception raised), advancing `clock` by a step's hour; the environment each
+    step was given in `run.envs`."""
+    ran, envs = [], []
 
-    def run(command, timeout=None):
+    def run(command, timeout=None, env=None):
         step = tuple(command[3:])  # past "python -m flaneur"
         ran.append((step, timeout))
+        envs.append(env)
         if clock is not None:
             clock[0] += 3600.0
         outcome = (outcomes or {}).get(step, 0)
@@ -2473,6 +2475,7 @@ def _ran(outcomes: dict | None = None, clock=None):
             raise outcome
         return SimpleNamespace(returncode=outcome)
 
+    run.envs = envs
     return ran, run
 
 
@@ -2495,6 +2498,86 @@ def test_no_night_step_starts_after_the_hour():
     steps = [step for step, _ in ran]
     assert steps == [*cli.NIGHT_STEPS[:3], ("mettre-a-jour",)]  # stopped at the hour; the light
     assert ran[2][1] == pytest.approx(0.5 * 3600.0)  # the third may run until the hour only
+
+
+def test_every_night_step_runs_with_models_offline(monkeypatch):
+    monkeypatch.setenv("FLANEUR_TEST_KEPT", "yes")
+    ran, run = _ran()
+
+    cli._run_night(None, run=run, clock=lambda: 0.0)
+
+    assert len(run.envs) == len(ran) == len(cli.NIGHT_STEPS) + 1  # the light update too
+    for env in run.envs:
+        assert env["FLANEUR_TEST_KEPT"] == "yes"  # the rest of the environment kept
+        assert env[cli.MODELS_OFFLINE] == env["HF_HUB_OFFLINE"] == "1"
+        assert env["TRANSFORMERS_OFFLINE"] == "1"
+
+
+def _never_downloaded(monkeypatch) -> None:
+    """Any download of the matchers' models fails the test (none is loaded either)."""
+    real = cli.httpx.Client
+
+    def never(request):
+        raise AssertionError(f"downloaded: {request.url}")
+
+    monkeypatch.setattr(
+        cli.httpx, "Client", lambda **k: real(transport=cli.httpx.MockTransport(never))
+    )
+    monkeypatch.setattr(cli.match, "Matcher", lambda folder: pytest.fail("matcher loaded"))
+
+
+def test_offline_disk_missing_is_refused_by_name(monkeypatch, models_offline):
+    _never_downloaded(monkeypatch)
+
+    with pytest.raises(RuntimeError, match="disk.onnx"):
+        cli._views()
+
+
+def test_offline_lightglue_s_weights_missing_are_refused_by_name(monkeypatch, models_offline):
+    _never_downloaded(monkeypatch)
+    models = cli.DATA / "raw" / "models"
+    models.mkdir(parents=True)
+    (models / "disk.onnx").write_bytes(b"model")
+
+    with pytest.raises(RuntimeError, match="disk_lightglue"):
+        cli._views()
+
+
+def test_offline_lomag_s_weights_missing_are_refused_by_name(monkeypatch, models_offline):
+    from flaneur import lomag
+
+    monkeypatch.setattr(lomag, "LoMaGMatcher", lambda folder: pytest.fail("LoMa-G loaded"))
+    monkeypatch.setattr(
+        lomag.torch.hub, "download_url_to_file", lambda *a, **k: pytest.fail("downloaded")
+    )
+
+    with pytest.raises(RuntimeError, match="loma_G.pth"):
+        cli._lomag_matcher()
+
+
+def test_offline_the_segmenter_s_model_missing_is_refused_by_name(tmp_path, models_offline):
+    segmenter = cli._Segmenter(tmp_path, threading.Lock(), lambda p: p.id)
+
+    with pytest.raises(RuntimeError, match=f"{segment.MODEL}.*config.json"):
+        segmenter._model()
+
+
+def test_data_is_still_fetched_with_models_offline(tmp_path, models_offline):
+    n = int(2 * poses.HALF_M / poses.CELL_M)
+    picture = cv2.imencode(".jpg", np.zeros((4, 4, 3), np.uint8))[1].tobytes()
+
+    def server(request):
+        if "LIDAR" in str(request.url):
+            content = np.full(n * n, 30.0, "<f4").tobytes()
+            return cli.httpx.Response(200, headers={"content-type": "image/x-bil"}, content=content)
+        return cli.httpx.Response(200, content=picture)
+
+    client = cli.httpx.Client(transport=cli.httpx.MockTransport(server))
+
+    heights, _, _ = poses.surface(1000.0, 2000.0, tmp_path, client)  # releve's LiDAR
+    image = cli.pilot.cached_image(client, "https://panoramax.example/p.jpg", tmp_path / "p.jpg")
+
+    assert heights.shape == (n, n) and image.size == (4, 4)  # the export's pictures
 
 
 def test_following_updates_once_after_answers_settle():

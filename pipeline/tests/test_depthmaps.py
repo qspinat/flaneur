@@ -205,3 +205,8 @@ def test_a_model_that_fails_leaves_the_walls_alone_and_is_not_asked_again(tmp_pa
     assert maker.maps(_panorama(tmp_path)) is None
     assert maker.maps(_panorama(tmp_path)) is None
     assert len(calls) == 1
+
+
+def test_offline_moge_missing_is_refused_by_name(models_offline):
+    with pytest.raises(RuntimeError, match=f"{depthmaps.MODEL}.*model.pt"):
+        depthmaps.Depthmaps(threading.Lock())._moge(np.zeros((8, 8, 3), np.uint8))
