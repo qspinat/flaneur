@@ -5887,19 +5887,33 @@ def _serve_page(start: Callable[[], HTTPServer], label: str, port: int, open_bro
 ANSWER_FILES = (ANCHORS, PLACINGS, SIGHTS, REVIEWS)  # the answers the light update reads
 WATCH_S, QUIET_S = 5, 10  # answers looked at every WATCH_S; the update once QUIET_S calm
 REFRESH_LOCK = DATA / "pilot" / ".mise-a-jour.lock"  # one light update at a time
+
+
+class NightStep(NamedTuple):
+    """A step of the night: a flaneur command's arguments, and whether it loads a model (a
+    matcher, the segmenter): only those that load none start once the hour is past."""
+
+    args: tuple[str, ...]
+    model: bool
+
+
 NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in this order
-    ("releve",),  # first: views, pairs and walls follow where the panoramas stand
-    ("segmenter",),
-    ("murs", "--masques"),
-    ("murs",),
-    ("reperes-proposer", "--write", "--au-plus", "60"),  # new references redo all (~7 h): a share
-    *(("match-check", "--perimes", "--matcher", m) for m in MATCHERS),
-    ("match",),
-    ("porter",),  # before chaining, which the hour cuts first: chained photos carried a night late
-    ("tirages-paires",),  # the photos matched in every panorama they are carried to
-    ("tirages",),  # then fitted there (no model)
-    ("chain-check",),
-    ("chain",),
+    # first: views, pairs and walls follow where the panoramas stand (pairs on disk only)
+    NightStep(("releve",), model=False),
+    NightStep(("segmenter",), model=True),
+    NightStep(("murs", "--masques"), model=True),
+    NightStep(("murs",), model=True),
+    # new references redo all (~7 h): a share each night
+    NightStep(("reperes-proposer", "--write", "--au-plus", "60"), model=True),
+    *(NightStep(("match-check", "--perimes", "--matcher", m), model=True) for m in MATCHERS),
+    NightStep(("match",), model=True),
+    # before chaining, which the hour cuts first: chained photos carried a night late
+    NightStep(("porter",), model=True),  # the matcher, for the copies' views
+    NightStep(("tirages-paires",), model=True),  # the photos matched where they are carried
+    # then fitted there, from the copies last carried (its key holds what they were made from)
+    NightStep(("tirages",), model=False),
+    NightStep(("chain-check",), model=True),
+    NightStep(("chain",), model=True),  # both matchers, for the photos' features
 )
 
 
@@ -5951,18 +5965,20 @@ def _run_night(
     until: float | None, run: Callable = subprocess.run, clock: Callable[[], float] = time.time
 ) -> None:
     """The night's steps (NIGHT_STEPS) in order (all but chaining refresh what is stale only;
-    chaining is redone whole): one that fails is said and the next goes on; none starts after
-    `until` (epoch seconds), and the one running then is stopped (each writes its files whole:
-    one panorama or photo lost at most). Then the light update, whatever the hour: it is what
-    shows the night's work. Every step runs with models offline: one missing fails its step."""
+    chaining is redone whole): one that fails is said and the next goes on; none loading a
+    model starts after `until` (epoch seconds), and the one running then is stopped (each
+    writes its files whole: one panorama or photo lost at most); those loading none run
+    whatever the hour. Then the light update: it is what shows the night's work. Every step
+    runs with models offline: one missing fails its step."""
     for step in NIGHT_STEPS:
-        name, left = " ".join(step), None if until is None else until - clock()
+        name = " ".join(step.args)
+        left = None if until is None or not step.model else until - clock()
         if left is not None and left <= 0:
             typer.echo(f"{name} : pas lancée, l'heure est passée")
-            break
+            continue
         typer.echo(f"{name} : lancée {datetime.now():%H:%M}")
         try:
-            failed = run(_flaneur(*step), timeout=left, env=_offline()).returncode
+            failed = run(_flaneur(*step.args), timeout=left, env=_offline()).returncode
         except subprocess.TimeoutExpired:
             failed = "arrêtée à l'heure"
         if failed:
@@ -6010,7 +6026,8 @@ def update(
     ] = False,
     nuit: Annotated[bool, typer.Option(help="les étapes lourdes, puis le léger")] = False,
     jusqua: Annotated[
-        str | None, typer.Option(help="la nuit : aucune étape après cette heure (HH:MM)")
+        str | None,
+        typer.Option(help="la nuit : aucune étape chargeant un modèle après cette heure (HH:MM)"),
     ] = None,
 ) -> None:
     """Remet à jour ce qui dépend des annotations. Par défaut le léger : la liste des photos
@@ -6018,8 +6035,9 @@ def update(
     refait dès que les pages ont enregistré une annotation (après 10 s de calme).
     `--nuit` : les étapes lourdes dans l'ordre (segmenter, murs, repères proposés, contrôles
     périmés, match, porter, tirages : chacune ne refait que ce qui est périmé ; puis l'enchaînement,
-    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes. Aucun
-    modèle n'y est téléchargé : un modèle absent fait échouer son étape, en le nommant."""
+    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes ; après
+    `--jusqua`, seules celles sans modèle partent (relevé, tirages). Aucun modèle n'y est
+    téléchargé : un modèle absent fait échouer son étape, en le nommant."""
     if suivre and nuit:
         raise typer.BadParameter("--suivre ou --nuit : pas les deux")
     if nuit:

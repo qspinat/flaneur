@@ -2458,6 +2458,11 @@ def test_the_light_update_lists_on_the_images_the_export_wrote(monkeypatch, tmp_
     assert done == ["export", ("list", cli.landmarks.image_hash(image)), ("scene", "answers")]
 
 
+def _args(steps) -> list[tuple[str, ...]]:
+    """The arguments of night steps."""
+    return [step.args for step in steps]
+
+
 def _ran(outcomes: dict | None = None, clock=None):
     """A night's runner noting each step run (its arguments), returning its outcome (an exit
     code, or an exception raised), advancing `clock` by a step's hour; the environment each
@@ -2484,20 +2489,51 @@ def test_the_night_runs_its_steps_in_order_and_goes_on_after_one_fails():
 
     cli._run_night(None, run=run, clock=lambda: 0.0)
 
-    assert [step for step, _ in ran] == [*cli.NIGHT_STEPS, ("mettre-a-jour",)]
+    assert [step for step, _ in ran] == [*_args(cli.NIGHT_STEPS), ("mettre-a-jour",)]
     assert ran[0][1] is None  # no hour: no timeout
 
 
-def test_no_night_step_starts_after_the_hour():
+def test_no_night_step_loading_a_model_starts_after_the_hour():
     clock = [0.0]
     stopped = subprocess.TimeoutExpired("murs", 1.0)
-    ran, run = _ran({cli.NIGHT_STEPS[2]: stopped}, clock)
+    ran, run = _ran({cli.NIGHT_STEPS[2].args: stopped}, clock)
 
     cli._run_night(2.5 * 3600.0, run=run, clock=lambda: clock[0])
 
     steps = [step for step, _ in ran]
-    assert steps == [*cli.NIGHT_STEPS[:3], ("mettre-a-jour",)]  # stopped at the hour; the light
+    # stopped at the hour; then the prints fitted (no model), and the light
+    assert steps == [*_args(cli.NIGHT_STEPS[:3]), ("tirages",), ("mettre-a-jour",)]
     assert ran[2][1] == pytest.approx(0.5 * 3600.0)  # the third may run until the hour only
+
+
+def test_after_the_hour_only_the_steps_loading_no_model_run(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(
+        cli,
+        "NIGHT_STEPS",
+        (
+            cli.NightStep(("a",), model=True),
+            cli.NightStep(("b",), model=False),
+            cli.NightStep(("c",), model=True),  # the hour passed: not started
+            cli.NightStep(("d",), model=False),
+        ),
+    )
+    ran, run = _ran(clock=clock)
+
+    cli._run_night(1.5 * 3600.0, run=run, clock=lambda: clock[0])
+
+    assert ran == [
+        (("a",), pytest.approx(1.5 * 3600.0)),  # a model: stopped at the hour
+        (("b",), None),  # none: never stopped
+        (("d",), None),
+        (("mettre-a-jour",), None),
+    ]
+
+
+def test_the_night_s_steps_loading_no_model_are_the_survey_and_the_prints_fitted():
+    free = _args(step for step in cli.NIGHT_STEPS if not step.model)
+
+    assert free == [("releve",), ("tirages",)]  # porter and chaining load a matcher
 
 
 def test_every_night_step_runs_with_models_offline(monkeypatch):
@@ -2812,7 +2848,7 @@ def test_survey_corrections_are_read_once_applied_where_the_panorama_still_stand
 
 
 def test_the_night_sets_panoramas_right_on_the_survey_first_then_segments():
-    assert cli.NIGHT_STEPS[:2] == (("releve",), ("segmenter",))
+    assert _args(cli.NIGHT_STEPS[:2]) == [("releve",), ("segmenter",)]
 
 
 def _releve(monkeypatch, *options: str) -> int:
@@ -3384,4 +3420,4 @@ def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_ord
 
 
 def test_the_night_proposes_landmarks_for_60_photos_at_most():
-    assert ("reperes-proposer", "--write", "--au-plus", "60") in cli.NIGHT_STEPS
+    assert ("reperes-proposer", "--write", "--au-plus", "60") in _args(cli.NIGHT_STEPS)
