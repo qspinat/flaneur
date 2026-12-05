@@ -955,6 +955,44 @@ def test_a_match_stopped_midway_keeps_the_trace_of_the_photos_it_went_through(
     assert list(json.loads((tmp_path / "trace.json").read_text())) == ["pm:1"]
 
 
+def _says_why(monkeypatch) -> None:
+    """Each matcher finds nothing, its trace saying so in its own words."""
+
+    def place(observed, where, trace):
+        trace.verdict = f"rien ({observed})"
+        return None, [], None
+
+    monkeypatch.setattr(cli.match, "place", place)
+
+
+def test_the_match_trace_keeps_each_matcher_s_reason(tmp_path, monkeypatch):
+    _match_world(tmp_path, monkeypatch, {}, lambda matcher: None)
+    _says_why(monkeypatch)
+
+    cli.match_photos(photo=None, again=False)
+
+    traces = json.loads((tmp_path / "trace.json").read_text())
+    assert {m: t["verdict"] for m, t in traces["pm:1"].items()} == {
+        "lomag": "rien (lomag)",
+        "disk": "rien (disk)",
+    }
+
+
+def test_a_trace_kept_one_per_photo_is_read_as_the_last_matcher_s(tmp_path, monkeypatch):
+    previous = {"pm:2": {"inputs": "i", "tried": ["lomag"]}}  # LoMa-G's run traced last
+    _match_world(tmp_path, monkeypatch, previous, lambda matcher: None)
+    _says_why(monkeypatch)
+    old = {"pm:2": {"verdict": "aucune caméra"}, "pm:9": {"verdict": "trop peu"}}
+    (tmp_path / "trace.json").write_text(json.dumps(old))
+
+    cli.match_photos(photo=["pm:1"], again=False)
+
+    traces = json.loads((tmp_path / "trace.json").read_text())
+    assert traces["pm:2"] == {"lomag": {"verdict": "aucune caméra"}}
+    assert traces["pm:9"] == {"disk": {"verdict": "trop peu"}}  # no match kept: DISK's
+    assert set(traces["pm:1"]) == {"lomag", "disk"}
+
+
 def test_a_redo_that_finds_nothing_keeps_the_placement_made_from_these_inputs(
     tmp_path, monkeypatch
 ):
@@ -1862,7 +1900,7 @@ def test_a_photo_is_placed_where_its_focusing_pass_puts_it_and_the_pass_traced(
     kept = json.loads((tmp_path / "matches.json").read_text())["pm:1"]
     assert (kept["x"], kept["heading"]) == (4.0, 92.0)
     assert left_out == [{"compared"}]  # the panoramas compared already: not matched again
-    trace = json.loads((tmp_path / "trace.json").read_text())["pm:1"]
+    trace = json.loads((tmp_path / "trace.json").read_text())["pm:1"]["lomag"]  # it placed it
     assert trace["focus"] == {"panoramas": 1, "moved_m": 3.0}
 
 

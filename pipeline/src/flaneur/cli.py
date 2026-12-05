@@ -1003,7 +1003,8 @@ def level_panoramas() -> None:
 
 
 MATCHES = DATA / "pilot" / "matches.json"  # old photos situated against today (match)
-MATCH_TRACE = DATA / "pilot" / "match_trace.json"  # how far each photo got, and why not further
+# how far each photo got with each matcher, and why not further
+MATCH_TRACE = DATA / "pilot" / "match_trace.json"
 CHECK_TRACE = DATA / "pilot" / "match_check_trace.json"  # the same, for the known-answer check
 MATCH_CHECK = DATA / "pilot" / "match_check.json"  # the known-answer check's last result
 CHAINS = DATA / "pilot" / "chains.json"  # old photos placed from old photos (chain)
@@ -1977,7 +1978,7 @@ class _Run(NamedTuple):
     scenes: dict[str, str]  # what each photo's match is found from (see _scenes)
     found: dict
     tried: dict[str, list[str]]
-    traces: dict
+    traces: dict[str, dict[str, dict]]  # photo id: matcher: its last run's trace
     run: dict
     placed: set[str]
     judged: "_Judged"
@@ -2033,7 +2034,8 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             at.depth,
         )
         store.save_observed(me.id, inputs, observed)
-        at.traces[me.id] = at.run[me.id] = {  # the caption's place; what it was matched from
+        # this matcher's trace, the caption's place, what the photo was matched from
+        at.traces.setdefault(me.id, {})[matcher] = at.run[me.id] = {
             **_traced(trace),
             "place": list(here),
             "inputs": inputs,
@@ -2075,7 +2077,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
         if camera is not None or matcher == at.to_try[me.id][-1]:  # done with these walls
             at.found[me.id] = {**at.found[me.id], "fitted_from": at.fitted_from[me.id]}
         write_json(MATCHES, at.found)
-        write_json(MATCH_TRACE, at.traces)  # each photo's last run: a stop loses the one in hand
+        write_json(MATCH_TRACE, at.traces)  # each one's last run: a stop loses the one in hand
 
 
 def _checked_in(near_by: list[match.Panorama]) -> dict[str, list[str]]:
@@ -2108,6 +2110,23 @@ def _check_current(check: dict, matcher: str, area: str, near_by: list[match.Pan
     """Whether a matcher's known-answer check in an area (as kept) was made for its panoramas
     and the code as they are (see _check_setup)."""
     return check.get("setup") == _check_setup(matcher, area, near_by)
+
+
+def _traces(found: dict) -> dict[str, dict[str, dict]]:
+    """Each photo's last trace with each matcher (MATCH_TRACE). A file kept one per photo
+    (the last matcher's run only) is read as that matcher's: the one that placed the photo in
+    `found` (its matches), else the last tried there (DISK, if it holds none: the first)."""
+
+    def by_matcher(trace: dict) -> bool:
+        return bool(trace) and set(trace) <= set(MATCHERS)
+
+    def last(kept: dict | None) -> str:
+        return (kept or {}).get("matcher") or ((kept or {}).get("tried") or [DISK])[-1]
+
+    return {
+        k: trace if by_matcher(trace) else {last(found.get(k)): trace}
+        for k, trace in register.load(MATCH_TRACE).items()
+    }
 
 
 @app.command("match")
@@ -2161,7 +2180,7 @@ def match_photos(
         scenes=scenes,
         found=found,
         tried=tried,
-        traces=register.load(MATCH_TRACE),
+        traces=_traces(found),
         run={},
         placed=set(),
         judged=judged,
