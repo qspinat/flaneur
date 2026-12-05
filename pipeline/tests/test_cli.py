@@ -955,6 +955,52 @@ def test_a_match_stopped_midway_keeps_the_trace_of_the_photos_it_went_through(
     assert list(json.loads((tmp_path / "trace.json").read_text())) == ["pm:1"]
 
 
+def _says_why(monkeypatch) -> None:
+    """Each matcher finds nothing, its trace saying so in its own words."""
+
+    def place(observed, where, trace):
+        trace.verdict = f"rien ({observed})"
+        return None, [], None
+
+    monkeypatch.setattr(cli.match, "place", place)
+
+
+def test_the_match_trace_keeps_each_matcher_s_reason(tmp_path, monkeypatch):
+    _match_world(tmp_path, monkeypatch, {}, lambda matcher: None)
+    _says_why(monkeypatch)
+
+    cli.match_photos(photo=None, again=False)
+
+    traces = json.loads((tmp_path / "trace.json").read_text())
+    assert {m: t["verdict"] for m, t in traces["pm:1"].items()} == {
+        "lomag": "rien (lomag)",
+        "disk": "rien (disk)",
+    }
+
+
+def test_a_trace_kept_one_per_photo_is_read_as_the_last_matcher_s(tmp_path, monkeypatch):
+    previous = {
+        "pm:2": {"inputs": "i", "tried": ["lomag"]},  # LoMa-G's run traced last
+        "pm:3": {"inputs": "i", "matcher": "lomag", "tried": ["lomag", "disk"]},
+    }
+    _match_world(tmp_path, monkeypatch, previous, lambda matcher: None)
+    _says_why(monkeypatch)
+    old = {
+        "pm:2": {"verdict": "aucune caméra"},
+        "pm:3": {"verdict": "située"},
+        "pm:9": {"verdict": "trop peu"},
+    }
+    (tmp_path / "trace.json").write_text(json.dumps(old))
+
+    cli.match_photos(photo=["pm:1"], again=False)
+
+    traces = json.loads((tmp_path / "trace.json").read_text())
+    assert traces["pm:2"] == {"lomag": {"verdict": "aucune caméra"}}
+    assert traces["pm:3"] == {"disk": {"verdict": "située"}}  # the last tried, run last
+    assert traces["pm:9"] == {"disk": {"verdict": "trop peu"}}  # no match kept: DISK's
+    assert set(traces["pm:1"]) == {"lomag", "disk"}
+
+
 def test_a_redo_that_finds_nothing_keeps_the_placement_made_from_these_inputs(
     tmp_path, monkeypatch
 ):
@@ -1862,7 +1908,7 @@ def test_a_photo_is_placed_where_its_focusing_pass_puts_it_and_the_pass_traced(
     kept = json.loads((tmp_path / "matches.json").read_text())["pm:1"]
     assert (kept["x"], kept["heading"]) == (4.0, 92.0)
     assert left_out == [{"compared"}]  # the panoramas compared already: not matched again
-    trace = json.loads((tmp_path / "trace.json").read_text())["pm:1"]
+    trace = json.loads((tmp_path / "trace.json").read_text())["pm:1"]["lomag"]  # it placed it
     assert trace["focus"] == {"panoramas": 1, "moved_m": 3.0}
 
 
@@ -2458,14 +2504,21 @@ def test_the_light_update_lists_on_the_images_the_export_wrote(monkeypatch, tmp_
     assert done == ["export", ("list", cli.landmarks.image_hash(image)), ("scene", "answers")]
 
 
+def _args(steps) -> list[tuple[str, ...]]:
+    """The arguments of night steps."""
+    return [step.args for step in steps]
+
+
 def _ran(outcomes: dict | None = None, clock=None):
     """A night's runner noting each step run (its arguments), returning its outcome (an exit
-    code, or an exception raised), advancing `clock` by a step's hour."""
-    ran = []
+    code, or an exception raised), advancing `clock` by a step's hour; the environment each
+    step was given in `run.envs`."""
+    ran, envs = [], []
 
-    def run(command, timeout=None):
+    def run(command, timeout=None, env=None):
         step = tuple(command[3:])  # past "python -m flaneur"
         ran.append((step, timeout))
+        envs.append(env)
         if clock is not None:
             clock[0] += 3600.0
         outcome = (outcomes or {}).get(step, 0)
@@ -2473,6 +2526,7 @@ def _ran(outcomes: dict | None = None, clock=None):
             raise outcome
         return SimpleNamespace(returncode=outcome)
 
+    run.envs = envs
     return ran, run
 
 
@@ -2481,20 +2535,115 @@ def test_the_night_runs_its_steps_in_order_and_goes_on_after_one_fails():
 
     cli._run_night(None, run=run, clock=lambda: 0.0)
 
-    assert [step for step, _ in ran] == [*cli.NIGHT_STEPS, ("mettre-a-jour",)]
+    assert [step for step, _ in ran] == [*_args(cli.NIGHT_STEPS), ("mettre-a-jour",)]
     assert ran[0][1] is None  # no hour: no timeout
 
 
-def test_no_night_step_starts_after_the_hour():
+def test_no_night_step_loading_a_model_starts_after_the_hour():
     clock = [0.0]
     stopped = subprocess.TimeoutExpired("murs", 1.0)
-    ran, run = _ran({cli.NIGHT_STEPS[2]: stopped}, clock)
+    ran, run = _ran({cli.NIGHT_STEPS[2].args: stopped}, clock)
 
     cli._run_night(2.5 * 3600.0, run=run, clock=lambda: clock[0])
 
     steps = [step for step, _ in ran]
-    assert steps == [*cli.NIGHT_STEPS[:3], ("mettre-a-jour",)]  # stopped at the hour; the light
+    # stopped at the hour; then the prints fitted (no model), and the light
+    assert steps == [*_args(cli.NIGHT_STEPS[:3]), ("tirages",), ("mettre-a-jour",)]
     assert ran[2][1] == pytest.approx(0.5 * 3600.0)  # the third may run until the hour only
+
+
+def test_after_the_hour_only_the_steps_loading_no_model_run(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(
+        cli,
+        "NIGHT_STEPS",
+        (
+            cli.NightStep(("a",), model=True),
+            cli.NightStep(("b",), model=False),
+            cli.NightStep(("c",), model=True),  # the hour passed: not started
+            cli.NightStep(("d",), model=False),
+        ),
+    )
+    ran, run = _ran(clock=clock)
+
+    cli._run_night(1.5 * 3600.0, run=run, clock=lambda: clock[0])
+
+    assert ran == [
+        (("a",), pytest.approx(1.5 * 3600.0)),  # a model: stopped at the hour
+        (("b",), None),  # none: never stopped
+        (("d",), None),
+        (("mettre-a-jour",), None),
+    ]
+
+
+def test_the_night_s_steps_loading_no_model_are_the_survey_and_the_prints_fitted():
+    free = _args(step for step in cli.NIGHT_STEPS if not step.model)
+
+    assert free == [("releve",), ("tirages",)]  # porter and chaining load a matcher
+
+
+def test_every_night_step_runs_with_models_offline(monkeypatch):
+    monkeypatch.setenv("FLANEUR_TEST_KEPT", "yes")
+    ran, run = _ran()
+
+    cli._run_night(None, run=run, clock=lambda: 0.0)
+
+    assert len(run.envs) == len(ran) == len(cli.NIGHT_STEPS) + 1  # the light update too
+    for env in run.envs:
+        assert env["FLANEUR_TEST_KEPT"] == "yes"  # the rest of the environment kept
+        assert env[cli.MODELS_OFFLINE] == env["HF_HUB_OFFLINE"] == "1"
+        assert env["TRANSFORMERS_OFFLINE"] == "1"
+
+
+def _missing(*args):
+    raise cli.ModelMissing("disk.onnx")
+
+
+def test_a_model_missing_fails_the_segmentation_not_one_panorama():
+    masks = SimpleNamespace(made=_missing)
+
+    with pytest.raises(cli.ModelMissing):
+        cli._segment_each([match.Panorama("p", 0.0, 0.0, 0.0, 0.0, None)] * 2, masks)
+
+
+def test_a_model_missing_fails_the_walls_not_one_panorama():
+    scenes = SimpleNamespace(make=_missing)
+
+    with pytest.raises(cli.ModelMissing):
+        cli._make_walls([match.Panorama("p", 0.0, 0.0, 0.0, 0.0, None)] * 2, scenes)
+
+
+def test_walls_seen_without_their_segmentation_model_fail(monkeypatch):
+    seen = cli._seeing(True, SimpleNamespace(kinds=_missing))
+
+    with pytest.raises(cli.ModelMissing):
+        seen(match.Panorama("p", 0.0, 0.0, 0.0, 0.0, None), np.zeros((1, 3)))
+
+
+def test_a_step_failing_on_a_model_missing_is_said_failed(capsys):
+    ran, run = _ran({cli.NIGHT_STEPS[1].args: 1})  # the segmenter's exit code
+
+    cli._run_night(None, run=run, clock=lambda: 0.0)
+
+    assert "segmenter : échouée (1)" in capsys.readouterr().err
+
+
+def test_data_is_still_fetched_with_models_offline(tmp_path, models_offline):
+    n = int(2 * poses.HALF_M / poses.CELL_M)
+    picture = cv2.imencode(".jpg", np.zeros((4, 4, 3), np.uint8))[1].tobytes()
+
+    def server(request):
+        if "LIDAR" in str(request.url):
+            content = np.full(n * n, 30.0, "<f4").tobytes()
+            return cli.httpx.Response(200, headers={"content-type": "image/x-bil"}, content=content)
+        return cli.httpx.Response(200, content=picture)
+
+    client = cli.httpx.Client(transport=cli.httpx.MockTransport(server))
+
+    heights, _, _ = poses.surface(1000.0, 2000.0, tmp_path, client)  # releve's LiDAR
+    image = cli.pilot.cached_image(client, "https://panoramax.example/p.jpg", tmp_path / "p.jpg")
+
+    assert heights.shape == (n, n) and image.size == (4, 4)  # the export's pictures
 
 
 def test_following_updates_once_after_answers_settle():
@@ -2729,7 +2878,7 @@ def test_survey_corrections_are_read_once_applied_where_the_panorama_still_stand
 
 
 def test_the_night_sets_panoramas_right_on_the_survey_first_then_segments():
-    assert cli.NIGHT_STEPS[:2] == (("releve",), ("segmenter",))
+    assert _args(cli.NIGHT_STEPS[:2]) == [("releve",), ("segmenter",)]
 
 
 def _releve(monkeypatch, *options: str) -> int:
@@ -3260,3 +3409,73 @@ def test_the_code_of_a_direct_match_is_only_what_it_depends_on(monkeypatch):
     related = cli._direct_code.__wrapped__(cli.DISK)
 
     assert unrelated == before != related
+
+
+def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:
+    """`n` photos never looked at for landmarks, along one street (handed out of order), and
+    the photos each run of `reperes-proposer` looks at."""
+    cli.REFERENCES.parent.mkdir(parents=True)
+    cli.REFERENCES.write_text("")
+    walk = [
+        SimpleNamespace(id=f"p{i:03}", lon=2.30 + i * 1e-4, lat=48.85, years=(1900,))
+        for i in np.random.default_rng(0).permutation(n)
+    ]
+    looked = []
+    monkeypatch.setattr(cli, "_views", lambda: SimpleNamespace(matcher=None))
+    monkeypatch.setattr(
+        cli.proposals, "References", lambda *a: SimpleNamespace(missing=set(), boxes={})
+    )
+    monkeypatch.setattr(cli.export, "photos", lambda *a: walk)
+    monkeypatch.setattr(cli, "_exported", lambda photo_id: cli.REFERENCES)  # there
+    monkeypatch.setattr(cli, "_image", lambda photo_id: "image")
+    monkeypatch.setattr(cli.cv2, "imread", lambda path: None)
+    monkeypatch.setattr(cli.proposals, "look", lambda image, place, *a: looked.append(place) or [])
+    monkeypatch.setattr(cli.marking, "propose", lambda *a: True)
+    return walk, looked
+
+
+def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_order(monkeypatch):
+    walk, looked = _stale_landmarks(monkeypatch, 100)
+    in_order = [cli._place_of(me) for me in sorted(walk, key=cli._visit)]
+
+    first = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
+    assert first.exit_code == 0, first.output
+    assert looked == in_order[:60]
+    assert len(cli.register.load(cli.PROPOSED)) == 60  # written per photo
+
+    looked.clear()
+    second = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
+    assert second.exit_code == 0, second.output
+    assert looked == in_order[60:]  # the next run takes the rest
+
+
+def test_photos_never_looked_at_for_landmarks_come_before_those_to_look_at_again(monkeypatch):
+    walk, looked = _stale_landmarks(monkeypatch, 4)
+    in_order = sorted(walk, key=cli._visit)
+    seen = {in_order[0].id: "image old", in_order[2].id: "image old"}  # looked at before
+    cli.write_json(cli.PROPOSED, seen)
+
+    result = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "3"])
+
+    assert result.exit_code == 0, result.output
+    places = [cli._place_of(me) for me in in_order]
+    assert looked == [places[1], places[3], places[0]]  # new ones first, each in walk order
+
+
+def test_at_most_so_many_photos_only_with_write(monkeypatch):
+    _stale_landmarks(monkeypatch, 1)
+
+    result = CliRunner().invoke(app, ["reperes-proposer", "--au-plus", "3"])
+
+    assert result.exit_code != 0 and "--write" in result.output
+
+
+def test_the_night_proposes_landmarks_for_so_many_photos_at_most():
+    step = ("reperes-proposer", "--write", "--au-plus", str(cli.NIGHT_LANDMARKS))
+
+    assert step in _args(cli.NIGHT_STEPS)
+
+
+def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
+    assert ("chain-check",) not in _args(cli.NIGHT_STEPS)  # its output read by nothing
+    assert "chain-check" in CliRunner().invoke(app, ["--help"]).output

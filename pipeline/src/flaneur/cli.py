@@ -8,6 +8,7 @@ import inspect
 import io
 import json
 import math
+import os
 import re
 import shutil
 import socket
@@ -57,6 +58,7 @@ from flaneur import (
     level,
     marking,
     match,
+    offline,
     outlines,
     panoramas,
     panoramax,
@@ -87,7 +89,15 @@ from flaneur.gazetteer import Gazetteer, angle, to_degrees, to_metres
 from flaneur.panoramas import PANORAMA_HEIGHT_M
 from flaneur.panoramax import Picture
 from flaneur.read import read_all
-from flaneur.sources import albert_kahn, paris_musees, write_atomic, write_json
+from flaneur.sources import (
+    MODELS_OFFLINE,
+    ModelMissing,
+    albert_kahn,
+    models_offline,
+    paris_musees,
+    write_atomic,
+    write_json,
+)
 from flaneur.sources import rows as jsonl_rows
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -132,6 +142,8 @@ app = typer.Typer(help="Pipeline Flâneur.", no_args_is_help=True)
 def main() -> None:
     """Récolte, lecture, placement et export des photos d'archive de Paris."""
     load_dotenv(ROOT / "pipeline" / ".env")
+    if models_offline():  # the night's steps: a model missing is refused, never downloaded
+        offline.install()
 
 
 @app.command()
@@ -832,6 +844,8 @@ def _seeing(
         try:
             if not broken:
                 kinds = segmenter.kinds(panorama)
+        except ModelMissing:  # the step fails, not one panorama
+            raise
         except Exception as error:  # the walls rather than none
             if not isinstance(error, segment.NotSegmented):
                 broken.append(error)
@@ -984,7 +998,8 @@ def level_panoramas() -> None:
 
 
 MATCHES = DATA / "pilot" / "matches.json"  # old photos situated against today (match)
-MATCH_TRACE = DATA / "pilot" / "match_trace.json"  # how far each photo got, and why not further
+# how far each photo got with each matcher, and why not further
+MATCH_TRACE = DATA / "pilot" / "match_trace.json"
 CHECK_TRACE = DATA / "pilot" / "match_check_trace.json"  # the same, for the known-answer check
 MATCH_CHECK = DATA / "pilot" / "match_check.json"  # the known-answer check's last result
 CHAINS = DATA / "pilot" / "chains.json"  # old photos placed from old photos (chain)
@@ -1942,7 +1957,7 @@ class _Run(NamedTuple):
     scenes: dict[str, str]  # what each photo's match is found from (see _scenes)
     found: dict
     tried: dict[str, list[str]]
-    traces: dict
+    traces: dict[str, dict[str, dict]]  # photo id: matcher: its last run's trace
     run: dict
     placed: set[str]
     judged: "_Judged"
@@ -1998,7 +2013,8 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             at.depth,
         )
         store.save_observed(me.id, inputs, observed)
-        at.traces[me.id] = at.run[me.id] = {  # the caption's place; what it was matched from
+        # this matcher's trace, the caption's place, what the photo was matched from
+        at.traces.setdefault(me.id, {})[matcher] = at.run[me.id] = {
             **_traced(trace),
             "place": list(here),
             "inputs": inputs,
@@ -2040,7 +2056,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
         if camera is not None or matcher == at.to_try[me.id][-1]:  # done with these walls
             at.found[me.id] = {**at.found[me.id], "fitted_from": at.fitted_from[me.id]}
         write_json(MATCHES, at.found)
-        write_json(MATCH_TRACE, at.traces)  # each photo's last run: a stop loses the one in hand
+        write_json(MATCH_TRACE, at.traces)  # each one's last run: a stop loses the one in hand
 
 
 def _checked_in(near_by: list[match.Panorama]) -> dict[str, list[str]]:
@@ -2073,6 +2089,24 @@ def _check_current(check: dict, matcher: str, area: str, near_by: list[match.Pan
     """Whether a matcher's known-answer check in an area (as kept) was made for its panoramas
     and the code as they are (see _check_setup)."""
     return check.get("setup") == _check_setup(matcher, area, near_by)
+
+
+def _traces(found: dict) -> dict[str, dict[str, dict]]:
+    """Each photo's last trace with each matcher (MATCH_TRACE). A file kept one per photo
+    (the last matcher's run only) is read as that matcher's: the one that placed the photo in
+    `found` (its matches): the last it was tried with (they run in order), else the one that
+    placed it, else DISK (the only one once)."""
+
+    def by_matcher(trace: dict) -> bool:
+        return bool(trace) and set(trace) <= set(MATCHERS)
+
+    def last(kept: dict) -> str:
+        return (kept.get("tried") or [kept.get("matcher") or DISK])[-1]
+
+    return {
+        k: trace if by_matcher(trace) else {last(found.get(k) or {}): trace}
+        for k, trace in register.load(MATCH_TRACE).items()
+    }
 
 
 @app.command("match")
@@ -2126,7 +2160,7 @@ def match_photos(
         scenes=scenes,
         found=found,
         tried=tried,
-        traces=register.load(MATCH_TRACE),
+        traces=_traces(found),
         run={},
         placed=set(),
         judged=judged,
@@ -3631,6 +3665,8 @@ def _segment_each(panoramas: list[match.Panorama], masks: segment.Segmenter) -> 
         try:
             if masks.made(panorama) is None:
                 typer.echo(f"{panorama.id} : image illisible")
+        except ModelMissing:  # the step fails, not one panorama
+            raise
         except Exception as error:  # this one left: the others go on
             typer.echo(f"{panorama.id} : laissé ({error})", err=True)
         if n % 50 == 0 or n == len(panoramas):
@@ -3645,6 +3681,8 @@ def _make_walls(homes: list[match.Panorama], scenes: _Scenes) -> None:
         started = time.monotonic()
         try:
             found = scenes.make(home)
+        except ModelMissing:  # the step fails, not one panorama
+            raise
         except Exception as error:  # this one left (memory, a picture): the others go on
             typer.echo(f"{home.id} : laissé ({error})", err=True)
             continue
@@ -4541,6 +4579,8 @@ def _match_prints_with(
     for panorama, photo_id in todo:
         try:
             _match_directly(photo_id, spheres[panorama], views, store, matcher)
+        except ModelMissing:  # the step fails, not one photo
+            raise
         except Exception as error:  # this one left, tried again next time
             typer.echo(f"{photo_id} sur {panorama[:8]} : pas comparée ({error})", err=True)
     typer.echo(f"{len(todo)} comparaisons directes avec {MATCHERS[matcher].label}")
@@ -4615,6 +4655,8 @@ def match_prints() -> None:
         h, c = spheres[home], spheres[copy]
         try:
             _keep_pair(PRINT_PAIRS / _pair_name(_levelled_name(h), _levelled_name(c)), h, c, disk())
+        except ModelMissing:  # the step fails, not one pair
+            raise
         except Exception as error:  # this pair left, tried again next time
             typer.echo(f"{home[:8]} et {copy[:8]} : pas appariés ({error})", err=True)
             continue
@@ -5754,12 +5796,20 @@ REFERENCE_PICTURES = DATA / "raw" / "landmark_refs"  # boxed by the user (see pr
 @app.command("reperes-proposer")
 def propose_landmarks(
     write: Annotated[bool, typer.Option(help="écrire les propositions (sinon : mesurer)")] = False,
+    au_plus: Annotated[
+        int | None,
+        typer.Option(min=1, help="avec --write : pas plus de photos (les premières de la balade)"),
+    ] = None,
 ) -> None:
     """Cherche les repères dans les photos : ceux debout à leur date près de leur lieu,
     comparés à leurs photos d'aujourd'hui (data/overrides/landmark_refs.jsonl). Sans
     --write : mesure la justesse sur les photos que l'utilisateur a marquées (ou dites sans
     repère). Avec --write : propose des repères, « À vérifier », pour les photos qu'il n'a
-    pas encore vues (une fois par image)."""
+    pas encore vues (une fois par image) ; `--au-plus N` : N photos au plus, celles jamais
+    regardées d'abord puis celles à revoir, chacune dans l'ordre de la balade ; les suivantes
+    la fois d'après."""
+    if au_plus is not None and not write:
+        raise typer.BadParameter("--au-plus va avec --write")
     if not REFERENCES.exists():
         raise typer.BadParameter(f"pas de références des repères ({REFERENCES})")
     matcher = _views().matcher
@@ -5792,8 +5842,12 @@ def propose_landmarks(
             and _exported(me.id).exists()
             and all(r["image"] == _image(me.id) for r in rows[me.id])  # marked on it as it is
         ]
+    # with --write, the photos never looked at first
+    chosen = sorted(chosen, key=lambda me: (write and me.id in looked, _visit(me)))
+    if au_plus is not None:
+        chosen = chosen[:au_plus]  # each written as looked at: the next run takes the rest
     total = proposals.Score(0, 0, 0)
-    for me in sorted(chosen, key=_visit):
+    for me in chosen:
         place = _place_of(me)
         found = proposals.look(
             cv2.imread(str(_exported(me.id))), place, me.years, matcher, references
@@ -5844,19 +5898,34 @@ def _serve_page(start: Callable[[], HTTPServer], label: str, port: int, open_bro
 ANSWER_FILES = (ANCHORS, PLACINGS, SIGHTS, REVIEWS)  # the answers the light update reads
 WATCH_S, QUIET_S = 5, 10  # answers looked at every WATCH_S; the update once QUIET_S calm
 REFRESH_LOCK = DATA / "pilot" / ".mise-a-jour.lock"  # one light update at a time
+
+
+NIGHT_LANDMARKS = 60  # photos looked at for landmarks a night: new references redo all (~7 h)
+
+
+class NightStep(NamedTuple):
+    """A step of the night: a flaneur command's arguments, and whether it loads a model (a
+    matcher, the segmenter): only those that load none start once the hour is past."""
+
+    args: tuple[str, ...]
+    model: bool
+
+
 NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in this order
-    ("releve",),  # first: views, pairs and walls follow where the panoramas stand
-    ("segmenter",),
-    ("murs", "--masques"),
-    ("murs",),
-    ("reperes-proposer", "--write"),
-    *(("match-check", "--perimes", "--matcher", m) for m in MATCHERS),
-    ("match",),
-    ("porter",),  # before chaining, which the hour cuts first: chained photos carried a night late
-    ("tirages-paires",),  # the photos matched in every panorama they are carried to
-    ("tirages",),  # then fitted there (no model)
-    ("chain-check",),
-    ("chain",),
+    # first: views, pairs and walls follow where the panoramas stand (pairs on disk only)
+    NightStep(("releve",), model=False),
+    NightStep(("segmenter",), model=True),
+    NightStep(("murs", "--masques"), model=True),
+    NightStep(("murs",), model=True),
+    NightStep(("reperes-proposer", "--write", "--au-plus", str(NIGHT_LANDMARKS)), model=True),
+    *(NightStep(("match-check", "--perimes", "--matcher", m), model=True) for m in MATCHERS),
+    NightStep(("match",), model=True),
+    # before chaining, which the hour cuts first: chained photos carried a night late
+    NightStep(("porter",), model=True),  # the matcher, for the copies' views
+    NightStep(("tirages-paires",), model=True),  # the photos matched where they are carried
+    # then fitted there, from the copies last carried (its key holds what they were made from)
+    NightStep(("tirages",), model=False),
+    NightStep(("chain",), model=True),  # both matchers, for the photos' features
 )
 
 
@@ -5882,6 +5951,15 @@ def _update_light() -> None:
         _write_scene(answering)
 
 
+# what the night's steps run under: no model downloaded, by the pipeline nor Hugging Face's
+OFFLINE = {MODELS_OFFLINE: "1", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
+
+
+def _offline() -> dict[str, str]:
+    """This process's environment, models offline (OFFLINE)."""
+    return {**os.environ, **OFFLINE}
+
+
 def _flaneur(*args: str) -> list[str]:
     """A flaneur command, run in a process of its own."""
     return [sys.executable, "-m", "flaneur", *args]
@@ -5899,23 +5977,25 @@ def _run_night(
     until: float | None, run: Callable = subprocess.run, clock: Callable[[], float] = time.time
 ) -> None:
     """The night's steps (NIGHT_STEPS) in order (all but chaining refresh what is stale only;
-    chaining is redone whole): one that fails is said and the next goes on; none starts after
-    `until` (epoch seconds), and the one running then is stopped (each writes its files whole:
-    one panorama or photo lost at most). Then the light update, whatever the hour: it is what
-    shows the night's work."""
+    chaining is redone whole): one that fails is said and the next goes on; none loading a
+    model starts after `until` (epoch seconds), and the one running then is stopped (each
+    writes its files whole: one panorama or photo lost at most); those loading none run
+    whatever the hour. Then the light update: it is what shows the night's work. Every step
+    runs with models offline: one missing fails its step."""
     for step in NIGHT_STEPS:
-        name, left = " ".join(step), None if until is None else until - clock()
+        name = " ".join(step.args)
+        left = None if until is None or not step.model else until - clock()
         if left is not None and left <= 0:
             typer.echo(f"{name} : pas lancée, l'heure est passée")
-            break
+            continue
         typer.echo(f"{name} : lancée {datetime.now():%H:%M}")
         try:
-            failed = run(_flaneur(*step), timeout=left).returncode
+            failed = run(_flaneur(*step.args), timeout=left, env=_offline()).returncode
         except subprocess.TimeoutExpired:
             failed = "arrêtée à l'heure"
         if failed:
             typer.echo(f"{name} : échouée ({failed}), la suite continue", err=True)
-    run(_flaneur("mettre-a-jour"), timeout=None)
+    run(_flaneur("mettre-a-jour"), timeout=None, env=_offline())
 
 
 def _stamp(paths: Iterable[Path]) -> tuple:
@@ -5958,7 +6038,8 @@ def update(
     ] = False,
     nuit: Annotated[bool, typer.Option(help="les étapes lourdes, puis le léger")] = False,
     jusqua: Annotated[
-        str | None, typer.Option(help="la nuit : aucune étape après cette heure (HH:MM)")
+        str | None,
+        typer.Option(help="la nuit : aucune étape chargeant un modèle après cette heure (HH:MM)"),
     ] = None,
 ) -> None:
     """Remet à jour ce qui dépend des annotations. Par défaut le léger : la liste des photos
@@ -5966,14 +6047,16 @@ def update(
     refait dès que les pages ont enregistré une annotation (après 10 s de calme).
     `--nuit` : les étapes lourdes dans l'ordre (segmenter, murs, repères proposés, contrôles
     périmés, match, porter, tirages : chacune ne refait que ce qui est périmé ; puis l'enchaînement,
-    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes."""
+    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes ; après
+    `--jusqua`, seules celles sans modèle partent (relevé, tirages). Aucun modèle n'y est
+    téléchargé : un modèle absent fait échouer son étape, en le nommant."""
     if suivre and nuit:
         raise typer.BadParameter("--suivre ou --nuit : pas les deux")
     if nuit:
         _run_night(_until(jusqua))
     elif suivre:
         typer.echo(f"regarde {', '.join(p.name for p in ANSWER_FILES)} (Ctrl-C pour arrêter)")
-        _follow(lambda: subprocess.run(_flaneur("mettre-a-jour")), ANSWER_FILES)
+        _follow(lambda: subprocess.run(_flaneur("mettre-a-jour"), env=_offline()), ANSWER_FILES)
     else:
         _update_light()
 

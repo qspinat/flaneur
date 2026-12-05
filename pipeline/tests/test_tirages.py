@@ -453,7 +453,7 @@ def test_a_copy_no_longer_carried_from_the_answer_that_holds_has_no_print(tmp_pa
 
 
 def test_prints_are_matched_then_fitted_each_night_after_porter():
-    steps = list(cli.NIGHT_STEPS)
+    steps = [step.args for step in cli.NIGHT_STEPS]
 
     assert steps.index(("tirages-paires",)) == steps.index(("porter",)) + 1
     assert steps.index(("tirages",)) == steps.index(("tirages-paires",)) + 1
