@@ -41,8 +41,9 @@ class Placed:
     unsure_sources: bool = False
 
     def for_scene(self) -> dict:
-        """As the 3D walk takes a photo placed (see scene.build3d)."""
-        return {k: v for k, v in asdict(self).items() if k not in ("photo_id", "source")}
+        """As the 3D walk takes a photo placed (see scene.build3d): by whom too (a photo placed
+        by hand keeps its registration at home)."""
+        return {k: v for k, v in asdict(self).items() if k != "photo_id"}
 
 
 @dataclass(frozen=True)

@@ -181,3 +181,12 @@ def test_a_photo_with_prints_is_drawn_cut_as_they_were_fitted_one_without_as_the
     cut, framed = built["photos"]
     assert (cut["plate"], cut["label"]) == (CUT["plate"], CUT["label"])
     assert (framed["plate"], framed["label"]) == ([0.02, 0.03, 0.98, 0.9], None)  # the walk's
+
+
+def test_a_photo_placed_by_hand_is_shown_at_home_as_placed_whatever_its_print():
+    built, _ = _build(
+        {"pm:1": _row(source="page")}, {"pm:1": {"p1": _print("p1", 0.0), "p2": _print("p2", 7.4)}}
+    )
+
+    home, copy = built["photos"][0]["shown"]
+    assert home["registration"] == REG and copy["panorama"] == "p2"

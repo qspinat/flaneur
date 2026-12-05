@@ -140,9 +140,10 @@ def build3d(
     from its home: the walk draws the home on top, then the nearest); a print not fitted, no
     copy there; and the plate they were cut to, its label never drawn (shares of the scan, as
     it is: the walk mirrors them for a flipped photo; without prints, the walk's framing, see
-    _cut). A photo without prints, or whose home print was not fitted, at its home by its
-    registration. And how sure its placement is. And the panoramas that hold a photo, to copy
-    onto the site. Every photo at full strength, flat: no walls, no camera standing."""
+    _cut). A photo without prints, whose home print was not fitted, or placed by hand, at its
+    home by its registration. And how sure its placement is. And the panoramas that hold a
+    photo, to copy onto the site. Every photo at full strength, flat: no walls, no camera
+    standing."""
     by_id = {me.id: me for me in walk}
     known = {p.id for p in pictures}  # a photo or a copy on a panorama gone is left out
     photos, holding = [], set()
@@ -153,7 +154,10 @@ def build3d(
             continue
         kept = prints.get(photo_id)
         fitted = {q: p for q, p in (kept or {}).get("panoramas", {}).items() if p["registration"]}
-        at = [(home, fitted.pop(home, {}).get("registration") or row["registration"], 0.0)]
+        at_home = fitted.pop(home, {}).get("registration")
+        if row.get("source") == "page" or not at_home:  # placed by hand: as placed
+            at_home = row["registration"]
+        at = [(home, at_home, 0.0)]
         at += sorted(
             ((q, p["registration"], p["metres"]) for q, p in fitted.items() if q in known),
             key=lambda a: a[2],

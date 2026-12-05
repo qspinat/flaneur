@@ -624,3 +624,23 @@ def test_a_print_kept_in_another_shape_is_stale(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "PRINTS_FORMAT", cli.PRINTS_FORMAT + 1)
 
     assert cli._prints_holding(shown, {"h": home}, cli._carried(shown, {}), {}) == {}
+
+
+def test_a_photo_placed_by_hand_keeps_its_registration_at_home_its_copies_fitted(
+    tmp_path, monkeypatch
+):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0)
+    at_home, there = _registration(home), _registration(copy, heading=100.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
+    shown = {PHOTO: {**_row(at_home), "source": "page"}}
+    _world(tmp_path, monkeypatch, [home, copy], shown, {PHOTO: [registration.to_json(there)]}, seen)
+    _paired(home, copy)
+    cli.match_prints()
+    fitted = _fitting(monkeypatch)
+
+    cli.fit_prints()
+    cli.fit_prints()  # a later night: nothing redone, nothing changed
+
+    kept = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    assert kept["h"]["registration"] is None and kept["h"]["why"]
+    assert _off(kept["c"], there) <= 0.1 and len(fitted) == 1

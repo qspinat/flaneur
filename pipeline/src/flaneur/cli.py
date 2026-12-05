@@ -4418,10 +4418,19 @@ def _direct_path(photo_id: str, panorama: str, matcher: str) -> Path:
 
 @functools.cache
 def _direct_code(matcher: str) -> str:
-    """The code a photo is matched directly by and its pairs checked by (see DIRECT_MATCHING),
-    hashed; LoMa-G's own too."""
-    code = [_code_of(*DIRECT_MATCHING), _hash_of(match, prints)]
-    return _digest(code + ([_lomag_code()] if matcher == LOMAG else []))
+    """The code a photo is matched directly by and its pairs checked by, hashed: this module's
+    (see DIRECT_MATCHING), match's it calls (views cut and their features, the photo shrunk,
+    the matches kept, their rays) with their numbers, prints.agreeing_rows; LoMa-G's own too."""
+    seen = (match.Views, match.perspective, match._cut, match._in_panorama, match._sample)
+    seen += (match.pixels_of, match.view_directions, match.rays, match._view_axes, match.focal)
+    kept = (match.Matcher, match.agreeing, match.Features, match.shrunk)
+    checked = (prints.agreeing_rows, prints._unit, prints._frame_at, prints._gnomonic)
+    numbers = [match.VIEW_SIDE, match.VIEW_FOV, match.VIEW_PITCH, list(match.VIEW_HEADINGS)]
+    numbers += [match.QUICK_KEYPOINTS, match.QUICK_MIN, match.BEST_VIEWS, match.MIN_MATCHES]
+    numbers += [match.PHOTO_SIDE, match.KEYPOINTS, match.EPIPOLAR_PX]
+    numbers += [prints.OUTLIER_DEG, prints.AHEAD, prints.DIRECT_LEAST]
+    code = [_code_of(*DIRECT_MATCHING), *(inspect.getsource(f) for f in seen + kept + checked)]
+    return _digest(code + numbers + ([_lomag_code()] if matcher == LOMAG else []))
 
 
 def _direct_made(photo_id: str, panorama: str, matcher: str) -> str:
@@ -4747,7 +4756,8 @@ def _print_made(
     directs = [[p, m, _direct_kept(photo.id, p, m)] for p in panoramas for m in MATCHERS]
     kept = [_today_file(home, spheres[p], files) for p in panoramas[1:] if home and p in spheres]
     today = [k and [k[0].parent.name, k[0].name] for k in kept]
-    made = [_image(photo.id), _answered_as(photo.row), carried and carried["made"], photo.drawn]
+    answer = [_answered_as(photo.row), photo.row.get("source")]
+    made = [_image(photo.id), answer, carried and carried["made"], photo.drawn]
     placement = photo.placement and _registered_as(photo.placement)
     return _digest([PRINTS_FORMAT, *made, photo.cut_by, placement, directs, today, _prints_code()])
 
@@ -4837,6 +4847,8 @@ def _print_in(
         "points": len(inside),
         "sources": {s: int((inside.source == s).sum()) for s in PRINT_SOURCES},
     }
+    if where["home"] and photo.row.get("source") == "page":  # its points carried, not fitted
+        return {"registration": None, **row, "why": "placée à la main"}
     if len(inside) < prints.MIN_POINTS:
         return {"registration": None, **row, "why": f"{len(inside)} points sur le tirage"}
     axes = _shown_axes(sphere)

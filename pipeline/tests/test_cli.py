@@ -2272,6 +2272,7 @@ def test_only_the_photos_placed_with_a_registration_go_to_3d(monkeypatch):
             "inputs": "h",
             "flipped": False,
             "status": "automatic",
+            "source": "match",
             "unchecked_area": False,
             "proposed_marks": False,
             "unsure_sources": False,
@@ -3248,3 +3249,14 @@ def test_each_pair_shown_carries_its_point_as_kept(monkeypatch):
     pairs = cli._pairs_shown(points, (100, 100, 3), (100, 100), "view")
 
     assert pairs and pairs[0]["point"] == [10.0, 20.0]
+
+
+def test_the_code_of_a_direct_match_is_only_what_it_depends_on(monkeypatch):
+    before = cli._direct_code.__wrapped__(cli.DISK)
+
+    monkeypatch.setattr(cli.prints, "fit_print", lambda *a: None)  # another part of prints
+    unrelated = cli._direct_code.__wrapped__(cli.DISK)
+    monkeypatch.setattr(cli.prints, "agreeing_rows", lambda *a: None)  # what it checks pairs by
+    related = cli._direct_code.__wrapped__(cli.DISK)
+
+    assert unrelated == before != related
