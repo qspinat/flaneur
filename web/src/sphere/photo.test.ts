@@ -93,6 +93,30 @@ describe('a print cut to its plate', () => {
   });
 });
 
+describe('a print wide in its panorama', () => {
+  it('is drawn whole, though its corners lie more than a right angle apart (scene.json, 06/12)', () => {
+    vi.spyOn(THREE.TextureLoader.prototype, 'load').mockReturnValue(new THREE.Texture());
+    const { viewer: v, added } = viewer();
+    const p = { ...PANORAMA, id: '7f55feec', azimuth: 21.26, roll: 5.13, pitch: -3.74 };
+    const m = [0.6109288689560559, -0.03401583235411115, -0.17811662347020193, 0.01301934315256744, 0.17710262512497885,
+      0.010676643746018002, -0.02874029833237226, -0.6428428092042988, 0.38491764408901136]; // paris_musees:831539 at home
+    const wide = { ...shown(m), panorama: p.id };
+    const layer = new PhotoLayer(v, (q) => q.image, 1);
+
+    layer.stand(p, [[photo('a', wide), wide]]);
+
+    expect(added).toHaveLength(1);
+    const a = cameraAxes(p.azimuth, p.pitch, p.roll);
+    const { fromPhoto } = flatMatrices(worldToViewer(v, p), a, m)!;
+    for (const [u, w] of [[0.02, 0.02], [0.98, 0.02], [0.98, 0.98], [0.02, 0.98], [0.5, 0.5]]) {
+      const toward = new THREE.Vector3(u, w, 1).applyMatrix3(fromPhoto).normalize();
+      const hit = new THREE.Raycaster(new THREE.Vector3(), toward).intersectObject(added[0]);
+      expect(hit.length).toBeGreaterThan(0); // its plate covered, corner to corner
+      expect(layer.at(toward)?.id).toBe('a');
+    }
+  });
+});
+
 describe('a print’s matrices', () => {
   const fromWorld = new THREE.Matrix3();
   const level = [

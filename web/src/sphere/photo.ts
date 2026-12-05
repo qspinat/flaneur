@@ -10,6 +10,7 @@ import { cameraAxes, yawOf, type OldPhoto, type Panorama, type Shown } from './w
 
 const DISTANCE = 5; // inside the viewer's sphere (radius 10)
 const KEPT_TEXTURES = 12;
+const MESH = 16; // a print's plate laid as this many cells each way (see plateMesh)
 const UNSEEN = 0.05; // a photo fainter than this, faded out, catches no click
 export const SOFT_EDGE = 0.02; // it fades in over this share of each side (registration.SOFT_EDGE)
 
@@ -112,8 +113,7 @@ export class PhotoLayer {
       const found = flatMatrices(fromWorld, a, shown.registration.m);
       const [x0, y0, x1, y1] = framing(photo).plate; // the photo drawn: its plate, as it reads it
       const [u0, u1] = photo.flipped ? [1 - x1, 1 - x0] : [x0, x1];
-      const corners = [[u0, y0], [u1, y0], [u1, y1], [u0, y1]];
-      const geometry = found && quad(corners.map(([u, v]) => new THREE.Vector3(u, v, 1).applyMatrix3(found.fromPhoto)));
+      const geometry = found && plateMesh(found.fromPhoto, [u0, y0, u1, y1]);
       if (!found || !geometry) return;
       const { toPhoto } = found;
       const material = this.materials[order] ?? (this.materials[order] = newMaterial());
@@ -218,24 +218,30 @@ function newMaterial(): THREE.ShaderMaterial {
   });
 }
 
-/** A rectangle on a plane in front of the camera holding `directions` (of the viewer's frame),
- *  across their middle; none when one lies behind it. The shader leaves out what is not drawn. */
-function quad(directions: THREE.Vector3[]): THREE.BufferGeometry | null {
-  const unit = directions.map((d) => d.clone().normalize());
-  const middle = unit.reduce((sum, d) => sum.add(d), new THREE.Vector3()).normalize();
-  if (unit.some((d) => d.dot(middle) <= 0.05)) return null;
-  const across = new THREE.Vector3(0, 1, 0).cross(middle);
-  if (across.lengthSq() < 1e-9) across.set(1, 0, 0);
-  across.normalize();
-  const up = middle.clone().cross(across).normalize();
-  const onPlane = unit.map((d) => d.multiplyScalar(DISTANCE / d.dot(middle)));
-  const xs = onPlane.map((c) => c.dot(across));
-  const ys = onPlane.map((c) => c.dot(up));
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const corner = (x: number, y: number) => middle.clone().multiplyScalar(DISTANCE).addScaledVector(across, x).addScaledVector(up, y);
-  const corners = [corner(x0, y0), corner(x1, y0), corner(x1, y1), corner(x0, y1)];
+/** The photo's plate (`[u0, v0, u1, v1]`, as its registration reads it) as a mesh on a sphere
+ *  around the camera: a grid of MESH × MESH cells, each vertex where `fromPhoto` lays that point
+ *  of the photo, ahead of the camera. Lines of the photo are great circles there, so each flat
+ *  cell seen from the camera is the photo's cell exactly, however wide the print: the shader
+ *  draws each pixel through its own direction. None when a point falls nowhere (not a number). */
+function plateMesh(fromPhoto: THREE.Matrix3, [u0, v0, u1, v1]: number[]): THREE.BufferGeometry | null {
+  const positions: number[] = [];
+  for (let j = 0; j <= MESH; j++) {
+    for (let i = 0; i <= MESH; i++) {
+      const at = new THREE.Vector3(u0 + ((u1 - u0) * i) / MESH, v0 + ((v1 - v0) * j) / MESH, 1).applyMatrix3(fromPhoto);
+      const length = at.length();
+      if (!(length > 0) || !Number.isFinite(length)) return null;
+      positions.push(...at.multiplyScalar(DISTANCE / length).toArray());
+    }
+  }
+  const index: number[] = [];
+  const corner = (i: number, j: number) => j * (MESH + 1) + i;
+  for (let j = 0; j < MESH; j++) {
+    for (let i = 0; i < MESH; i++) {
+      index.push(corner(i, j), corner(i + 1, j), corner(i + 1, j + 1), corner(i, j), corner(i + 1, j + 1), corner(i, j + 1));
+    }
+  }
   const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(corners.flatMap((c) => [c.x, c.y, c.z]), 3));
-  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setIndex(index);
   return geometry;
 }
