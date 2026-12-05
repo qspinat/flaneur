@@ -644,3 +644,20 @@ def test_a_photo_placed_by_hand_keeps_its_registration_at_home_its_copies_fitted
     kept = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
     assert kept["h"]["registration"] is None and kept["h"]["why"]
     assert _off(kept["c"], there) <= 0.1 and len(fitted) == 1
+
+
+def test_the_placing_page_draws_a_photo_cut_as_the_walk_will(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    cli.PLATE_CUTS.write_text(json.dumps({"photo_id": PHOTO, "side": "left", "pixels": 400}))
+    cli.match_prints()
+    cli.fit_prints()
+
+    holding = cli._drawn_cuts(None)
+    _image(seed=1)  # cropped otherwise since: the walk's framing until tirages runs again
+    stale = cli._drawn_cuts(None)
+
+    assert holding == {PHOTO: {"plate": [0.5, 0.0, 1.0, 1.0], "label": None}} and stale == {}

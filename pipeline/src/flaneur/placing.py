@@ -21,12 +21,12 @@ from shapely.geometry import Point
 
 from flaneur import (
     depth,
-    drawing,
     facades,
     localpage,
     match,
     placings,
     poses,
+    prints,
     queueing,
     registration,
 )
@@ -866,42 +866,20 @@ def serve(sources: Sources, port: int) -> HTTPServer:
         return sources.fill(scene)
 
     @lru_cache(maxsize=KEPT_VIEWS)
-    def depth_in(scene: facades.Scene, view: ViewOf) -> tuple[np.ndarray, np.ndarray]:
-        """How far along each pixel's ray of a view (SHOWN × SHOWN), and whether it is the sky:
-        as the 3D walk draws it (facades.background); made once (walls drawn since: another
-        scene)."""
-        rays = match.view_directions(
-            match.pixels_of((SHOWN, SHOWN)), view.heading, view.fov, SHOWN, view.pitch
-        )
-        metres, sky = drawing.depth(scene, rays)
-        return metres.astype(np.float32).reshape(SHOWN, SHOWN), sky.reshape(SHOWN, SHOWN)
-
-    @lru_cache(maxsize=KEPT_VIEWS)
     def metres_in(scene: facades.Scene, view: ViewOf) -> np.ndarray:
         # the depth a clicked pair gets: the walls, else the model (as for the pairs)
         fill = fill_of(scene)
         along = None if fill is None else (lambda rays: _depth(scene, rays, fill)[0])
         return facades.in_view(scene, view, SHOWN, along).astype(np.float32)
 
-    def laid_standing(
-        body: dict, photo_id: str, flipped: bool, sphere: match.Panorama
-    ) -> np.ndarray:
-        """The view with the photo laid by its standing camera, through the walls there, as the
-        3D walk draws it (an Albert-Kahn photo: its plate, never its label)."""
-        view = ViewOf(**body["view"])
-        scene = scene_of(sphere, body)
+    def drawn_of(photo_id: str, flipped: bool) -> tuple:
+        """What of a photo the 3D walk draws (see scene.build3d): the plate its prints were cut
+        to, else the walk's framing (none: all of it), its label never; as the photo is laid
+        (mirrored for a flipped one)."""
         about = sources.photos[photo_id]
-        boxes = (tuple(about[k]) if about.get(k) else None for k in ("plate", "label"))
-        return drawing.composite_standing(
-            cut(sphere.id, view),
-            photo_image(photo_id, False),
-            registration.standing_from_json(body["standing"]),
-            scene,
-            view,
-            depth_in(scene, view),
-            flipped,
-            *boxes,
-        )
+        found = prints.Cut(*(tuple(about[k]) if about.get(k) else None for k in ("plate", "label")))
+        found = found.mirrored() if flipped else found
+        return found.plate or (0.0, 0.0, 1.0, 1.0), found.label
 
     def answered_in_parallax(body: dict, photo_id: str, sphere: match.Panorama) -> dict:
         """The camera an answer kept in parallax keeps: made again from its pairs and the pin
@@ -1068,19 +1046,15 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             fill=fill_of(scene),
                         )
                     )
-                elif self.path == "/api/composite" and body.get("standing") is not None:
-                    laid = laid_standing(body, photo_id, bool(body.get("flipped")), here(sphere))
-                    self._send(200, _jpeg(laid), "image/jpeg")
-                elif self.path == "/api/composite":
+                elif self.path == "/api/composite":  # as the 3D walk will draw it
                     laid = registration.from_json(body["registration"])
-                    image = photo_image(photo_id, bool(body.get("flipped")))
+                    flipped = bool(body.get("flipped"))
+                    image = photo_image(photo_id, flipped)
                     axes = spheres[laid.panorama].axes
                     view = cut(laid.panorama, laid.view)
-                    self._send(
-                        200,
-                        _jpeg(registration.composite(view, image, laid, laid.view, axes)),
-                        "image/jpeg",
-                    )
+                    drawn = drawn_of(photo_id, flipped)
+                    composite = registration.composite(view, image, laid, laid.view, axes, *drawn)
+                    self._send(200, _jpeg(composite), "image/jpeg")
                 else:
                     self._send(404, b"not found", "text/plain")
             except (ValueError, KeyError, TypeError) as error:

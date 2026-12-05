@@ -147,10 +147,6 @@
               border-radius: 4px; padding: 2px 10px; cursor: pointer; }
   #parallax.on { background: var(--enamel); border-color: #8fa6c9; }
   #parallax:disabled { opacity: 0.4; cursor: default; }
-  #stood-ok { font: inherit; background: var(--enamel); color: var(--paper); border: 1px solid #8fa6c9;
-              border-radius: 4px; padding: 2px 10px; cursor: pointer; }
-  .stood { width: 18px; height: 18px; border-radius: 50%; background: var(--enamel);
-           border: 3px solid #ede4d3; box-shadow: 0 1px 4px #000a; cursor: pointer; }
   #foot { padding: 8px 12px 10px; display: grid; gap: 8px; border-top: 1px solid #3a352e; }
   #foot .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   @media (max-width: 820px) {  /* the phone: the map above, the pictures below */
@@ -225,8 +221,7 @@
     </div>
     <span id="where"></span>
     <button id="parallax" title="P : la photo posée d'où se tenait le photographe, pas du panorama">parallaxe <kbd>P</kbd></button>
-    <span id="message"></span>
-    <button id="stood-ok" hidden>Placer l'appareil au point bleu</button></div>
+    <span id="message"></span></div>
   <div id="stage">
     <div class="square" id="square">
       <img id="today" alt="">
@@ -379,26 +374,6 @@ async function reopen(id) {
     show({ ...(await r.json()), why: 'rouverte' });
   } catch (error) { say(`Impossible de la rouvrir : ${error.message}`); }
 }
-const stoodSpot = document.createElement('div');
-stoodSpot.className = 'stood';
-const stood = new maplibregl.Marker({ element: stoodSpot });
-stoodSpot.addEventListener('click', (e) => { e.stopPropagation(); acceptStood(); });
-/** Where the parallax fit puts the photographer, on the map (none: hidden). */
-function showStood(found) {
-  $('stood-ok').hidden = !found?.standing;
-  if (!found?.standing) { stood.remove(); return; }
-  stoodSpot.title = `Le photographe se tenait là, à ${found.height_above_ground.toFixed(1)} m `
-    + 'au-dessus de la rue : clic pour y mettre le point';
-  stood.setLngLat([found.lon, found.lat]).addTo(map);
-}
-/** The position the parallax fit found, taken for the photo's: the pin, and the cone turned
- *  the way its camera looked. */
-function acceptStood() {
-  if (!fitted?.standing) return;
-  spot.lon = fitted.lon; spot.lat = fitted.lat; spot.heading = Math.round(fitted.heading) % 360;
-  drawCone(); findNear(); $('stood-ok').hidden = true; say('Appareil placé au point bleu.');
-}
-
 function drawPlaced(placed) {
   map.getSource('placed').setData({ type: 'FeatureCollection', features: placed.map((p) => ({
     type: 'Feature', properties: { id: p.id, answer: p.answer },
@@ -950,7 +925,7 @@ $('third').addEventListener('click', async (e) => {
 /** A fit made for pairs, a view or a panorama no longer shown: forgotten, and one on its way
  *  ignored when it comes back. */
 function forgetFit() {
-  fitting++; fitted = null; showStood(null);
+  fitting++; fitted = null;
 }
 /** A new view, panorama or photo: no fit yet, the button usable again, the depth made ahead if
  *  parallax is on. */
@@ -1095,19 +1070,16 @@ async function fitPairs(deep = true) {
                         second_clicks: pairs.map((p) => p[2] ?? null) });
   const start = { lon: spot.lon, lat: spot.lat };
   const [route, sent, done] = deep && parallaxOn && pairs.length >= rules.min_standing
-    ? ['/api/parallax', { ...asked, ...start }, 'Recalée en parallaxe : le point bleu, sur le plan, est où se tenait le photographe.']
+    ? ['/api/parallax', { ...asked, ...start }, 'Recalée en parallaxe.']
     : ['/api/fit', asked, ''];  // the plaque says it: recalée, Entrée to keep
   const mine = ++fitting;
   try {
     const found = await post(route, sent);
     if (mine !== fitting) return;  // the pairs changed meanwhile: a newer fit is on its way
     fitted = { ...found, start: found.standing ? start : null, asked };  // the pairs it was made from
-    proposal = fitted.registration; made = 'points'; showStood(fitted); say(done);
+    proposal = fitted.registration; made = 'points'; say(done);
     drawDots(); help();
-    const laid = fitted.standing
-      ? about({ flipped, standing: fitted.standing })
-      : { photo_id: photo.id, registration: proposal, flipped };
-    const drawn = await post('/api/composite', laid);
+    const drawn = await post('/api/composite', { photo_id: photo.id, registration: proposal, flipped }); // as the walk draws it
     if (mine === fitting) shown($('view-laid'), drawn); else URL.revokeObjectURL(drawn);
   } catch (error) {
     if (mine !== fitting) return;
@@ -1116,7 +1088,7 @@ async function fitPairs(deep = true) {
       if (fitted) say(`Pas en parallaxe (${error.message}) : recalée à plat.`);
       return;
     }
-    proposal = null; fitted = null; showStood(null);
+    proposal = null; fitted = null;
     refused = error.message + (pairs.length > rules.min_points ? ' — ⌫ reprend la dernière paire' : '');
     shown($('view-laid'), ''); say(refused);
   }
@@ -1206,7 +1178,6 @@ document.addEventListener('keydown', (e) => {
   else if (e.key === 'Backspace' && pairing) takeBackPair();
 });
 $('parallax').addEventListener('click', toggleParallax);
-$('stood-ok').addEventListener('click', acceptStood);
 // the panel's controls: each does what its key does
 $('tab-neighbours').addEventListener('click', () => toggleTool('neighbours'));
 $('tab-walls').addEventListener('click', () => toggleTool('walls'));

@@ -144,7 +144,7 @@ const wallsAround = (lon, lat, panorama, neighbour, place) => {
     segments: [[at(-12, -5), at(-12, 35)]],
     mine: { drawn: [{ a: at(6, 0), b: at(6, 30), top: null }], removed: [] } };
 };
-const asked = { depth: [], parallax: [], standingLaid: 0, answer: null, epipolar: 0, second: null, walls: [], tint: 0 };
+const asked = { depth: [], parallax: [], flatLaid: 0, answer: null, epipolar: 0, second: null, walls: [], tint: 0 };
 /** /api/parallax's answer to `body`: the photographer at `at`, every pair with a depth. */
 const parallaxReply = (body, at, errors = Array(body.photo_px.length).fill(0.001)) => {
   const n = body.photo_px.length;
@@ -184,7 +184,8 @@ const [deep, pairsAt] = await onPoints({
   '**/api/depthview': (route) => { asked.tint++; return route.fulfill(JPEG); },
   '**/api/wallsview': wallsView,
   '**/api/composite': (route) => {
-    if (route.request().postDataJSON().standing) asked.standingLaid++;
+    const body = route.request().postDataJSON();
+    if (body.registration && !body.standing) asked.flatLaid++;  // as the walk draws it
     return route.fulfill(JPEG);
   },
   '**/api/answer': (route) => { asked.answer = route.request().postDataJSON(); return route.fulfill({ json: {} }); },
@@ -214,7 +215,7 @@ const overlaid = await overView(deep);
 check(overlaid >= 3, `the walls are drawn over the view too: foot, top, ends (${overlaid})`);
 check(!(await deep.locator('#third-box').isVisible()), 'pairing keeps two large pictures: the photo and the view');
 await pairsAt(SIX);
-check(await until(() => asked.parallax.length > 0 && asked.standingLaid > 0), `six pairs refit by parallax and laid through depth (${asked.parallax.length}, ${asked.standingLaid})`);
+check(await until(() => asked.parallax.length > 0 && asked.flatLaid > 0), `six pairs refit by parallax, the photo laid flat as the walk draws it (${asked.parallax.length}, ${asked.flatLaid})`);
 await shows(deep, '#strip button.wall', 6);  // the plates drawn from the answer
 check((await deep.locator('#view-stage .dot.off').count()) >= 1, 'a pair far from the fit shows on its dot');
 check((await deep.locator('#strip button.wall').count()) === 6, 'each pair\'s plate says its depth came from a wall');
@@ -353,12 +354,7 @@ check(await deep.locator('#photo-box').isVisible(), 'Échap brings the photo bac
 await deep.locator('#tint').uncheck();
 await deep.waitForTimeout(1500);  // the view itself again
 await deep.screenshot({ path: 'screenshots/placing-walls.png' });
-check(await deep.locator('#stood-ok').isVisible(), 'a button offers to put the camera where the fit found it');
-await deep.locator('#stood-ok').click();
-await deep.waitForTimeout(300);
-const pin = await deep.evaluate(() => spot);
-check(Math.abs(pin.lon - stood.lon) < 1e-9 && Math.abs(pin.lat - stood.lat) < 1e-9 && pin.heading === 120,
-  'clicking where the photographer stood moves the pin there, the cone turned as its camera looked');
+check(!(await deep.locator('#stood-ok').count()), 'no camera standing offered: the photo is laid flat, as the walk draws it');
 await deep.keyboard.press('Enter');
 await deep.waitForTimeout(800);
 const sent = asked.answer || {};

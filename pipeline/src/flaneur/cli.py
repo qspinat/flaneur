@@ -4911,6 +4911,16 @@ def _prints_holding(
     }
 
 
+def _drawn_cuts(answering: tuple | None) -> dict[str, dict]:
+    """What of each photo the 3D walk draws where its prints hold (see _prints_holding;
+    `answering`: the placing page's answers, already read): the plate they were cut to and its
+    label, as the scene writes them (the others: the walk's framing)."""
+    shown, spheres = _shown_in_3d(answering), _spheres_now().spheres
+    carried = _carried(shown, _poised(spheres.values()))
+    held = _prints_holding(shown, spheres, carried, _confirmed_placements())
+    return {k: {"plate": row["plate"], "label": row["label"]} for k, row in held.items()}
+
+
 @functools.cache
 def _prints_code() -> str:
     """The code a print is fitted by (see PRINT_FITTING), and the modules it fits with,
@@ -5391,8 +5401,9 @@ def place_photos(
     seulement les propositions déjà calculées (`flaneur proposer`) ou portées depuis une photo
     placée, sans charger le modèle ; `--answers` : un autre fichier de réponses (pour essayer
     la page)."""
+    answering = _placing_answers(answers)
     with closing(db.connect(DB_PATH)) as conn:  # where each photo is best known now
-        walk = _walk(conn, _placing_answers(answers)[0])
+        walk = _walk(conn, answering[0])
         copies = dedup.negatives(conn)
         fixed = _fixed_by_colmap(panoramas.load(conn), register.load(FIXES))  # trusted first
     site = WEB_DATA / "walk.json"
@@ -5411,6 +5422,9 @@ def place_photos(
         for me in walk
         if _exported(me.id).exists()
     }
+    for photo_id, drawn in _drawn_cuts(answering).items():  # previewed as the walk draws them
+        if photo_id in photos:
+            photos[photo_id].update(drawn)
     if live:  # at their heights (parallax needs them), BD TOPO's facades read
         spheres, segments = _placing_world()
     else:

@@ -710,23 +710,6 @@ def test_parallax_on_a_panorama_without_walls_says_why(page, one):
     assert status == 400 and "aucun mur" in reason.decode()
 
 
-def test_a_photo_laid_by_its_standing_camera_is_drawn(page, one):
-    sources, _ = page
-    sphere = sources.spheres[0]
-    camera, _, _, _, scene = _street(sphere)
-    sources.scene = lambda panorama, chosen: scene
-    body = {
-        "photo_id": "pm:1",
-        "panorama": "p1",
-        "view": {"heading": 140.0, "pitch": 5, "fov": 75},
-        "standing": registration.standing_to_json(camera),
-    }
-
-    status, jpeg = one(sources, "POST", "/api/composite", body)
-
-    assert status == 200 and cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1) is not None
-
-
 def test_an_answer_in_parallax_keeps_the_camera_its_pairs_give(page, one):
     sources, proposal = page
     sphere = sources.spheres[0]
@@ -859,13 +842,29 @@ def test_an_answer_in_parallax_refits_from_the_pin_it_started_from(page, one):
     assert status == 200 and kept == registration.standing_from_json(shown["standing"])
 
 
-def test_a_composite_with_no_standing_camera_is_the_flat_one(page, one):
+def test_the_photo_is_previewed_as_the_walk_draws_it_cut_to_its_plate(page, one, monkeypatch):
     sources, proposal = page
-    body = {"photo_id": "pm:1", "registration": registration.to_json(proposal), "standing": None}
+    sources.photos["pm:1"].update(plate=[0.1, 0.2, 0.7, 0.9], label=[0.5, 0.8, 0.7, 0.9])
+    laid = []
+    composite = registration.composite
+    monkeypatch.setattr(
+        placing.registration, "composite", lambda *a: laid.append(a[5:]) or composite(*a)
+    )
+    standing = {"position": [0, 0, 0], "turn": [0, 0, 0], "focal": 500, "shift": [0, 0]}
+    body = {
+        "photo_id": "pm:1",
+        "registration": registration.to_json(proposal),
+        "standing": standing,
+    }
 
-    status, _ = one(sources, "POST", "/api/composite", body)
+    status, jpeg = one(sources, "POST", "/api/composite", body)  # a camera standing: drawn flat
+    flipped, _ = one(sources, "POST", "/api/composite", {**body, "flipped": True})
 
-    assert status == 200
+    assert status == flipped == 200 and cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1) is not None
+    assert laid == [
+        ((0.1, 0.2, 0.7, 0.9), (0.5, 0.8, 0.7, 0.9)),
+        ((0.3, 0.2, 0.9, 0.9), (0.3, 0.8, 0.5, 0.9)),  # the photo mirrored, its cut too
+    ]
 
 
 def test_a_photo_reopened_says_which_fit_it_kept(page, one):
