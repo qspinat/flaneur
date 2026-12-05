@@ -3343,3 +3343,45 @@ def test_the_code_of_a_direct_match_is_only_what_it_depends_on(monkeypatch):
     related = cli._direct_code.__wrapped__(cli.DISK)
 
     assert unrelated == before != related
+
+
+def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:
+    """`n` photos never looked at for landmarks, along one street (handed out of order), and
+    the photos each run of `reperes-proposer` looks at."""
+    cli.REFERENCES.parent.mkdir(parents=True)
+    cli.REFERENCES.write_text("")
+    walk = [
+        SimpleNamespace(id=f"p{i:03}", lon=2.30 + i * 1e-4, lat=48.85, years=(1900,))
+        for i in np.random.default_rng(0).permutation(n)
+    ]
+    looked = []
+    monkeypatch.setattr(cli, "_views", lambda: SimpleNamespace(matcher=None))
+    monkeypatch.setattr(
+        cli.proposals, "References", lambda *a: SimpleNamespace(missing=set(), boxes={})
+    )
+    monkeypatch.setattr(cli.export, "photos", lambda *a: walk)
+    monkeypatch.setattr(cli, "_exported", lambda photo_id: cli.REFERENCES)  # there
+    monkeypatch.setattr(cli, "_image", lambda photo_id: "image")
+    monkeypatch.setattr(cli.cv2, "imread", lambda path: None)
+    monkeypatch.setattr(cli.proposals, "look", lambda image, place, *a: looked.append(place) or [])
+    monkeypatch.setattr(cli.marking, "propose", lambda *a: True)
+    return walk, looked
+
+
+def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_order(monkeypatch):
+    walk, looked = _stale_landmarks(monkeypatch, 100)
+    in_order = [cli._place_of(me) for me in sorted(walk, key=cli._visit)]
+
+    first = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
+    assert first.exit_code == 0, first.output
+    assert looked == in_order[:60]
+    assert len(cli.register.load(cli.PROPOSED)) == 60  # written per photo
+
+    looked.clear()
+    second = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
+    assert second.exit_code == 0, second.output
+    assert looked == in_order[60:]  # the next run takes the rest
+
+
+def test_the_night_proposes_landmarks_for_60_photos_at_most():
+    assert ("reperes-proposer", "--write", "--au-plus", "60") in cli.NIGHT_STEPS

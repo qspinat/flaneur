@@ -5789,12 +5789,17 @@ REFERENCE_PICTURES = DATA / "raw" / "landmark_refs"  # boxed by the user (see pr
 @app.command("reperes-proposer")
 def propose_landmarks(
     write: Annotated[bool, typer.Option(help="écrire les propositions (sinon : mesurer)")] = False,
+    au_plus: Annotated[
+        int | None,
+        typer.Option(min=1, help="avec --write : pas plus de photos (les premières de la balade)"),
+    ] = None,
 ) -> None:
     """Cherche les repères dans les photos : ceux debout à leur date près de leur lieu,
     comparés à leurs photos d'aujourd'hui (data/overrides/landmark_refs.jsonl). Sans
     --write : mesure la justesse sur les photos que l'utilisateur a marquées (ou dites sans
     repère). Avec --write : propose des repères, « À vérifier », pour les photos qu'il n'a
-    pas encore vues (une fois par image)."""
+    pas encore vues (une fois par image) ; `--au-plus N` : les N premières dans l'ordre de la
+    balade, les suivantes à la prochaine fois."""
     if not REFERENCES.exists():
         raise typer.BadParameter(f"pas de références des repères ({REFERENCES})")
     matcher = _views().matcher
@@ -5827,8 +5832,11 @@ def propose_landmarks(
             and _exported(me.id).exists()
             and all(r["image"] == _image(me.id) for r in rows[me.id])  # marked on it as it is
         ]
+    chosen = sorted(chosen, key=_visit)
+    if write and au_plus is not None:
+        chosen = chosen[:au_plus]  # each written as looked at: the next run takes the rest
     total = proposals.Score(0, 0, 0)
-    for me in sorted(chosen, key=_visit):
+    for me in chosen:
         place = _place_of(me)
         found = proposals.look(
             cv2.imread(str(_exported(me.id))), place, me.years, matcher, references
@@ -5884,7 +5892,7 @@ NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in t
     ("segmenter",),
     ("murs", "--masques"),
     ("murs",),
-    ("reperes-proposer", "--write"),
+    ("reperes-proposer", "--write", "--au-plus", "60"),  # new references redo all (~7 h): a share
     *(("match-check", "--perimes", "--matcher", m) for m in MATCHERS),
     ("match",),
     ("porter",),  # before chaining, which the hour cuts first: chained photos carried a night late
