@@ -32,6 +32,8 @@ DEDUPE = 0.002  # a pair this close (share of the photo) to one already taken is
 HUBER = 0.005  # gnomonic units (about 0.29°)
 SIM_PULL = 3.0  # times √points: as weak per point whatever their number
 FOLD_GRID = 9  # the plate's points (per side) checked to lie ahead
+LEAN_MAX = 12.0  # degrees a print's side may lean off the vertical (blind check of 05/12)
+LEAN_STEPS = 5  # the points along each side where it is measured
 NEAR_DEG = 2.0  # today's matches this close to a home pair carry it
 LOCAL_DEG = 0.5  # ... agreeing with one local homography within this
 LOCAL_MIN = 6  # ... this many distinct ones at least
@@ -254,6 +256,27 @@ def folds(m: np.ndarray, plate: Crop, centre: np.ndarray | None = None) -> bool:
     u, v = np.meshgrid(np.linspace(x0, x1, FOLD_GRID), np.linspace(y0, y1, FOLD_GRID))
     d = np.column_stack([u.ravel(), v.ravel(), np.ones(u.size)]) @ m.T
     return bool((d @ centre <= 1e-6 * np.linalg.norm(centre)).any())
+
+
+def leans(m: np.ndarray, plate: Crop) -> float:
+    """How far (degrees) a print leans: the largest angle, at LEAN_STEPS points down each of
+    the plate's left and right sides, between the photo's up there and the world's vertical
+    (`m`: the photo's [0, 1]² to level world directions)."""
+    x0, y0, x1, y1 = plate
+    centre = m @ [(x0 + x1) / 2, (y0 + y1) / 2, 1.0]
+    eps = 0.01 * (y1 - y0)
+    up, most = np.array([0.0, 0.0, 1.0]), 0.0
+    for x in (x0, x1):
+        for y in np.linspace(y0 + eps, y1 - eps, LEAN_STEPS):
+            d = _unit(np.array([[x, y, 1.0], [x, y - eps, 1.0], [x, y + eps, 1.0]]) @ m.T)
+            a, above, below = d * np.sign(d @ centre)[:, None]
+            side = above - below - ((above - below) @ a) * a
+            vertical = up - (up @ a) * a
+            if np.linalg.norm(side) < 1e-12 or np.linalg.norm(vertical) < 1e-9:
+                continue  # looking straight up or down: no vertical to lean from
+            cos = _unit(side) @ _unit(vertical)
+            most = max(most, math.degrees(math.acos(float(np.clip(cos, -1.0, 1.0)))))
+    return most
 
 
 def fit_print(pairs: Pairs, plate: Crop, aspect: np.ndarray, axes: np.ndarray) -> np.ndarray | None:

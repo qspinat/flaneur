@@ -4872,7 +4872,8 @@ def _print_in(
     it: registered with the panorama's axes as the walk levels it (see _shown_axes), in a
     view toward it (see _looking_at, as wide as its view there); whether it is the home, how
     far its panorama stands from the home's; the points it was fitted to (inside the plate)
-    and where they come from; none (and why) under MIN_POINTS of them or when it folds.
+    and where they come from; none (and why) under MIN_POINTS of them, when it folds or
+    when it leans more than LEAN_MAX (see prints.leans).
     `plate`: its cut and aspect (see _plate_of)."""
     sphere, home = spheres.get(r["panorama"]), spheres.get(photo.drawn[0]["panorama"])
     where = {
@@ -4896,10 +4897,13 @@ def _print_in(
         "sources": {s: int((inside.source == s).sum()) for s in PRINT_SOURCES},
     }
     axes, found = _shown_axes(sphere), None
-    if (
-        len(inside) >= prints.MIN_POINTS
-        and (m := prints.fit_print(pairs, cut.plate, aspect, axes)) is not None
-    ):
+    m = (
+        prints.fit_print(pairs, cut.plate, aspect, axes)
+        if len(inside) >= prints.MIN_POINTS
+        else None
+    )
+    lean = prints.leans(axes.T @ m, cut.plate) if m is not None else None
+    if lean is not None and lean <= prints.LEAN_MAX:
         view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
         found = registration.of(sphere.id, m, view, axes)
     if where["home"] and photo.row.get("source") == "page":  # the walk keeps the hand's
@@ -4913,6 +4917,12 @@ def _print_in(
         )
     if len(inside) < prints.MIN_POINTS:
         return {"registration": None, **row, "why": f"{len(inside)} points sur le tirage"}
+    if lean is not None and found is None:
+        return {
+            "registration": None,
+            **row,
+            "why": f"le tirage penche de {lean:.1f}° (plus de {prints.LEAN_MAX:.0f}°)",
+        }
     if found is None:
         return {"registration": None, **row, "why": "le tirage se replie"}
     return {"registration": registration.to_json(found), **row}
@@ -5040,8 +5050,8 @@ def fit_prints() -> None:
     ceux où elle est portée), en tirage plat ajusté à ses propres points là : ceux de sa
     place trouvée par `match`, ceux de `flaneur tirages-paires`, et ceux de son panorama
     portés par les paires d'aujourd'hui (data/pilot/prints.json) ; aucun tirage sous 6
-    points, ni quand il se replie. Seules les photos dont quelque chose a changé sont
-    refaites ; aucun modèle."""
+    points, ni quand il se replie ou penche de plus de 12° (prints.LEAN_MAX). Seules les
+    photos dont quelque chose a changé sont refaites ; aucun modèle."""
     shown, spheres, carried = _prints_world()
     files = _today_files()
     asked, failing = _prints_asked(shown, spheres, carried, _confirmed_placements(), files)

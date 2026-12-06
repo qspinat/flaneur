@@ -106,6 +106,15 @@ def test_folding_is_none():
     assert prints.fit_print(_pairs(near, folding), PLATE, ASPECT, AXES) is None
 
 
+def test_a_level_camera_does_not_lean():
+    assert prints.leans(AXES.T @ _camera(140.0, 0.0, 0.0, 700.0), PLATE) < 0.5
+
+
+def test_a_leaning_camera_leans_by_its_roll():
+    lean = prints.leans(AXES.T @ _camera(140.0, 0.0, 20.0, 700.0), PLATE)
+    assert 19.0 < lean < 21.0 and lean > prints.LEAN_MAX
+
+
 def test_carry_keeps_agreeing_only():
     turn = match.camera_axes(12.0, 2.0, 1.0)  # from one panorama's directions to another's
     spots = np.array([[0.2, 1.0, 0.1], [-0.3, 1.0, 0.0]])  # today's matches bunch around two
