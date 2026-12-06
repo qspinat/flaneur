@@ -6,6 +6,7 @@ is small), with no BD TOPO wall before it, those behind the camera first (the ar
 into the view). The marks are given as the panorama's own picture shows them, the viewer
 levelling it as the walk does."""
 
+import itertools
 import math
 from collections.abc import Callable
 from typing import NamedTuple, Protocol
@@ -37,22 +38,21 @@ class Standing(Protocol):
 
 class Seen(NamedTuple):
     """How a panorama sees a camera's foot: how far (metres, on the ground), how far below its
-    level (degrees), whether the camera looks away from it, whether a wall stands between."""
+    level (degrees), whether the camera looks away from it."""
 
     panorama: match.Panorama
     away_m: float
     down_deg: float
     behind: bool
-    walled: bool
 
 
-def seen(p: match.Panorama, m: Standing, foot_z: float, walled: bool) -> Seen:
+def seen(p: match.Panorama, m: Standing, foot_z: float) -> Seen:
     """How panorama `p` sees camera `m`'s foot (on the street, at `foot_z`)."""
     away = math.hypot(m.x - p.x, m.y - p.y)
     toward = math.degrees(math.atan2(m.x - p.x, m.y - p.y))
     turn = (m.heading - toward + 180) % 360 - 180
     down = math.degrees(math.atan2(p.z - foot_z, away))
-    return Seen(p, away, down, abs(turn) <= BEHIND_DEG, walled)
+    return Seen(p, away, down, abs(turn) <= BEHIND_DEG)
 
 
 def walled(p: match.Panorama, foot: tuple[float, float, float], blocks: Blocks) -> bool:
@@ -64,43 +64,40 @@ def walled(p: match.Panorama, foot: tuple[float, float, float], blocks: Blocks) 
     return bool(edge[0] >= 0 and np.linalg.norm(met[0] - origin) < distance - match.HIDDEN_M)
 
 
-def offered(found: list[Seen]) -> list[Seen]:
-    """The panoramas offered, in turn (MOST at most): none with a wall before the foot; those
-    seeing it in DOWN_DEG first, behind the camera first, then the nearest; then the others,
-    nearest the band first."""
+def offered(found: list[Seen], is_walled: Callable[[match.Panorama], bool]) -> list[Seen]:
+    """The panoramas offered, in turn (MOST at most): those seeing the foot in DOWN_DEG first,
+    behind the camera first, then the nearest; then the others, nearest the band first; none
+    with a wall before the foot (`is_walled`, asked in that order until MOST are found)."""
 
     def off(s: Seen) -> float:
         return max(DOWN_DEG[0] - s.down_deg, s.down_deg - DOWN_DEG[1], 0.0)
 
-    open_ = [s for s in found if not s.walled]
-    return sorted(open_, key=lambda s: (off(s) > 0, off(s), not s.behind, s.away_m))[:MOST]
+    ordered = sorted(found, key=lambda s: (off(s) > 0, off(s), not s.behind, s.away_m))
+    return list(itertools.islice((s for s in ordered if not is_walled(s.panorama)), MOST))
 
 
-def angles(p: match.Panorama, points: np.ndarray) -> np.ndarray:
-    """World points (east, north, up) as panorama `p`'s own picture shows them: yaw from its
-    centre (to the right) and pitch (radians), one row a point."""
-    d = np.atleast_2d(points) - [p.x, p.y, p.z]
-    # where match samples its picture, for a picture one pixel square: the share of a turn from
-    # its centre across, and of a half turn down (match is left as it is: matches are keyed on
-    # its code, see cli._code)
-    across, down = match._in_panorama(d / np.linalg.norm(d, axis=1, keepdims=True), p.axes, (1, 1))
-    return np.column_stack([2 * np.pi * across, -np.pi * down])
+def angles(p: match.Panorama, points) -> np.ndarray:
+    """World points (east, north, up) as panorama `p`'s own picture shows them, as match
+    samples it: yaw from its centre (to the right) and pitch (radians), one row a point."""
+    d = np.asarray(points, float).reshape(-1, 3) - [p.x, p.y, p.z]
+    own = (d / np.linalg.norm(d, axis=1, keepdims=True)) @ p.axes.T
+    return np.column_stack([np.arctan2(own[:, 0], own[:, 1]), np.arcsin(np.clip(own[:, 2], -1, 1))])
 
 
-def marks(p: match.Panorama, m: Standing, street: Street) -> dict[str, list]:
-    """Camera `m` drawn in panorama `p` (see angles): the ring on the street, the stick from it
-    to the eye and its middle, the ticks at each whole metre, the arrow from the eye along the
-    heading and its head (one stroke, tip in the middle)."""
-    foot_z = float(street(np.array([m.x]), np.array([m.y]))[0])
+def marks(p: match.Panorama, m: Standing, foot_z: float, street: Street) -> dict[str, list]:
+    """Camera `m` drawn in panorama `p` (see angles), its foot on the street at `foot_z`: the
+    ring on the street, the stick from it to the eye and its middle, the ticks at each whole
+    metre, the arrow from the eye along the heading and its head (one stroke, tip in the
+    middle)."""
     eye_z = foot_z + m.above_street
     t = np.linspace(0, 2 * np.pi, RING_POINTS, endpoint=False)
     rx, ry = m.x + RING_M * np.sin(t), m.y + RING_M * np.cos(t)
     h = math.radians(m.heading)
     tip = [m.x + ARROW_M * math.sin(h), m.y + ARROW_M * math.cos(h), eye_z]
-    wings = [
-        [tip[0] + HEAD_M * math.sin(b), tip[1] + HEAD_M * math.cos(b), eye_z]
-        for b in (math.radians(m.heading + 180 + s * HEAD_DEG) for s in (-1, 1))
-    ]
+    wings = []
+    for side in (-1, 1):  # back from the tip, either side of the heading
+        back = math.radians(m.heading + 180 + side * HEAD_DEG)
+        wings.append([tip[0] + HEAD_M * math.sin(back), tip[1] + HEAD_M * math.cos(back), eye_z])
     eye = [m.x, m.y, eye_z]
     parts = {
         "ring": np.column_stack([rx, ry, street(rx, ry)]),
@@ -110,19 +107,13 @@ def marks(p: match.Panorama, m: Standing, street: Street) -> dict[str, list]:
         "arrow": [eye, tip],
         "head": [wings[0], tip, wings[1]],
     }
-
-    def shown(points) -> list[list[float]]:
-        if not len(points):  # no tick under a metre
-            return []
-        return [[round(float(a), 5) for a in row] for row in angles(p, np.array(points, float))]
-
-    return {k: shown(v) for k, v in parts.items()}
+    return {k: np.round(angles(p, v), 5).tolist() for k, v in parts.items()}
 
 
-def drawn(found: list[Seen], m: Standing, street: Street) -> dict:
+def drawn(found: list[Seen], m: Standing, foot_z: float, street: Street) -> dict:
     """What the page draws (see offered): the camera's eye above the street and, for each
-    panorama offered, how it sees the foot, the viewer's correction that levels it (as the
-    walk's), and the marks."""
+    panorama offered, how it sees the foot, its tilts (degrees, levelled by the page as the
+    walk levels it), and the marks."""
     return {
         "above_street": round(m.above_street, 2),
         "panoramas": [
@@ -131,11 +122,9 @@ def drawn(found: list[Seen], m: Standing, street: Street) -> dict:
                 "away_m": round(s.away_m, 1),
                 "down_deg": round(s.down_deg, 1),
                 "behind": s.behind,
-                "correction": {
-                    "tilt": round(math.radians(-s.panorama.pitch), 5),
-                    "roll": round(math.radians(s.panorama.roll), 5),
-                },
-                "marks": marks(s.panorama, m, street),
+                "pitch": s.panorama.pitch,
+                "roll": s.panorama.roll,
+                "marks": marks(s.panorama, m, foot_z, street),
             }
             for s in found
         ],

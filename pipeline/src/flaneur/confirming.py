@@ -33,6 +33,7 @@ FRAMES = ("old", "today", "outlines", "parallax", "print", "bare")
 VIEWS = ("print", "bare", "old", "today", "outlines", "parallax", "pairs", "photographe")
 # the viewer's modules (Photo Sphere Viewer, three), served from the site's own node_modules
 MODULE_TYPES = {".js": "text/javascript", ".css": "text/css"}
+KEPT = {"Cache-Control": "max-age=86400"}  # a panorama's picture and the modules: kept a day
 
 
 def record(
@@ -319,9 +320,9 @@ def serve(
             elif parts[0] == "stood" and len(parts) == 2 and (found := stood(parts[1])):
                 self._json(found)
             elif parts[0] == "panorama" and len(parts) == 2 and (jpeg := panorama(parts[1])):
-                self._send(200, jpeg, "image/jpeg")
+                self._send(200, jpeg, "image/jpeg", KEPT)
             elif parts[0] == "modules" and (module := _module(modules, route)) is not None:
-                self._send(200, module.read_bytes(), MODULE_TYPES[module.suffix])
+                self._send(200, module.read_bytes(), MODULE_TYPES[module.suffix], KEPT)
             elif (
                 parts[0] == "scene"
                 and len(parts) == 2

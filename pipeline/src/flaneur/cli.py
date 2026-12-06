@@ -4275,12 +4275,13 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
         if photo_id not in situated or own_item(photo_id):
             return None
         m = situated[photo_id]
-        foot = (m.x, m.y, float(heights.streets(np.array([m.x]), np.array([m.y]))[0]))
+        foot_z = float(heights.streets(np.array([m.x]), np.array([m.y]))[0])
         near = {p.id: p for p in [*first_of(photo_id), *_nearest(near_by, m.x, m.y, SHEET_MOST_M)]}
-        found = [
-            stood.seen(p, m, foot[2], stood.walled(p, foot, today.blocks)) for p in near.values()
-        ]
-        return stood.drawn(stood.offered(found), m, heights.streets)
+        offered = stood.offered(
+            [stood.seen(p, m, foot_z) for p in near.values()],
+            lambda p: stood.walled(p, (m.x, m.y, foot_z), today.blocks),
+        )
+        return stood.drawn(offered, m, foot_z, heights.streets)
 
     def panorama_picture(panorama_id: str) -> bytes | None:
         """A panorama's picture as kept (its JPEG), for the 360° viewer."""
