@@ -4918,7 +4918,11 @@ def _print_in(
     if len(inside) < prints.MIN_POINTS:
         return {"registration": None, **row, "why": f"{len(inside)} points sur le tirage"}
     if lean is not None and found is None:
-        return {"registration": None, **row, "why": f"le tirage penche de {lean:.0f}°"}
+        return {
+            "registration": None,
+            **row,
+            "why": f"le tirage penche de {lean:.1f}° (plus de {prints.LEAN_MAX:.0f}°)",
+        }
     if found is None:
         return {"registration": None, **row, "why": "le tirage se replie"}
     return {"registration": registration.to_json(found), **row}
@@ -5046,8 +5050,8 @@ def fit_prints() -> None:
     ceux où elle est portée), en tirage plat ajusté à ses propres points là : ceux de sa
     place trouvée par `match`, ceux de `flaneur tirages-paires`, et ceux de son panorama
     portés par les paires d'aujourd'hui (data/pilot/prints.json) ; aucun tirage sous 6
-    points, ni quand il se replie. Seules les photos dont quelque chose a changé sont
-    refaites ; aucun modèle."""
+    points, ni quand il se replie ou penche de plus de 12° (prints.LEAN_MAX). Seules les
+    photos dont quelque chose a changé sont refaites ; aucun modèle."""
     shown, spheres, carried = _prints_world()
     files = _today_files()
     asked, failing = _prints_asked(shown, spheres, carried, _confirmed_placements(), files)

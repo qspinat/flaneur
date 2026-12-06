@@ -220,9 +220,10 @@ function newMaterial(): THREE.ShaderMaterial {
 
 /** The photo's plate (`[u0, v0, u1, v1]`, as its registration reads it) as a mesh on a sphere
  *  around the camera: a grid of MESH × MESH cells, each vertex where `fromPhoto` lays that point
- *  of the photo, ahead of the camera. Lines of the photo are great circles there, so each flat
- *  cell seen from the camera is the photo's cell exactly, however wide the print: the shader
- *  draws each pixel through its own direction. None when a point falls nowhere (not a number). */
+ *  of the photo. Lines of the photo are great circles there, so each flat cell seen from the
+ *  camera is the photo's cell exactly, however wide the print: the shader draws each pixel
+ *  through its own direction. None when a point falls nowhere (not a number). A print that
+ *  folds is left out before the walk (prints.folds), so it is not tested again here. */
 function plateMesh(fromPhoto: THREE.Matrix3, [u0, v0, u1, v1]: number[]): THREE.BufferGeometry | null {
   const positions: number[] = [];
   for (let j = 0; j <= MESH; j++) {
