@@ -7,11 +7,12 @@
 <!-- one family, legible at a glance; offline, the system's sans takes its place -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap"></noscript>
 <style>
   /* a neutral mid-grey all round, as photo editors judge a print's tone on: neither cream nor black */
   :root { --ground: #3A3C3E; --panel: #46494C; --raised: #505357; --line: #5E6165; --text: #ECEAE6; --quiet: #A9ACAE;
-          --dark: #26282A; --no: #E89482;
+          --dark: #26282A; --no: #E89482; --hatch-line: #6A6D71;
           /* the question asked, and only it and its keys: a camera's, or a print's */
           --camera: #7FA7C9; --print: #D2A85A; --ask: var(--camera);
           --font: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
@@ -33,9 +34,7 @@
   #bar i { display: block; height: 100%; width: 0; background: var(--quiet); }
   #counts { font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
   #loading { font-size: 13px; color: var(--quiet); }
-  #help-open { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 12px;
-               background: none; border: 1px solid var(--line); border-radius: 6px; color: var(--quiet); cursor: pointer; }
-  #help-open:hover { color: var(--text); }
+  #help-open { align-self: center; margin: 0 0 0 auto; padding: 4px 12px; border-color: var(--line); }  /* a quiet button, ringed */
 
   main { padding: 16px 20px; }
   #pictures { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
@@ -45,23 +44,21 @@
   #old { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(0 calc(100% - var(--wipe)) 0 0); }
   #seam { position: absolute; top: 0; bottom: 0; left: var(--wipe); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35); pointer-events: none; }
   #frame.today #old, #frame.today #seam, #frame.alone #old, #frame.alone #seam { visibility: hidden; }
-  #frame.alone { cursor: default; }
-  #frame.alone img { max-height: calc(100vh - var(--around) + 44px); }  /* no slider under a print's views */
+  #frame.alone { cursor: default; --around: 168px; }  /* no slider under a print's views */
   #frame.alone + #under { display: none; }
   /* on a print's views, the old photo itself, pinned in a corner: compared without leaving the view */
-  #frame #thumb { position: absolute; top: 10px; right: 10px; max-width: 22%; max-height: 30%; display: none; cursor: pointer;
+  #frame #thumb { position: absolute; top: 10px; right: 10px; max-width: 22%; max-height: 30%; cursor: pointer;
                   pointer-events: auto; box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--quiet); }
-  #frame.thumbed #thumb { display: block; }
   /* a click puts it away for the session; this tab brings it back */
-  #thumb-show { position: absolute; top: 10px; right: 10px; display: none; min-height: 32px; padding: 4px 10px; cursor: pointer;
+  #thumb-show { position: absolute; top: 10px; right: 10px; min-height: 32px; padding: 4px 10px; cursor: pointer;
                 font-size: 13px; background: var(--ground); color: var(--text); border: 1px solid var(--quiet); border-radius: 6px; }
-  #frame.thumbed.thumb-off #thumb { display: none; }
-  #frame.thumbed.thumb-off #thumb-show { display: block; }
+  #frame #thumb[hidden], #thumb-show[hidden] { display: none; }
   /* what a print item (no camera), a camera with a print, or one with a print proposed shows */
   body.print-item :is(#outlines, #parallax, #more-views, #pairing, #camera-help, #camera-more, #legend-camera) { display: none; }
   body:not(.print-item) :is(#bare, #plate, #print-help, #legend-print) { display: none; }
   body:not(.print-item):not(.has-print) #print { display: none; }
-  body:not(.has-proposal) #print-answers, body.second #print-answers { display: none; }
+  /* the print proposed beside a camera answered apart, until its own question is the one asked */
+  body:is(:not(.has-proposal), [data-ask=print]) #print-answers { display: none; }
   #frame.loading { opacity: 0.3; }
   #under { max-width: 100%; }
   .labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--quiet); margin-top: 4px; }
@@ -70,9 +67,9 @@
   /* the view keys, under the picture: the main ones, then the others, then where today's view is taken from */
   #view-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; margin-top: 10px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .view { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; cursor: pointer;
-          background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-  .view:hover { background: var(--raised); }
+  .view, .answer { align-items: center; cursor: pointer; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+  .view:hover, .answer:hover { background: var(--raised); }
+  .view { display: inline-flex; gap: 8px; min-height: 40px; padding: 4px 12px; }
   .view[aria-pressed=true] { background: var(--text); color: var(--dark); border-color: var(--text); }
   .view[aria-pressed=true] kbd { color: var(--dark); border-color: var(--dark); }
   #more-views { display: flex; align-items: center; gap: 8px; padding-left: 20px; border-left: 1px solid var(--line); font-size: 13px; color: var(--quiet); }
@@ -106,9 +103,10 @@
   .marks { position: absolute; inset: 0; pointer-events: none; }
   .mark { position: absolute; transform: translate(-50%, -50%); width: 9px; height: 9px; border-radius: 50%; background: var(--text);
           box-shadow: 0 0 0 2px var(--dark), 0 0 0 3px var(--text); pointer-events: auto; cursor: default; }
-  .mark span { position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%); min-width: 20px; padding: 0 4px;
-               border-radius: 3px; border: 2px solid var(--dark); font: 700 12px/15px var(--font); text-align: center;
-               font-variant-numeric: tabular-nums; background: var(--text); color: var(--dark); }
+  /* a pair's number, on the pictures, on its loupe and on the plan: dark on light */
+  .mark span, .loupe b, #plan .tag-text { font: 700 12px/15px var(--font); min-width: 20px; border-radius: 3px; background: var(--text); color: var(--dark); fill: var(--dark); }
+  .mark span { position: absolute; left: 50%; bottom: 9px; transform: translateX(-50%); padding: 0 4px;
+               border: 2px solid var(--dark); text-align: center; font-variant-numeric: tabular-nums; }
   .mark.lit { box-shadow: 0 0 0 2px var(--dark), 0 0 0 5px var(--text); z-index: 2; }
   .today-side .mark.projected { background: var(--dark); box-shadow: 0 0 0 2px var(--text), 0 0 0 3px var(--dark); }
   #pairs.focus .mark:not(.lit) { opacity: 0.25; }
@@ -120,7 +118,7 @@
   #pictures.pairs #loupes { display: flex; }
   .loupe { display: flex; gap: 3px; align-items: flex-start; padding: 4px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); cursor: pointer; }
   .loupe.lit { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
-  .loupe b { font: 700 12px/15px var(--font); min-width: 20px; padding: 0 3px; border-radius: 3px; background: var(--text); color: var(--dark); align-self: flex-start; }
+  .loupe b { padding: 0 3px; align-self: flex-start; }
   .crop { position: relative; background-repeat: no-repeat; background-color: var(--dark); }
   .crop::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
                  box-shadow: 0 0 0 2px var(--text), 0 0 0 3px var(--dark); }
@@ -144,28 +142,26 @@
   #question { font-size: 26px; line-height: 1.2; font-weight: 700; margin: 0 0 6px; color: var(--ask); }
   #criterion { font-size: 13px; color: var(--quiet); margin: 0 0 14px; max-width: 52ch; }
   .answers { display: flex; flex-direction: column; gap: 8px; }
-  .answer { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; text-align: left; cursor: pointer;
-            background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
-  .answer:hover { background: var(--raised); }
+  .answer { display: flex; gap: 12px; width: 100%; min-height: 48px; padding: 8px 12px; text-align: left; }
   .answer[hidden] { display: none; }
-  /* the keys wear the question's colour as a ring and a tint, their letters light: legible at 13 px */
-  .answer kbd { color: var(--text); border: 1.5px solid var(--ask); background: color-mix(in srgb, var(--ask) 22%, transparent); min-width: 3.6em; }
+  .answer kbd { min-width: 3.6em; }
+  /* the question's own keys wear its colour as a ring and a tint, their letters light: legible at 13 px */
+  #answers .answer kbd { color: var(--text); border: 1.5px solid var(--ask); background: color-mix(in srgb, var(--ask) 22%, transparent); }
   .quiet-button { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; margin-top: 2px;
                   background: none; border: 1px solid transparent; border-radius: 6px; color: var(--quiet); cursor: pointer; }
   .quiet-button:hover { color: var(--text); border-color: var(--line); }
   /* an answer kept: its button lit a moment, in the colour of the question it answered (a yes filled, the others ringed) */
+  .answer[data-kept=camera] { --kept: var(--camera); } .answer[data-kept=print] { --kept: var(--print); }
   .answer.kept-yes { background: var(--kept); border-color: var(--kept); color: var(--dark); }
-  .answer.kept-yes kbd { color: var(--dark); }
+  .answer.kept-yes kbd, #answers .answer.kept-yes kbd { color: var(--dark); }
   .answer.kept-no { border-color: var(--kept); box-shadow: inset 0 0 0 1px var(--kept); }
   @media (prefers-reduced-motion: no-preference) { .answer { transition: background-color 0.25s, box-shadow 0.25s, border-color 0.25s; } }
   #print-answers { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
   #print-ask { font-size: 13px; color: var(--quiet); margin: 0 0 8px; }
-  #print-answers .answer { min-height: 40px; }
-  #print-answers .answer kbd, #reasons .answer kbd { color: var(--quiet); border-color: var(--line); background: none; }
+  #print-answers .answer, #reasons .answer { min-height: 40px; }
   #reasons { display: none; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; }
   #reasons.open { display: block; }
   #reasons p { margin: 0 0 8px; font-weight: 700; }
-  #reasons .answer { min-height: 40px; }
   #state { min-height: 1.45em; font-size: 13px; margin: 10px 0 0; }
   .yes { color: var(--text); } .no { color: var(--no); }
 
@@ -179,7 +175,7 @@
   /* lines keep their width on the screen; marks, drawn at unit size, follow the zoom (--k) */
   #plan { --k: 1; font-size: calc(2.6px * var(--k)); }
   #plan .line { vector-effect: non-scaling-stroke; fill: none; stroke-width: 1.5px; }
-  #plan .building { fill: url(#hatch); stroke: #6E7175; stroke-width: 1px; }
+  #plan .building { fill: url(#hatch); stroke: var(--hatch-line); stroke-width: 1px; }
   #plan .cone { fill: var(--text); fill-opacity: 0.12; stroke: var(--text); }
   #plan .gap, #plan .seen { stroke: var(--quiet); stroke-dasharray: 5px 4px; }
   #plan .points { stroke: var(--text); stroke-opacity: 0.45; stroke-width: 3px; stroke-linecap: round; }
@@ -189,7 +185,7 @@
   #plan .panorama { fill: var(--quiet); stroke: var(--dark); stroke-width: 0.4; }
   #plan .source { fill: none; stroke: var(--quiet); stroke-width: 0.35; }
   #plan .caption { stroke: var(--text); stroke-width: 0.45; }
-  #plan .tag { fill: var(--text); } #plan .tag-text { fill: var(--dark); font-weight: 700; }
+  #plan .tag { fill: var(--text); }
   #plan text { font-family: var(--font); fill: var(--text); }
   #plan .away { fill: var(--quiet); font-weight: 700; }
   /* north and the scale: on the plan's glass, whatever the zoom */
@@ -199,11 +195,12 @@
   #scale i { display: block; height: 2px; background: var(--quiet); }
   .legend { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--quiet); }
   .legend b { font-weight: normal; }
-  .legend .c { color: var(--text); } .legend .p { color: var(--quiet); }
+  .legend .c { color: var(--text); }
   /* the photo itself: its title, then the facts of its placing, quiet */
-  #facts { margin-top: 14px; font-size: 13px; color: var(--quiet); }
-  #meta { margin: 0 0 4px; font-size: 15px; color: var(--text); }
-  #why, #ident { margin: 0 0 4px; }
+  #facts { margin-top: 14px; color: var(--quiet); }
+  #facts p { margin: 0 0 4px; }
+  #meta { color: var(--text); }
+  #why, #ident { font-size: 13px; }
 
   /* the full help, behind « ? » */
   #help { max-width: min(68ch, calc(100vw - 32px)); max-height: calc(100vh - 64px); padding: 20px 24px; background: var(--panel); color: var(--text);
@@ -230,7 +227,7 @@
   <div id="bar" role="progressbar" aria-label="Part de la file répondue" aria-valuemin="0"><i></i></div>
   <span id="counts"></span>
   <span id="loading"></span>
-  <button id="help-open" aria-haspopup="dialog" aria-controls="help"><kbd>?</kbd> Touches et aide</button>
+  <button id="help-open" class="quiet-button" aria-haspopup="dialog" aria-controls="help"><kbd>?</kbd> Touches et aide</button>
 </header>
 <main>
   <section id="pictures">
@@ -238,8 +235,8 @@
     <img id="today" alt="La vue d'aujourd'hui, cadrée comme la caméra trouvée">
     <img id="old" alt="La photo ancienne">
     <div id="seam"></div>
-    <img id="thumb" alt="La photo ancienne, en vignette" title="Cacher la vignette">
-    <button id="thumb-show" type="button">Montrer la photo ancienne</button>
+    <img id="thumb" alt="La photo ancienne, en vignette" title="Cacher la vignette" hidden>
+    <button id="thumb-show" type="button" hidden>Montrer la photo ancienne</button>
   </div>
   <div id="under">
     <div class="labels"><span>la photo</span><span id="right-label">aujourd'hui</span></div>
@@ -302,7 +299,7 @@
     <div id="plan-frame">
     <svg id="plan" viewBox="-40 -40 80 80" role="img" aria-label="Plan : la caméra trouvée, son champ, le panorama d'où vient la vue d'aujourd'hui ; molette ou pincement pour zoomer, glisser pour déplacer">
       <defs><pattern id="hatch" width="1.2" height="1.2" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-        <rect width="1.2" height="1.2" fill="#4E5155"/><line x1="0" y1="0" x2="0" y2="1.2" stroke="#666A6E" stroke-width="0.3"/></pattern></defs>
+        <rect width="1.2" height="1.2" style="fill: var(--raised)"/><line x1="0" y1="0" x2="0" y2="1.2" style="stroke: var(--hatch-line)" stroke-width="0.3"/></pattern></defs>
       <g id="plan-drawn"></g>
     </svg>
     <span id="north">N ↑</span><span id="scale"><span id="scale-text"></span><i id="scale-bar"></i></span>
@@ -362,13 +359,14 @@ const PRINT_PARTS = new Set(Object.values(PRINT_VIEWS));
 const $ = (id) => document.getElementById(id);
 const metres = (m) => `${m.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`;
 const frameOf = (p, part, source = fromSource) => `/frame/${encodeURIComponent(p.id)}/${part}${part === 'old' ? '' : viewQuery(source)}`;
-const LABEL = { yes: 'oui', near: 'bons bâtiments, caméra à corriger', no: 'non' };
-const PRINT_LABEL = { yes: 'oui, c\'est ici', near: 'près : bon endroit, mal posé', no: 'non' };
-const ANSWER_TEXT = {  // the verdict buttons, for a camera, a print item, or the print proposed beside a judged camera
-  camera: { yes: 'Oui, bien placée', near: 'Bons bâtiments, caméra à corriger', no: 'Non…' },
-  print: { yes: 'Oui, c\'est ici', near: 'Près : bon endroit, mal posé', no: 'Non…' },
-  proposal: { yes: 'Oui, prendre ce tirage', near: '', no: 'Non, pas ce tirage…' },
+// each answer said, for a camera, a print item, or the print proposed beside a judged camera:
+// as it is recalled (« Déjà jugée : … »), and on its button, capitalised, a no opening its reasons (…)
+const TEXT = {
+  camera: { yes: 'oui, bien placée', near: 'bons bâtiments, caméra à corriger', no: 'non' },
+  print: { yes: 'oui, c\'est ici', near: 'près : bon endroit, mal posé', no: 'non' },
+  proposal: { yes: 'oui, prendre ce tirage', no: 'non, pas ce tirage' },
 };
+const onButton = (answer, text) => (text ? text[0].toUpperCase() + text.slice(1) + (answer === 'no' ? '…' : '') : '');
 const QUESTION = {  // the question asked, and what a yes to it says
   camera: ['Cette caméra est-elle bien placée\u00a0?', 'Oui si les façades, les arêtes et les fuyantes se continuent d\'une image à l\'autre, la caméra au bon endroit à un mètre près.'],
   print: ['Ce tirage est-il à sa place\u00a0?', 'Oui si la photo montre ce lieu et que le tirage y est bien posé.'],
@@ -428,7 +426,16 @@ function drag(e) {
 // the thumbnail hidden or shown by a click, for the session; never a drag of the slider
 for (const el of [$('thumb'), $('thumb-show')]) {
   el.addEventListener('pointerdown', (e) => e.stopPropagation());
-  el.addEventListener('click', () => $('frame').classList.toggle('thumb-off'));
+  el.addEventListener('click', () => { thumbOff = !thumbOff; sayThumb(); });
+}
+let thumbOff = false;  // put away by a click, for the session
+// on a print's views but the old photo's own, the old photo in a corner (or the tab to bring it back)
+function sayThumb() {
+  const p = photos[at], shows = !!p && PRINT_PARTS.has(view) && view !== 'old';
+  $('thumb').hidden = !shows || thumbOff;
+  $('thumb-show').hidden = !shows || !thumbOff;
+  const url = !$('thumb').hidden && frameOf(p, 'old');
+  if (url && !$('thumb').src.endsWith(url)) $('thumb').src = url;
 }
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
@@ -438,12 +445,11 @@ function showToday() {
   for (const [id, shows] of Object.entries(BUTTON)) $(id).setAttribute('aria-pressed', String(view === shows));
   $('pictures').classList.toggle('pairs', view === 'pairs');
   $('frame').classList.toggle('alone', PRINT_PARTS.has(view));
-  $('frame').classList.toggle('thumbed', PRINT_PARTS.has(view) && view !== 'old');  // the old photo in a corner
   $('right-label').textContent = { outlines: 'contours de la photo sur aujourd\'hui', parallax: 'contours, où la vue d\'aujourd\'hui les voit' }[view] ?? 'aujourd\'hui';
   const p = photos[at];
   sayQuestion();
+  sayThumb();
   if (p) {
-    $('thumb').src = frameOf(p, 'old');
     $('today').src = frameOf(p, todayPart());  // hidden with the pairs
     if (view === 'pairs') { $('pair-old').src = frameOf(p, 'old'); $('pair-today').src = frameOf(p, 'today'); }
   }
@@ -768,15 +774,14 @@ function open(n) {
     fromSource = false;  // each photo opens on the panorama next to its camera
     if (printItem) view = 'print';  // a print item opens on its print
     else if (PRINT_PARTS.has(view)) view = cameraView;  // a camera, on the view it is judged in
-    showToday();
+    showToday();  // the question said with it
     redraw(p);
-  }
-  sayQuestion();
+  } else sayQuestion();
   $('meta').textContent = p.title || p.id;
   $('ident').textContent = p.id;
   if (printItem) {
     $('why').textContent = `Tirage proposé${p.near ? ' (caméra dite « près »)' : ''} : ${p.agree} paires d'accord dans le panorama ${p.panorama.slice(0, 8)}, à ${metres(p.moved_m)} de sa légende. Pas de caméra : est-ce bien ici ?`;
-    $('state').textContent = p.answer ? `Déjà répondu : ${PRINT_LABEL[p.answer]}${p.why ? ` (${labelOf(p.why)})` : ''}` : '';
+    $('state').textContent = p.answer ? `Déjà répondu : ${TEXT.print[p.answer]}${p.why ? ` (${labelOf(p.why)})` : ''}` : '';
     shownAt = performance.now();
     return;
   }
@@ -784,7 +789,7 @@ function open(n) {
   const by = p.by ? ` par ${p.by}` + (p.check ? ` (${p.check} : à vérifier de près)` : '') : '';
   $('why').textContent = `Située ${from}${by} : ${p.agree} points d'accord, à ${p.moved_m} m de sa légende.`
     + (p.doubt ? ` En désaccord avec les autres photos : ${p.doubt}.` : '');
-  $('state').textContent = (p.verdict ? `Déjà jugée : ${LABEL[p.verdict]}${p.reason ? ` (${labelOf(p.reason)})` : ''}` : '')
+  $('state').textContent = (p.verdict ? `Déjà jugée : ${TEXT.camera[p.verdict]}${p.reason ? ` (${labelOf(p.reason)})` : ''}` : '')
     + (proposal(p)?.answer ? ` Tirage : ${p.print.answer === 'yes' ? 'pris' : 'pas pris'}.` : '');
   shownAt = performance.now();
 }
@@ -817,10 +822,10 @@ function sayQuestion() {
   if (!p) return;
   const ask = askingPrint(p) ? 'print' : 'camera', second = ask === 'print' && !isPrint(p);
   document.body.dataset.ask = ask;
-  document.body.classList.toggle('second', second);
   [$('question').textContent, $('criterion').textContent] = QUESTION[ask];
-  for (const [answer, text] of Object.entries(ANSWER_TEXT[second ? 'proposal' : ask])) {
-    $(answer).querySelector('.say').textContent = text;
+  for (const answer of ['yes', 'near', 'no']) {
+    const text = TEXT[second ? 'proposal' : ask][answer];
+    $(answer).querySelector('.say').textContent = onButton(answer, text);
     $(answer).hidden = !text;  // P says nothing of a print proposed
   }
   // a camera with a print proposed: its two questions, the one asked now, those answered
@@ -836,7 +841,7 @@ function flash(path, body) {
   const p = photos[at], said = body.verdict ?? body.answer;
   const button = $(path === '/api/print' && !askingPrint(p) ? { yes: 'take', no: 'leave' }[said] : said);
   if (!button) return;
-  button.style.setProperty('--kept', getComputedStyle(document.body).getPropertyValue('--ask'));
+  button.dataset.kept = document.body.dataset.ask;
   button.classList.add(said === 'yes' ? 'kept-yes' : 'kept-no');
   setTimeout(() => button.classList.remove('kept-yes', 'kept-no'), 450);
 }
@@ -913,14 +918,15 @@ const KEYS = {
   ArrowRight: () => open(at + 1), ArrowLeft: () => open(at - 1),
   '?': () => $('help').showModal(),
 };
-// the full help, behind « ? »: ? or Escape closes it, no other key acts while it is open
+// the full help, behind « ? »: ? closes it (Escape too, the dialog's own), no other key acts while it is open
 $('help-open').addEventListener('click', () => $('help').showModal());
 $('help-close').addEventListener('click', () => $('help').close());
 const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;  // the browser's own (Cmd+2: another tab)
   if ($('help').open) {
-    if (e.key === '?' || e.key === 'Escape') { $('help').close(); e.preventDefault(); }
+    if (e.key === '?') $('help').close();
+    if (!['Escape', 'Tab'].includes(e.key)) e.preventDefault();  // Enter on its button closes nothing either
     return;
   }
   if (e.target === $('wipe') && SLIDER_KEYS.includes(e.key)) return;  // the slider keeps its own
