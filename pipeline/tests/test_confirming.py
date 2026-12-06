@@ -221,15 +221,19 @@ def test_the_queue_puts_prints_after_cameras_to_judge_and_answered_ones_last():
         _print_item("s", 400),
         _print_item("a", 90),  # a camera item already: never twice
     ]
-    answers = {"s": {"answer": "yes", "made": "m1"}, "q": {"answer": "no", "made": "old"}}
+    answers = {
+        "s": {"answer": "yes", "made": "m1", "print": ["p1", 0.1]},
+        "q": {"answer": "no", "made": "old", "print": ["p1", 0.1]},
+        "p": {"answer": "no", "made": "m1", "print": ["p0", 0.3]},  # another panorama's print
+    }
 
     queue = confirming.queue(placed, {"a": {"verdict": "yes"}}, prints, answers)
 
     assert [(p["id"], p.get("kind", "camera")) for p in queue] == [
         ("b", "camera"),
         ("r", "print"),  # near first
-        ("q", "print"),  # its answer was for another print
-        ("p", "print"),
+        ("q", "print"),  # its answer was for a print made from other inputs
+        ("p", "print"),  # its answer was for another print
         ("a", "camera"),
         ("s", "print"),
     ]
@@ -239,7 +243,9 @@ def test_the_queue_puts_prints_after_cameras_to_judge_and_answered_ones_last():
 def test_a_camera_s_proposal_comes_back_with_its_answer():
     placed = [{"id": "a", "round": 0, "inputs": "1", "print": {"kind": "proposal", **PRINT}}]
 
-    (item,) = confirming.queue(placed, {}, [], {"a": {"answer": "no", "made": "m1"}})
+    said = {"a": {"answer": "no", "made": "m1", "print": ["p1", 0.1]}}
+
+    (item,) = confirming.queue(placed, {}, [], said)
 
     assert item["print"]["answer"] == "no"
 
@@ -308,11 +314,29 @@ def test_the_page_served_answers_prints_with_their_own_keys(tmp_path, ask):
     assert status == 200 and "/api/print" in html
     for element in ("take", "leave", "print", "bare", "plate", "print-help", "legend-print"):
         assert f'id="{element}"' in html
+    judge = html[html.index("function judge(") : html.index("function judge(") + 400]
+    assert "backToCamera()" in judge  # a camera is never judged on its print's view
+    assert "x: () => backToCamera() ||" in html
     keys = html[html.index("const KEYS = {") : html.index("};", html.index("const KEYS = {"))]
     assert all(f" {key}: " in keys for key in ("t", "a", "u", "g", "r"))
 
 
 def test_an_answer_holds_for_the_print_it_was_given_to():
-    assert confirming.holds({"answer": "no", "made": "m1"}, "m1")
-    assert not confirming.holds({"answer": "no", "made": "m0"}, "m1")
-    assert not confirming.holds({"answer": "no"}, "m1") and not confirming.holds(None, "m1")
+    said = {"answer": "no", "made": "m1", "print": ["p1", 0.1]}
+
+    assert confirming.holds(said, PRINT)
+    assert not confirming.holds({**said, "made": "m0"}, PRINT)
+    assert not confirming.holds({**said, "print": ["p2", 0.1]}, PRINT)  # another print
+    assert not confirming.holds({"answer": "no"}, PRINT) and not confirming.holds(None, PRINT)
+
+
+def test_a_camera_verdict_keeps_the_view_it_was_given_on(tmp_path):
+    path = tmp_path / "anchors.jsonl"
+
+    confirming.record(path, "pm:1", "yes", "abc", 1, view="parallax")
+    confirming.record(path, "pm:1", "yes", "abc", 1)
+
+    first, second = (json.loads(r) for r in path.read_text().splitlines())
+    assert first["view"] == "parallax" and "view" not in second
+    with pytest.raises(ValueError):
+        confirming.record(path, "pm:1", "yes", "abc", 1, view="elsewhere")

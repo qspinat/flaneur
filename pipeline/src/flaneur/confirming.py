@@ -40,12 +40,15 @@ def record(
     seconds: float,
     camera: dict | None = None,
     reason: str | None = None,
+    view: str | None = None,
 ) -> dict:
     """Append the user's verdict on a photo placed from `inputs` (see cli._inputs), with the
     camera judged (`camera`: x, y, heading, fov, horizon), which a verdict follows to a
     placement that hardly moves it (see cli._Judged); a "no" with its `reason` when one was
-    given (see REASONS)."""
+    given (see REASONS); the `view` it was given on (see VIEWS), when the page says it."""
     _checked(verdict, reason)
+    if view is not None and view not in VIEWS:
+        raise ValueError(f"une vue est l'une de {VIEWS}")
     row = {
         "photo_id": photo_id,
         "verdict": verdict,
@@ -56,6 +59,8 @@ def record(
         row["camera"] = camera
     if reason is not None:
         row["reason"] = reason
+    if view is not None:
+        row["view"] = view
     return append_row(path, row)
 
 
@@ -96,10 +101,13 @@ def _checked(verdict: object, reason: object) -> None:
         raise ValueError(f"une raison va avec un « non » et est l'une de {REASONS}")
 
 
-def holds(said: dict | None, made: str) -> bool:
-    """Whether an answer to a print (see record_print) was given to the print made from
-    `made`: another print's (made from other inputs) holds no more."""
-    return bool(said) and said.get("made") == made
+def holds(said: dict | None, proposed: dict) -> bool:
+    """Whether an answer to a print (see record_print) was given to this print (`proposed`:
+    what it was `made` from, its `key`): another print's (made from other inputs, or in
+    another panorama) holds no more."""
+    return (
+        bool(said) and said.get("made") == proposed["made"] and said.get("print") == proposed["key"]
+    )
 
 
 def answered(path: Path) -> dict[str, dict]:
@@ -168,7 +176,7 @@ def queue(
 
     def answer(photo_id: str, proposed: dict) -> str | None:
         said = answers.get(photo_id)
-        return said["answer"] if holds(said, proposed["made"]) else None
+        return said["answer"] if holds(said, proposed) else None
 
     cameras = []
     for photo in placed:
@@ -235,6 +243,7 @@ def serve(
             body.get("seconds", 0),
             photo.get("camera"),
             body.get("reason"),
+            body.get("view"),
         )
 
     def print_answer(photo: dict, body: dict) -> dict:

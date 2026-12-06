@@ -292,13 +292,39 @@ def test_a_print_said_yes_to_is_kept_as_it_was_while_the_answer_holds(tmp_path, 
     _two(tmp_path, monkeypatch)
     cli.propose_prints()
     before = _proposed()[PHOTO]
+    key = cli.placing.print_key(before["registration"])
     yes = {"photo_id": PHOTO, "made": before["made"], "answer": "yes", "panorama": "b"}
-    _rows(cli.PRINT_ANSWERS, [{**yes, "answer": "no"}, yes])  # the last answer holds
+    _rows(cli.PRINT_ANSWERS, [{**yes, "answer": "no", "print": key}, {**yes, "print": key}])
     _placed_at(5.0, [{"verdict": "no"}])  # its place said no since: listed still, to take back
 
     cli.propose_prints()
 
     assert _proposed()[PHOTO] == before
+
+
+def test_a_yes_to_another_print_does_not_keep_the_one_proposed_now(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch)
+    cli.propose_prints()
+    made = _proposed()[PHOTO]["made"]
+    yes = {"photo_id": PHOTO, "made": made, "answer": "yes", "panorama": "b", "print": ["b", 1.0]}
+    _rows(cli.PRINT_ANSWERS, [yes])
+    _placed_at(5.0, [{"verdict": "no"}])  # both panoramas refused since
+
+    cli.propose_prints()
+
+    assert "registration" not in _proposed()[PHOTO]
+
+
+def test_the_confirmer_opens_without_prints_when_the_proposals_cannot_be_read(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.setattr(cli, "_home_prints", dict)
+    cli.PRINT_PROPOSALS.parent.mkdir(parents=True, exist_ok=True)
+    cli.PRINT_PROPOSALS.write_text("{pas du json")
+
+    offered, spheres = cli._prints_shown({"a"}, {"a": "", "b": ""})
+
+    assert (offered, spheres) == ({}, {}) and "tirages illisibles" in capsys.readouterr().err
 
 
 def test_a_photo_drawn_in_3d_is_not_proposed(tmp_path, monkeypatch):

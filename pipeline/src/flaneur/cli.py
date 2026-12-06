@@ -4111,13 +4111,7 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
         for k, m in situated.items()
     ]
     # the prints: beside a camera (its home print, else one proposed), or items of their own
-    try:
-        homes = _home_prints()
-    except Exception as error:  # the page opens all the same: the cameras without their print
-        typer.echo(f"tirages illisibles, la page s'ouvre sans eux ({error})", err=True)
-        homes = {}
-    offered = _prints_offered(set(situated), titles, register.load(PRINT_PROPOSALS), homes)
-    spheres_shown = _spheres_now().spheres
+    offered, spheres_shown = _prints_shown(set(situated), titles)
     print_items = []
     for k, p in offered.items():
         if k in situated:
@@ -5227,7 +5221,7 @@ class _Unplaced(NamedTuple):
     is cut by (see _Shown), where its camera said near stands (none: no camera said so), where
     those said no last stand (see _Judged.refused_at), whether it was said not a street view
     (see _Judged.not_a_street), the panoramas whose print was said no to while it was made
-    from the same (`made`), and whether its print was said yes to last."""
+    from the same (`made`), and the last answer to a print proposed to it."""
 
     id: str
     observed: dict[str, match.Observed | None]
@@ -5237,7 +5231,7 @@ class _Unplaced(NamedTuple):
     refused_at: list[tuple[float, float]]
     not_a_street: bool
     refused: set[str]
-    said_yes: bool  # its print, made from the same: the last answer on the photo
+    said_last: dict | None  # the last answer to a print proposed to it
 
 
 def _proposal_made(
@@ -5247,6 +5241,19 @@ def _proposal_made(
     was made from, none without one), its image, what its plate is cut by and the code."""
     seen = [inputs if observed[m] is not None else None for m in MATCHERS]
     return _digest([seen, _image(photo_id), cut_by, _proposals_code()])
+
+
+def _said_yes(photo: _Unplaced, before: dict) -> bool:
+    """Whether the print proposed before (`before`: as kept) was the last said yes to."""
+    said = photo.said_last
+    return bool(
+        before.get("registration")
+        and said
+        and said.get("answer") == "yes"
+        and confirming.holds(
+            said, {"made": photo.made, "key": placing.print_key(before["registration"])}
+        )
+    )
 
 
 def _proposal_limits(photo: _Unplaced) -> str:
@@ -5348,9 +5355,9 @@ def _unplaced(judged: _Judged) -> list[_Unplaced]:
                 {
                     a.get("panorama")
                     for a in said
-                    if a.get("answer") == "no" and confirming.holds(a, made)
+                    if a.get("answer") == "no" and a.get("made") == made
                 },
-                bool(said) and said[-1].get("answer") == "yes" and confirming.holds(said[-1], made),
+                said[-1] if said else None,
             )
         )
     return found
@@ -5387,7 +5394,7 @@ def propose_prints(
     out, redone = {}, 0
     for photo in _unplaced(judged):
         limits, before = _proposal_limits(photo), was.get(photo.id) or {}
-        if photo.said_yes and before:  # listed as it was said yes to: an answer to take back
+        if _said_yes(photo, before):  # listed as it was said yes to: an answer to take back
             out[photo.id] = before
             continue
         if (
@@ -5438,6 +5445,19 @@ def _home_prints() -> dict[str, dict]:
             cut = {c: row[c] for c in ("plate", "label")}
             found[k] = {"registration": home["registration"], **cut, "flipped": shown[k]["flipped"]}
     return found
+
+
+def _prints_shown(
+    cameras: Set[str], titles: dict[str, str]
+) -> tuple[dict[str, dict], dict[str, match.Panorama]]:
+    """The prints the confirmation page shows (see _prints_offered) and the panoramas they are
+    drawn in, by id; none, said, when they cannot be read: the page opens all the same."""
+    try:
+        offered = _prints_offered(cameras, titles, register.load(PRINT_PROPOSALS), _home_prints())
+        return offered, _spheres_now().spheres
+    except Exception as error:  # the cameras judged all the same, without prints
+        typer.echo(f"tirages illisibles, la page s'ouvre sans eux ({error})", err=True)
+        return {}, {}
 
 
 def _prints_offered(

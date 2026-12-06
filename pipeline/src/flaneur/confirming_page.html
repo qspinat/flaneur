@@ -678,7 +678,17 @@ async function post(path, body) {
   return response.ok;
 }
 // the view on the screen when a print is answered (see confirming.VIEWS)
-const viewShown = () => ($('frame').classList.contains('today') && view !== 'pairs' ? 'today' : view);
+// (a print item has no « today » frame: Space shows nothing else there)
+const viewShown = () => (!isPrint(photos[at]) && $('frame').classList.contains('today') && view !== 'pairs' ? 'today' : view);
+// a camera is judged on its own views, never on its print's: there, back to them first
+function backToCamera() {
+  const p = photos[at];
+  if (!p || isPrint(p) || !PRINT_PARTS.has(view)) return false;
+  view = 'today';
+  showToday();
+  $('state').textContent = `Revenez à la vue de la caméra pour la juger${proposal(p) ? ' (G ou R répondent au tirage)' : ''}.`;
+  return true;
+}
 const secondsShown = () => (performance.now() - shownAt) / 1000;
 // a write sent once at a time; kept, `onDone` follows
 async function submit(path, body, onDone) {
@@ -707,18 +717,19 @@ function judge(verdict, reason = null) {
   const p = photos[at];
   if (!p) return;
   if (isPrint(p)) { answerPrint(verdict, reason); return; }
-  const body = { photo_id: p.id, verdict, reason, seconds: secondsShown() };
+  if (backToCamera()) return;
+  const body = { photo_id: p.id, verdict, reason, seconds: secondsShown(), view: viewShown() };
   submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; open(at + 1); });
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));
-$('no').addEventListener('click', () => openReasons());
+$('no').addEventListener('click', () => backToCamera() || openReasons());
 $('no-plain').addEventListener('click', () => onReason(null));
 $('take').addEventListener('click', () => answerPrint('yes'));
 $('leave').addEventListener('click', leavePrint);
 $('skip').addEventListener('click', () => open(at + 1));  // nothing written: a verdict given stays
 const KEYS = {
-  Enter: () => judge('yes'), p: () => judge('near'), x: () => openReasons(), s: () => open(at + 1),
+  Enter: () => judge('yes'), p: () => judge('near'), x: () => backToCamera() || openReasons(), s: () => open(at + 1),
   t: () => show('print'), a: () => show('bare'), u: () => show('old'),
   g: () => { if (proposal(photos[at])) answerPrint('yes'); },
   r: leavePrint,
