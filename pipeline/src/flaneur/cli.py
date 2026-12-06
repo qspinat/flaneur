@@ -81,6 +81,7 @@ from flaneur import (
     scene,
     segment,
     stats,
+    stood,
     survey,
 )
 from flaneur.addresses import Addresses
@@ -105,6 +106,7 @@ ROOT = Path(__file__).resolve().parents[3]
 DATA = ROOT / "data"
 DB_PATH = DATA / "flaneur.sqlite"
 WEB_DATA = ROOT / "web" / "public" / "data"  # the walk, as the site reads it (not versioned)
+WEB_MODULES = ROOT / "web" / "node_modules"  # the confirmation page's 360° viewer, read from there
 # the images of photos only seeded (placements.SEED): matched, never published until confirmed
 SEEDED = DATA / "pilot" / "seeded"
 REVIEWS = DATA / "overrides" / "reviews.jsonl"
@@ -4266,6 +4268,25 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
             ),
         }
 
+    @functools.lru_cache(maxsize=64)
+    def where_stood(photo_id: str) -> dict | None:
+        """Where a camera stood, as the panoramas near it see it (see stood.drawn): those its
+        points were seen from and those within SHEET_MOST_M."""
+        if photo_id not in situated or own_item(photo_id):
+            return None
+        m = situated[photo_id]
+        foot = (m.x, m.y, float(heights.streets(np.array([m.x]), np.array([m.y]))[0]))
+        near = {p.id: p for p in [*first_of(photo_id), *_nearest(near_by, m.x, m.y, SHEET_MOST_M)]}
+        found = [
+            stood.seen(p, m, foot[2], stood.walled(p, foot, today.blocks)) for p in near.values()
+        ]
+        return stood.drawn(stood.offered(found), m, heights.streets)
+
+    def panorama_picture(panorama_id: str) -> bytes | None:
+        """A panorama's picture as kept (its JPEG), for the 360° viewer."""
+        p = by_id.get(panorama_id)
+        return p.path.read_bytes() if p is not None and p.path.exists() else None
+
     _serve_page(
         lambda: confirming.serve(
             placed,
@@ -4277,6 +4298,9 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
             port,
             prints=print_items,
             print_path=PRINT_ANSWERS,
+            stood=where_stood,
+            panorama=panorama_picture,
+            modules=WEB_MODULES,
         ),
         f"photos situées ({len(placed)}) et tirages proposés ({len(print_items)})",
         port,

@@ -410,3 +410,188 @@ def test_the_page_served_keeps_parallax_out_of_the_main_views_and_its_help_behin
     assert "help" in tree.within["camera-help"] and "help-open" in tree.within
     keys = re.search(r"const KEYS = \{(.*?)\n\};", html, re.DOTALL).group(1)
     assert re.search(r"'\?': ", keys) and re.search(r"\bl: ", keys)  # help on ?, parallax on L
+
+
+# --- where the photographer stood, in a panorama turned around by hand ------------------------
+
+
+def _panorama(x=0.0, y=0.0, z=2.5, azimuth=0.0, pitch=0.0, roll=0.0, name="p"):
+    from pathlib import Path
+
+    from flaneur import match
+
+    return match.Panorama(name, x, y, z, azimuth, Path(f"{name}.jpg"), roll, pitch)
+
+
+def _camera(x=0.0, y=10.0, heading=0.0, above_street=1.6):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(x=x, y=y, heading=heading, above_street=above_street)
+
+
+def _flat(xs, ys):
+    import numpy as np
+
+    return np.zeros(len(xs))
+
+
+def test_a_point_straight_ahead_of_a_panorama_is_at_the_middle_of_its_picture():
+    import numpy as np
+
+    from flaneur import stood
+
+    p = _panorama(azimuth=30.0)
+    ahead = [10 * np.sin(np.radians(30)), 10 * np.cos(np.radians(30)), 2.5]
+    right_below = [np.sin(np.radians(120)), np.cos(np.radians(120)), 1.5]  # 1 m off, 1 m down
+
+    (yaw, pitch), (yaw2, pitch2) = stood.angles(p, np.array([ahead, right_below]))
+
+    assert (yaw, pitch) == pytest.approx((0, 0), abs=1e-9)
+    assert (yaw2, pitch2) == pytest.approx((np.pi / 2, -np.pi / 4))
+
+
+def test_a_point_s_angles_are_where_the_tilted_panorama_s_picture_shows_it():
+    import numpy as np
+
+    from flaneur import match, stood
+
+    p = _panorama(azimuth=200.0, pitch=-6.0, roll=4.0)
+    point = np.array([[3.0, -7.0, 0.4]])
+
+    yaw, pitch = stood.angles(p, point)[0]
+    direction = (point - [p.x, p.y, p.z]) / np.linalg.norm(point - [p.x, p.y, p.z])
+    u, v = match._in_panorama(direction, p.axes, (1000, 2000))
+
+    assert ((0.5 + yaw / (2 * np.pi)) % 1) * 2000 - 0.5 == pytest.approx(u[0])
+    assert (0.5 - pitch / np.pi) * 1000 - 0.5 == pytest.approx(v[0])
+
+
+def test_the_ring_is_centred_under_the_stick_and_the_stick_rises_to_the_eye():
+    from flaneur import stood
+
+    p, m = _panorama(), _camera(x=2.0, y=8.0, above_street=2.3)
+
+    marks = stood.marks(p, m, _flat)
+
+    foot, eye = marks["stick"]
+    ring_yaws = [yaw for yaw, _ in marks["ring"]]
+    ring_pitches = [pitch for _, pitch in marks["ring"]]
+    assert foot[0] == pytest.approx((min(ring_yaws) + max(ring_yaws)) / 2, abs=1e-4)
+    assert min(ring_pitches) < foot[1] < max(ring_pitches)
+    assert eye[0] == pytest.approx(foot[0]) and eye[1] > foot[1]
+    assert len(marks["ticks"]) == 2  # at 1 m and 2 m above the street
+    assert marks["arrow"][0] == eye  # the arrow leaves from the eye
+
+
+def _seen(name, away, down, behind=False, walled=False):
+    from flaneur import stood
+
+    return stood.Seen(_panorama(name=name), away, down, behind, walled)
+
+
+def test_the_panoramas_offered_see_the_foot_in_the_band_those_behind_the_camera_first():
+    from flaneur import stood
+
+    offered = stood.offered(
+        [
+            _seen("near_flat", 3.0, 40.0),  # under the car's bonnet
+            _seen("in_band", 5.0, 20.0),
+            _seen("behind", 8.0, 15.0, behind=True),
+            _seen("walled", 4.0, 20.0, behind=True, walled=True),  # a wall before the foot
+            _seen("far", 30.0, 5.0),
+        ]
+    )
+
+    assert [s.panorama.id for s in offered] == ["behind", "in_band", "far", "near_flat"]
+
+
+def test_a_panorama_seen_is_behind_the_camera_when_the_camera_looks_away_from_it():
+    from flaneur import stood
+
+    p = _panorama()  # 2.5 m above a flat street, 10 m south of the camera
+    away, toward = _camera(heading=20.0), _camera(heading=180.0)
+
+    seen = stood.seen(p, away, 0.0, False)
+
+    assert seen.behind and not stood.seen(p, toward, 0.0, False).behind
+    assert seen.away_m == pytest.approx(10.0)
+    assert seen.down_deg == pytest.approx(14.04, abs=0.01)
+
+
+def test_a_wall_between_the_panorama_and_the_foot_hides_it():
+    from flaneur import stood
+    from flaneur.blocks import Blocks
+
+    wall = Blocks.of([([(-5.0, 5.0), (5.0, 5.0), (5.0, 6.0), (-5.0, 6.0)], 0.0, 10.0)])
+
+    assert stood.walled(_panorama(), (0.0, 10.0, 0.0), wall)
+    assert not stood.walled(_panorama(), (0.0, 3.0, 0.0), wall)  # the foot before the wall
+
+
+def _served_stood(tmp_path, ask, *requests):
+    modules = tmp_path / "node_modules"
+    (modules / "three" / "build").mkdir(parents=True)
+    (modules / "three" / "build" / "three.module.js").write_text("export const REVISION = '1';")
+    (tmp_path / "secret.js").write_text("nope")
+    server = confirming.serve(
+        [{"id": "c", "round": 0, "inputs": "1"}],
+        tmp_path / "anchors.jsonl",
+        tmp_path / "marks.jsonl",
+        dict,
+        lambda *a, **k: None,
+        lambda *a, **k: None,
+        0,
+        stood=lambda photo_id: {"panoramas": []} if photo_id == "c" else None,
+        panorama=lambda panorama_id: b"jpeg" if panorama_id == "p1" else None,
+        modules=modules,
+    )
+    return ask(server, *requests)
+
+
+def test_where_the_photographer_stood_its_panoramas_and_the_viewer_s_modules_are_served(
+    tmp_path, ask
+):
+    answers = _served_stood(
+        tmp_path,
+        ask,
+        ("GET", "/stood/c"),
+        ("GET", "/stood/elsewhere"),
+        ("GET", "/panorama/p1"),
+        ("GET", "/panorama/p2"),
+        ("GET", "/modules/three/build/three.module.js"),
+        ("GET", "/modules/../secret.js"),
+        ("GET", "/modules/three/build/%2E%2E/%2E%2E/%2E%2E/secret.js"),
+    )
+
+    assert [status for status, _ in answers] == [200, 404, 200, 404, 200, 404, 404]
+    assert json.loads(answers[0][1]) == {"panoramas": []}
+    assert answers[4][1].startswith(b"export")
+
+
+def test_a_verdict_given_from_the_photographer_s_view_says_so(tmp_path):
+    path = tmp_path / "anchors.jsonl"
+
+    confirming.record(path, "pm:1", "near", "abc", 1, view="photographe")
+
+    assert json.loads(path.read_text())["view"] == "photographe"
+
+
+def test_the_page_served_turns_around_where_the_photographer_stood_on_e_fetching_nothing_away(
+    tmp_path, ask
+):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    tree = _Ancestors()
+    tree.feed(html)
+    assert "more-views" in tree.within["stood"] and "views" not in tree.within["stood"]
+    keys = re.search(r"const KEYS = \{(.*?)\n\};", html, re.DOTALL).group(1)
+    assert re.search(r"\be: ", keys)
+    imports = json.loads(
+        re.search(r'<script type="importmap">(.*?)</script>', html, re.DOTALL).group(1)
+    )
+    assert {"three", "@photo-sphere-viewer/core"} <= set(imports["imports"])
+    assert all(url.startswith("/modules/") for url in imports["imports"].values())
+    away = set(re.findall(r"https?://[^\s'\"<>)]+", html)) - {"http://www.w3.org/2000/svg"}
+    assert not away  # nothing fetched from the internet
+    assert "E</kbd>" in html.split('id="camera-help"')[1].split("</p>")[0]

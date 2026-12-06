@@ -28,8 +28,11 @@ REASONS = ("reproduction", "other_street", "not_street", "mirrored", "other")
 # what they show (the parallax of a panorama standing elsewhere set aside)
 FRAMES = ("old", "today", "outlines", "parallax", "print", "bare")
 # what was on the screen when a print was answered: a print item's views (the print laid in
-# today's view, that view bare, the old photo cut to its plate), or a camera item's
-VIEWS = ("print", "bare", "old", "today", "outlines", "parallax", "pairs")
+# today's view, that view bare, the old photo cut to its plate), or a camera item's (the last:
+# where the photographer stood, in today's panorama turned around by hand)
+VIEWS = ("print", "bare", "old", "today", "outlines", "parallax", "pairs", "photographe")
+# the viewer's modules (Photo Sphere Viewer, three), served from the site's own node_modules
+MODULE_TYPES = {".js": "text/javascript", ".css": "text/css"}
 
 
 def record(
@@ -213,6 +216,9 @@ def serve(
     port: int,
     prints: list[dict] = (),
     print_path: Path | None = None,
+    stood: Callable[[str], dict | None] = lambda photo_id: None,
+    panorama: Callable[[str], bytes | None] = lambda panorama_id: None,
+    modules: Path | None = None,
 ) -> HTTPServer:
     """`frame(photo_id, part)`: one of its pictures (JPEG), all of one size: the photo
     ("old"), today's real view framed as its camera ("today"), the photo's outlines on that
@@ -223,7 +229,10 @@ def serve(
     one next to it. The pairs it gives say which the user marked wrong (`marks`, read anew:
     see mark_pair). `prints`: the prints proposed to photos with no camera here, items of their
     own (see queue: their frames "print", "bare" and "old"); their answers, and those to a
-    camera's print proposed, appended to `print_path` (see record_print)."""
+    camera's print proposed, appended to `print_path` (see record_print). `stood(photo_id)`:
+    where a camera stood, as panoramas near it see it (see stood.drawn; None: not a camera),
+    `panorama(id)` their pictures (JPEG); the viewer turning them around is read from
+    `modules` (node_modules: a script or a style sheet, nothing else, nothing outside)."""
     by_id = {photo["id"]: photo for photo in prints} | {photo["id"]: photo for photo in placed}
 
     def answers() -> dict[str, dict]:
@@ -307,6 +316,12 @@ def serve(
                 and (jpeg := frame(parts[1], parts[2], source=source))
             ):
                 self._send(200, jpeg, "image/jpeg")
+            elif parts[0] == "stood" and len(parts) == 2 and (found := stood(parts[1])):
+                self._json(found)
+            elif parts[0] == "panorama" and len(parts) == 2 and (jpeg := panorama(parts[1])):
+                self._send(200, jpeg, "image/jpeg")
+            elif parts[0] == "modules" and (module := _module(modules, route)) is not None:
+                self._send(200, module.read_bytes(), MODULE_TYPES[module.suffix])
             elif (
                 parts[0] == "scene"
                 and len(parts) == 2
@@ -331,3 +346,15 @@ def serve(
                 self._send(400, str(error).encode(), "text/plain; charset=utf-8")
 
     return localpage.server(Handler, port)
+
+
+def _module(modules: Path | None, route: str) -> Path | None:
+    """The file of node_modules a route /modules/… names: a script or a style sheet inside
+    `modules`, else none."""
+    if modules is None:
+        return None
+    root = modules.resolve()
+    found = (root / route.removeprefix("/modules/")).resolve()
+    if found.is_relative_to(root) and found.suffix in MODULE_TYPES and found.is_file():
+        return found
+    return None
