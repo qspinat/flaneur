@@ -752,3 +752,20 @@ def test_the_placing_page_opens_though_the_prints_cannot_be_read(tmp_path, monke
     cli.PRINTS.write_text("{")  # written wrong
 
     assert cli._placing_prints(None) == {} and capsys.readouterr().err
+
+
+def test_a_photo_placed_by_a_print_said_yes_to_keeps_it_at_home_its_copies_fitted(
+    tmp_path, monkeypatch
+):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0, at=(3.0, 4.0))
+    at_home, there = _registration(home), _registration(copy, heading=100.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
+    shown = {PHOTO: {**_row(at_home), "source": "print"}}
+    _world(tmp_path, monkeypatch, [home, copy], shown, {PHOTO: [registration.to_json(there)]}, seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    at, carried = _printed("h"), _printed("c")
+    assert at["registration"] is None and "proposed" not in at and at["why"] == "tirage dit oui"
+    assert _off(carried, there) <= 0.1

@@ -142,6 +142,13 @@ describe('statusLabel', () => {
     expect(statusLabel({ ...base, status: 'automatic' })).toBe('Placement automatique, pas encore vérifié.');
   });
 
+  it('says when its photographer\'s place is only approached (a print\'s panorama), last', () => {
+    expect(statusLabel({ ...base, status: 'checked', pin_approx: true })).toBe(
+      'Placement vérifié. Lieu du photographe approché.',
+    );
+    expect(statusLabel({ ...base, status: 'checked', pin_approx: false })).toBe('Placement vérifié.');
+  });
+
   it('adds what an automatic one is not sure of yet', () => {
     expect(statusLabel({ ...base, status: 'automatic', unchecked_area: true, proposed_marks: true })).toBe(
       'Placement automatique, pas encore vérifié. La méthode n\'est pas encore contrôlée dans ce quartier. Ses repères sont proposés, pas encore vérifiés.',

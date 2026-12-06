@@ -155,7 +155,7 @@ def build3d(
         kept = prints.get(photo_id)
         fitted = {q: p for q, p in (kept or {}).get("panoramas", {}).items() if p["registration"]}
         at_home = fitted.pop(home, {}).get("registration")
-        if row.get("source") == "page" or not at_home:  # placed by hand: as placed
+        if row.get("source") in placed.KEPT_HOME or not at_home:  # as said yes to
             at_home = row["registration"]
         at = [(home, at_home, 0.0)]
         at += sorted(
@@ -179,6 +179,7 @@ def build3d(
                 "shown": where,
                 **_cut(kept, me),
                 **{k: row[k] for k in ("status", *placed.NOTES)},
+                "pin_approx": me.pin_approx,
             }
         )
     ways = panoramas.links(pictures)

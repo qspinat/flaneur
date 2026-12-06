@@ -8,6 +8,8 @@ from flaneur import bridging, match, placing, registration
 
 CHECKED, NEAR, AUTOMATIC = "checked", "near", "automatic"  # said yes or placed by hand; near
 MATCHED, CHAINED = "match", "chain"  # placed against today's panoramas; from old photos placed
+PAGE, PRINT = "page", "print"  # placed by hand; by a print proposed the user said yes to
+KEPT_HOME = (PAGE, PRINT)  # their home as said yes to: never fitted again, nothing proposed
 TRUSTED_SHARE = 0.5  # of a placement's sightings by sure panoramas: under it, it says so
 NOTES = ("unchecked_area", "proposed_marks", "unsure_sources")  # what one not seen yet may say
 
@@ -22,7 +24,7 @@ def status_of(verdict: str | None) -> str | None:
 
 @dataclass(frozen=True)
 class Placed:
-    """A photo placed: how sure (`status`), by whom (`source`: "page", MATCHED, CHAINED), its
+    """A photo placed: how sure (`status`), by whom (`source`: PAGE, PRINT, MATCHED, CHAINED), its
     registration in a panorama as the placing page writes them (none: on the map only), the
     image it was placed on (`inputs`, its hash), shown the other way round (`flipped`); for one
     placed automatically and not seen yet (match's: a chained one is listed once said yes to),
@@ -68,14 +70,19 @@ def build(
     far: set[str],
     matched: dict[str, Matched],
     register: Callable[[dict[str, dict]], dict[str, dict | None]],
+    printed: dict[str, dict] | None = None,
 ) -> dict[str, Placed]:
     """The photos placed: by the placing page's `answers` (on the image each has now), checked;
-    else by match, with the user's word, unless answered `far` (no panorama sees it) or
-    refused; those of match registered (`register`: see cli._registrations) once chosen."""
+    else by a print proposed the user said yes to (`printed`: its registration and the image
+    it was made on, see cli._printed_now), checked, the way round it is; else by match, with
+    the user's word, unless answered `far` (no panorama sees it) or refused; those of match
+    registered (`register`: see cli._registrations) once chosen."""
     found = {
-        k: Placed(k, CHECKED, "page", a["registration"], a["inputs"], flipped=a["flipped"])
+        k: Placed(k, CHECKED, PAGE, a["registration"], a["inputs"], flipped=a["flipped"])
         for k, a in answers.items()
     }
+    for k, p in (printed or {}).items():
+        found.setdefault(k, Placed(k, CHECKED, PRINT, p["registration"], p["inputs"]))
     kept = {
         k: (m, status)
         for k, m in matched.items()

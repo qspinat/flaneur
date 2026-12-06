@@ -467,3 +467,59 @@ def test_a_home_print_is_shown_only_while_it_holds(tmp_path, monkeypatch):
 
     assert set(holding) == {PHOTO} and holding[PHOTO]["flipped"] is False
     assert cli._home_prints() == {}
+
+
+# --- a print said yes to: the photo placed by it -------------------------------------------------
+
+
+def _said_yes_to_print(tmp_path, monkeypatch) -> dict:
+    """The photo's print proposed, then said yes to; its row as proposed."""
+    _two(tmp_path, monkeypatch)
+    cli.propose_prints()
+    row = _proposed()[PHOTO]
+    yes = {
+        "photo_id": PHOTO,
+        "made": row["made"],
+        "print": cli.placing.print_key(row["registration"]),
+        "panorama": row["panorama"],
+        "answer": "yes",
+    }
+    _rows(cli.PRINT_ANSWERS, [yes])
+    return row
+
+
+def test_a_print_said_yes_to_places_its_photo_until_a_later_no(tmp_path, monkeypatch):
+    row = _said_yes_to_print(tmp_path, monkeypatch)
+
+    placed = cli._placed_photos(write=True)
+    shown = placed[PHOTO].for_scene()  # as the 3D walk, the export and porter take it
+    yes = json.loads(cli.PRINT_ANSWERS.read_text())
+    _rows(cli.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
+
+    assert (placed[PHOTO].source, placed[PHOTO].registration) == ("print", row["registration"])
+    assert shown["source"] == "print" and not shown["flipped"]
+    assert not cli.PLACINGS.exists()  # never the placing page's answer
+    assert PHOTO not in cli._placed_photos()  # gone from the 3D walk, its copies with it
+
+
+def test_a_print_said_yes_to_no_longer_holds_once_the_photo_changed(tmp_path, monkeypatch):
+    _said_yes_to_print(tmp_path, monkeypatch)
+    before = set(cli._printed_now())
+    _image(seed=1)  # cropped otherwise since: its matches, its print made from another image
+
+    assert before == {PHOTO} and cli._printed_now() == {}
+
+
+@pytest.mark.parametrize("camera_said_yes", [False, True])
+def test_the_photographer_stands_at_the_print_s_panorama_unless_a_camera_was_said_yes_to(
+    tmp_path, monkeypatch, camera_said_yes
+):
+    row = _said_yes_to_print(tmp_path, monkeypatch)
+    camera = SimpleNamespace(x=30.0, y=40.0, heading=12.0)
+    monkeypatch.setattr(cli, "_confirmed", lambda: {PHOTO: camera} if camera_said_yes else {})
+
+    pins, approx = cli._pins()
+
+    heading = 12.0 if camera_said_yes else row["registration"]["view"]["heading"]
+    assert pins[PHOTO]["heading"] == heading
+    assert approx == (set() if camera_said_yes else {PHOTO})

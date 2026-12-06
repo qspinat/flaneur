@@ -69,7 +69,7 @@ def _matched(verdict=None, area_checked=True, marks=None, unsure=False) -> place
     return placed.Matched({"x": 0.0}, verdict, "img", area_checked, marks, unsure)
 
 
-def _build(matched, answers=None, far=frozenset(), registered=None):
+def _build(matched, answers=None, far=frozenset(), registered=None, printed=None):
     """The list from `matched` placements of match, the page's `answers`, those answered
     `far`; each registered in panorama "p" (the photos asked to register noted in
     `registered`)."""
@@ -79,7 +79,7 @@ def _build(matched, answers=None, far=frozenset(), registered=None):
             registered.update(placements)
         return {k: REG for k in placements}
 
-    return placed.build(answers or {}, set(far), matched, register)
+    return placed.build(answers or {}, set(far), matched, register, printed or {})
 
 
 def test_a_yes_is_checked_a_near_is_near_an_unseen_one_is_automatic():
@@ -195,3 +195,21 @@ def test_a_chained_placement_is_listed_as_the_chaining_s_not_seen_yet():
 
     assert (found.status, found.source) == (placed.AUTOMATIC, "chain")
     assert found.unchecked_area  # its area's chaining check not passed: said so
+
+
+def test_a_print_said_yes_to_places_its_photo_checked_before_match_and_after_the_page():
+    print_ = {"registration": {**REG, "panorama": "r"}, "inputs": "img"}
+    answer = {"registration": {**REG, "panorama": "q"}, "inputs": "img", "flipped": True}
+
+    found = _build(
+        {"x": _matched("yes"), "y": _matched()},
+        answers={"y": answer},
+        printed={"x": print_, "y": print_, "z": print_},
+    )
+
+    assert {k: (p.source, p.registration["panorama"]) for k, p in found.items()} == {
+        "x": (placed.PRINT, "r"),  # its camera's pin aside (see cli._walk)
+        "y": (placed.PAGE, "q"),
+        "z": (placed.PRINT, "r"),
+    }
+    assert (found["z"].status, found["z"].flipped) == (placed.CHECKED, False)

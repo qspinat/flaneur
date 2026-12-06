@@ -390,3 +390,19 @@ def test_seeds_images_are_written_again_each_time_and_others_removed(tmp_path):
     assert there == 1
     assert not (out / export.image_name("pm:old")).exists()
     assert (out / export.image_name("pm:1")).read_bytes() != b"an older crop"
+
+
+def test_a_seed_placed_by_a_print_said_yes_to_is_shown_its_pin_said_approached(tmp_path):
+    conn = two_photos(tmp_path)
+    conn.execute("UPDATE placements SET confidence = 'seed' WHERE photo_id = 'pm:1'")
+    pilot_dir, reviews = tmp_path / "pilot", tmp_path / "reviews.jsonl"
+    at_panorama = {"pm:1": {"lon": 2.347, "lat": 48.853, "heading": 100}}  # toward the print
+
+    walk = export.build(
+        conn, pilot_dir, export.photos(conn, pilot_dir, reviews, at_panorama, approx={"pm:1"})
+    )
+
+    me = {w.id: w for w in walk}["pm:1"]
+    assert (me.lon, me.heading, me.pin_approx) == (2.347, 100, True)
+    assert not me.moved_by_review  # today's picture judged as for any camera found
+    assert me.for_site()["pin_approx"] is True and not {w.id: w for w in walk}["pm:2"].pin_approx

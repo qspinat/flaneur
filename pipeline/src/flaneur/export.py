@@ -15,7 +15,7 @@ Links (thresholds fixed in the design before looking at the result):
 import json
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Set
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, astuple, dataclass, field
 from pathlib import Path
@@ -104,6 +104,7 @@ class WalkPhoto:
     no_3d: bool = False  # no panorama sees it (answered so on the placing page)
     # only a start (placements.SEED): matched, not shown until its camera is confirmed
     seeded: bool = False
+    pin_approx: bool = False  # its photographer's place only approached (a print's panorama)
     image: str | None = None  # path of the exported image, relative to the data folder
     # each size's width as written, by its side
     widths: dict[int, int] = field(default_factory=dict)
@@ -155,6 +156,7 @@ class WalkPhoto:
             "in_3d": self.in_3d,
             "no_3d": self.no_3d,
             "flipped": self.flipped,
+            "pin_approx": self.pin_approx,
         }
 
 
@@ -191,13 +193,16 @@ def photos(
     reviews_path: Path,
     situated: dict[str, dict] | None = None,
     placed: dict[str, dict] | None = None,
+    approx: Set[str] = frozenset(),
 ) -> list[WalkPhoto]:
     """The walk's photos, with the last decision of the review applied: a photo judged not a
     street view is left out, a confirmed or fixed one takes the reviewed place and direction;
     the others take the place where their camera was found against today's panoramas
     (`situated`: lon, lat, heading; see flaneur.match), else the proposed placement. A place
     set on the placing page (`placed`: lon, lat, heading, at, by print; on any print of the
-    negative) wins over a review made before it."""
+    negative) wins over a review made before it. A place `situated` only approached (`approx`:
+    a print's panorama, the photographer elsewhere) says so; today's picture is chosen as for
+    any camera found (not a place set by hand)."""
     situated, placed = situated or {}, placed or {}
     negatives = dedup.negatives(conn)
     decisions = review.decisions_by_photo(reviews_path, negatives)
@@ -248,6 +253,7 @@ def photos(
                 moved_by_review=bool(by_hand) and _moved(r, by_hand),
                 flipped=flipped,
                 seeded=seeded,
+                pin_approx=place is found and r["photo_id"] in approx,
             )
         )
     return walk

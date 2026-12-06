@@ -190,3 +190,21 @@ def test_a_photo_placed_by_hand_is_shown_at_home_as_placed_whatever_its_print():
 
     home, copy = built["photos"][0]["shown"]
     assert home["registration"] == REG and copy["panorama"] == "p2"
+
+
+def test_a_photo_placed_by_a_print_said_yes_to_is_shown_at_home_as_said_yes_to():
+    built, _ = _build(
+        {"pm:1": _row(source="print")}, {"pm:1": {"p1": _print("p1", 0.0), "p2": _print("p2", 7.4)}}
+    )
+
+    home, copy = built["photos"][0]["shown"]
+    assert home["registration"] == REG and copy["panorama"] == "p2"
+
+
+def test_a_photo_says_whether_its_photographer_s_place_is_only_approached():
+    walk = replace(_photo("pm:1"), pin_approx=True)
+    pictures = [_picture("p1", 2.3466)]
+
+    built, _ = scene.build3d(pictures, {"pm:1": _row(source="print")}, {}, [walk])
+
+    assert built["photos"][0]["pin_approx"] is True

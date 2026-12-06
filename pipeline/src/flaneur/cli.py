@@ -285,9 +285,27 @@ def _placing_answers(
 
 def _walk(conn, places: dict[str, dict] | None = None) -> list[export.WalkPhoto]:
     """The walk's photos where each is best known now: the placing page (`places`, else read),
-    the review, a match confirmed, the caption."""
+    the review, a match confirmed or a print said yes to (see _pins), the caption."""
     places = _placing_answers()[0] if places is None else places
-    return export.photos(conn, DATA / "pilot", REVIEWS, _places(_confirmed()), places)
+    pins, approx = _pins()
+    return export.photos(conn, DATA / "pilot", REVIEWS, pins, places, approx)
+
+
+def _pins() -> tuple[dict[str, dict], set[str]]:
+    """Where the photographer of each photo placed stood, for the photo walk (lon, lat,
+    heading): a camera said yes to; else, for a photo placed by a print said yes to (see
+    _printed_now), its panorama's place, looking toward the print, only approached (the second
+    set: the photographer stood elsewhere)."""
+    cameras = _places(_confirmed())
+    printed = {k: p for k, p in _printed_now().items() if k not in cameras}
+    spheres = _spheres_now().spheres if printed else {}
+    at_print = {}
+    for k, p in printed.items():
+        r = p["registration"]
+        if (sphere := spheres.get(r["panorama"])) is not None:
+            lon, lat = to_degrees(Point(sphere.x, sphere.y)).coords[0]
+            at_print[k] = {"lon": lon, "lat": lat, "heading": r["view"]["heading"]}
+    return cameras | at_print, set(at_print)
 
 
 def _on_image_now(placed: dict[str, dict]) -> dict[str, dict]:
@@ -3904,7 +3922,7 @@ def _placed_photos(write: bool = False, answering: tuple | None = None) -> dict[
     for k, c in _chained_said_yes(scenes, judged).items():  # the others: proposed only
         if k not in matched or matched[k].verdict != "yes":  # a yes wins over a placement not
             matched[k] = weighed(k, c)  # said yes to (see _chained_wins)
-    found = placed.build(_on_image_now(answers), far, matched, _registrations)
+    found = placed.build(_on_image_now(answers), far, matched, _registrations, _printed_now())
     rows = {k: asdict(p) for k, p in found.items()}
     if write and rows != register.load(PLACED_PHOTOS):
         write_json(PLACED_PHOTOS, rows)
@@ -5029,7 +5047,9 @@ def _print_in(
     if m is not None:
         view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
         found = registration.of(sphere.id, m, view, axes)
-    if where["home"] and photo.row.get("source") == "page":  # the walk keeps the hand's
+    if where["home"] and photo.row.get("source") == placed.PRINT:  # as said yes to: kept
+        return {"registration": None, **row, "why": "tirage dit oui"}
+    if where["home"] and photo.row.get("source") == placed.PAGE:  # the walk keeps the hand's
         try:
             proposed = found and _proposed(photo, scan, cut, sphere, found)
         except Exception as error:  # the proposal alone left out: the copies fitted all the same
@@ -5241,6 +5261,32 @@ def _proposal_made(
     was made from, none without one), its image, what its plate is cut by and the code."""
     seen = [inputs if observed[m] is not None else None for m in MATCHERS]
     return _digest([seen, _image(photo_id), cut_by, _proposals_code()])
+
+
+def _printed_now() -> dict[str, dict]:
+    """The photos placed by a print said yes to: the last answer on the photo a yes to the
+    print proposed now (PRINT_PROPOSALS, see confirming.holds), made from what it is made from
+    now (its observations, image and plate: see _proposal_made); its registration and the
+    image it was made on."""
+    proposals, scenes = register.load(PRINT_PROPOSALS), _scenes_now()
+    stores = {m: chain.Store(MATCHERS[m].photos, None) for m in MATCHERS}
+    cuts, framings = _plate_cuts(), _framings()
+    found = {}
+    for k, said in _Judged(PRINT_ANSWERS).by_photo.items():
+        row, last = proposals.get(k) or {}, said[-1]
+        if last.get("answer") != "yes" or not row.get("registration") or k not in scenes:
+            continue
+        if not _exported(k).exists():
+            continue
+        inputs = _inputs(scenes[k], k)
+        observed = {m: store.observed(k, inputs) for m, store in stores.items()}
+        cut_by = (*framings.get(k, (None, None)), cuts.get(k))
+        made = _proposal_made(k, inputs, observed, cut_by)
+        if row["made"] == made and confirming.holds(
+            last, {"made": made, "key": placing.print_key(row["registration"])}
+        ):
+            found[k] = {"registration": row["registration"], "inputs": _image(k)}
+    return found
 
 
 def _said_yes(photo: _Unplaced, before: dict) -> bool:
