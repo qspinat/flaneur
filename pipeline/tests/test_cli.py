@@ -2547,8 +2547,13 @@ def test_no_night_step_loading_a_model_starts_after_the_hour():
     cli._run_night(2.5 * 3600.0, run=run, clock=lambda: clock[0])
 
     steps = [step for step, _ in ran]
-    # stopped at the hour; then the prints fitted (no model), and the light
-    assert steps == [*_args(cli.NIGHT_STEPS[:3]), ("tirages",), ("mettre-a-jour",)]
+    # stopped at the hour; then the prints fitted and proposed (no model), and the light
+    assert steps == [
+        *_args(cli.NIGHT_STEPS[:3]),
+        ("tirages",),
+        ("propositions",),
+        ("mettre-a-jour",),
+    ]
     assert ran[2][1] == pytest.approx(0.5 * 3600.0)  # the third may run until the hour only
 
 
@@ -2576,10 +2581,10 @@ def test_after_the_hour_only_the_steps_loading_no_model_run(monkeypatch):
     ]
 
 
-def test_the_night_s_steps_loading_no_model_are_the_survey_and_the_prints_fitted():
+def test_the_night_s_steps_loading_no_model_are_the_survey_and_the_prints():
     free = _args(step for step in cli.NIGHT_STEPS if not step.model)
 
-    assert free == [("releve",), ("tirages",)]  # porter and chaining load a matcher
+    assert free == [("releve",), ("tirages",), ("propositions",)]  # porter, chaining: a matcher
 
 
 def test_every_night_step_runs_with_models_offline(monkeypatch):

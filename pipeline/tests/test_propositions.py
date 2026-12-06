@@ -1,0 +1,302 @@
+"""The prints proposed for the photos not drawn in 3D (`flaneur propositions`): the panorama where
+most of a photo's details agree, as the measure counted them, and the print fitted there."""
+
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from test_tirages import PHOTO, SIZE, _deg, _image, _registration, _sphere, _uv
+
+from flaneur import chain, cli, match, print_proposals, registration
+
+SCENE = "s"
+
+
+def _world(tmp_path, monkeypatch, spheres, shown=None):
+    """The panoramas `spheres` (at hand, as levelled), the photo in the walk, its image
+    exported, `shown` the photos drawn in 3D."""
+    for name, value in {
+        "_shown_in_3d": lambda answering=None: shown or {},
+        "_lined_up": lambda pictures: [],
+        "_panoramas": lambda pictures, heights: spheres,
+        "_scenes_now": lambda: {PHOTO: SCENE},
+    }.items():
+        monkeypatch.setattr(cli, name, value)
+    for m in cli.MATCHERS:
+        kept = tmp_path / "data" / "raw" / f"photos_{m}"
+        monkeypatch.setitem(cli.MATCHERS, m, cli.MATCHERS[m]._replace(photos=kept, views=kept))
+    monkeypatch.setattr(cli.db, "connect", lambda path: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(cli.panoramas, "load", lambda conn: [])
+    _image()
+
+
+def _observed(seen: dict) -> match.Observed:
+    """The photo's details seen in panoramas (`seen`: {panorama: (registration, sphere, uv)}),
+    their rays in the world, as match keeps them."""
+    h, w = SIZE
+    pixels, sources, directions = [], [], []
+    for panorama, (r, sphere, uv) in seen.items():
+        pixels.append(uv * [w, h])
+        directions.append(registration.directions(r, uv) @ sphere.axes)  # own = axes @ world
+        sources += [panorama] * len(uv)
+    n = len(sources)
+    rays = match.Rays(
+        np.arange(n),
+        np.array(sources, object),
+        np.zeros((n, 3)),
+        np.vstack(directions),
+        np.full((n, 3), np.nan),
+        np.full((n, 6), np.nan),
+    )
+    return match.Observed(np.vstack(pixels), SIZE, rays)
+
+
+def _seen(matcher: str, seen: dict, inputs: str | None = None) -> None:
+    """A matcher's observation of the photo kept, made from `inputs` (by default its own now)."""
+    store = chain.Store(cli.MATCHERS[matcher].photos, None)
+    store.save_observed(PHOTO, inputs or cli._inputs(SCENE, PHOTO), _observed(seen))
+
+
+def _at(sphere, n: tuple[int, int], **turned) -> tuple:
+    """The photo seen in `sphere`, n[0] × n[1] of its details."""
+    return _registration(sphere, **turned), sphere, _uv(n)
+
+
+def _proposed(path=None) -> dict:
+    return json.loads((path or cli.PRINT_PROPOSALS).read_text())
+
+
+def _rows(path, rows: list[dict]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("".join(json.dumps(row) + "\n" for row in rows))
+
+
+def _two(tmp_path, monkeypatch, far=(10.0, 0.0)):
+    """Panoramas "a" (at the origin, 60 agreeing) and "b" (at `far`, 90 agreeing), LoMa-G's."""
+    a, b = _sphere(tmp_path, "a"), _sphere(tmp_path, "b", azimuth=40.0, at=far)
+    _world(tmp_path, monkeypatch, [a, b])
+    _seen(cli.LOMAG, {"a": _at(a, (10, 6)), "b": _at(b, (10, 9), heading=60.0)})
+    return a, b
+
+
+# --- the count ---------------------------------------------------------------------------------
+
+
+def test_a_panorama_s_count_is_its_pairs_agreeing_on_one_homography_old_photos_aside(tmp_path):
+    a, b = _sphere(tmp_path, "a"), _sphere(tmp_path, "b", azimuth=40.0)
+    r = _registration(a)
+    uv = _uv((10, 8))
+    seen = {"a": (r, a, uv), "b": (_registration(b), b, _uv((3, 1))), "photo:pm:2": (r, a, uv)}
+
+    counts = print_proposals.agreeing(_observed(seen))
+
+    assert counts == {"a": 80, "b": 0}  # b: 3 pairs, under LEAST
+
+
+@pytest.mark.parametrize(
+    ("counts", "allowed", "best"),
+    [
+        ([{"a": 60, "b": 70}, {"a": 80}], set("ab"), ("a", 80)),  # the larger matcher's
+        ([{"b": 60}, {"a": 60}], set("ab"), ("a", 60)),  # a tie: the first id
+        ([{"a": 60, "b": 70}, {"a": 80}], {"b"}, ("b", 70)),
+        ([{"a": 60}], set(), ("", 0)),
+    ],
+)
+def test_the_best_panorama_is_the_one_allowed_with_most_pairs_of_either_matcher(
+    counts, allowed, best
+):
+    assert print_proposals.best(counts, allowed.__contains__) == best
+
+
+# --- propositions -------------------------------------------------------------------------------
+
+
+def test_the_print_proposed_is_the_photo_as_seen_from_the_panorama_counted_best(
+    tmp_path, monkeypatch
+):
+    a, b = _sphere(tmp_path, "a"), _sphere(tmp_path, "b", azimuth=40.0, at=(10.0, 0.0))
+    _world(tmp_path, monkeypatch, [a, b])
+    at_a = _at(a, (10, 6))
+    _seen(cli.LOMAG, {"a": at_a, "b": _at(b, (10, 7), heading=60.0)})
+    _seen(cli.DISK, {"a": _at(a, (10, 8))})  # DISK's more on a: 80 there
+
+    cli.propose_prints()
+
+    found = _proposed()[PHOTO]
+    assert (found["panorama"], found["agree"]) == ("a", 80)
+    r = registration.from_json(found["registration"])
+    true = at_a[0]
+    assert _deg(registration.directions(r, _uv()), registration.directions(true, _uv())).max() < 0.1
+    assert print_proposals.FOV_MIN <= found["view"]["fov"] <= print_proposals.FOV_MAX
+    assert found["view"] == {k: getattr(r.view, k) for k in ("heading", "pitch", "fov")}
+
+
+def test_no_print_is_proposed_under_k_pairs_agreeing_and_it_says_why(tmp_path, monkeypatch):
+    a = _sphere(tmp_path, "a")
+    _world(tmp_path, monkeypatch, [a])
+    _seen(cli.LOMAG, {"a": _at(a, (7, 7))})  # 49
+
+    cli.propose_prints()
+
+    found = _proposed()[PHOTO]
+    assert "registration" not in found and "49" in found["why"] and "50" in found["why"]
+
+
+def test_an_observation_made_from_other_inputs_is_not_read(tmp_path, monkeypatch):
+    a, b = _sphere(tmp_path, "a"), _sphere(tmp_path, "b", azimuth=40.0)
+    _world(tmp_path, monkeypatch, [a, b])
+    _seen(cli.LOMAG, {"b": _at(b, (10, 9), heading=60.0)}, inputs="t:old")  # matched before
+    _seen(cli.DISK, {"a": _at(a, (10, 6))})
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO]["panorama"] == "a"
+
+
+def _placed_at(x: float, verdicts: list[str]) -> None:
+    """The photo placed by match with a camera at (x, 0), the user's `verdicts` on it."""
+    inputs = f"{SCENE}:{cli._image(PHOTO)}"
+    camera = {"x": x, "y": 0.0, "heading": 90.0}
+    cli.write_json(cli.MATCHES, {PHOTO: {"inputs": inputs, **camera, "fov": 60.0, "horizon": 0.5}})
+    _rows(
+        cli.ANCHORS,
+        [{"photo_id": PHOTO, "verdict": v, "inputs": inputs, "camera": camera} for v in verdicts],
+    )
+
+
+def test_a_photo_said_near_is_proposed_only_within_25_m_of_its_camera(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch, far=(100.0, 0.0))
+    cli.propose_prints()
+    before = _proposed()[PHOTO]["panorama"]
+    _placed_at(20.0, ["near"])  # a in reach, b not
+
+    cli.propose_prints()
+
+    assert before == "b" and _proposed()[PHOTO]["panorama"] == "a"
+
+
+@pytest.mark.parametrize(
+    ("verdicts", "panorama"),
+    [(["no"], "a"), (["no", "near"], "b")],  # the last word on that camera holds
+)
+def test_no_panorama_within_25_m_of_a_camera_said_no_last_is_proposed(
+    tmp_path, monkeypatch, verdicts, panorama
+):
+    _two(tmp_path, monkeypatch, far=(100.0, 0.0))
+    _placed_at(110.0, verdicts)
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO]["panorama"] == panorama
+
+
+def test_a_camera_said_no_then_near_once_found_again_from_other_panoramas_is_not_refused(
+    tmp_path, monkeypatch
+):
+    _two(tmp_path, monkeypatch, far=(100.0, 0.0))
+    camera = {"x": 110.0, "y": 0.0, "heading": 90.0}
+    whole = {**camera, "fov": 60.0, "horizon": 0.5, "above_street": 2.4}
+    _rows(
+        cli.ANCHORS,
+        [
+            {"photo_id": PHOTO, "verdict": "no", "inputs": "t:i", "camera": camera},
+            {"photo_id": PHOTO, "verdict": "near", "inputs": "u:i", "camera": whole},
+        ],
+    )
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO]["panorama"] == "b"
+
+
+def test_a_print_said_no_is_not_proposed_again_until_what_it_is_made_from_changes(
+    tmp_path, monkeypatch
+):
+    _two(tmp_path, monkeypatch)
+    cli.propose_prints()
+    first = _proposed()[PHOTO]
+    no = {"photo_id": PHOTO, "made": first["made"], "answer": "no", "panorama": "b"}
+    _rows(cli.PRINT_ANSWERS, [no])
+
+    cli.propose_prints()
+    refused = _proposed()[PHOTO]
+    _rows(cli.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 8}])  # cut otherwise
+    cli.propose_prints()
+
+    assert (first["panorama"], refused["panorama"]) == ("b", "a")
+    assert _proposed()[PHOTO]["panorama"] == "b"
+
+
+def test_a_photo_whose_print_was_said_yes_to_is_not_proposed_while_it_holds(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch)
+    cli.propose_prints()
+    made = _proposed()[PHOTO]["made"]
+    yes = {"photo_id": PHOTO, "made": made, "answer": "yes", "panorama": "b"}
+    _rows(cli.PRINT_ANSWERS, [{**yes, "answer": "no"}, yes])  # the last answer holds
+
+    cli.propose_prints()
+
+    assert PHOTO not in _proposed()
+
+
+def test_a_photo_drawn_in_3d_is_not_proposed(tmp_path, monkeypatch):
+    a = _sphere(tmp_path, "a")
+    _world(tmp_path, monkeypatch, [a], shown={PHOTO: {}})
+    _seen(cli.LOMAG, {"a": _at(a, (10, 6))})
+
+    cli.propose_prints()
+
+    assert _proposed() == {}
+
+
+def test_a_print_leaning_too_far_is_not_proposed_and_says_why(tmp_path, monkeypatch):
+    a = _sphere(tmp_path, "a")
+    _world(tmp_path, monkeypatch, [a])
+    _seen(cli.LOMAG, {"a": _at(a, (10, 6), roll=20.0)})
+
+    cli.propose_prints()
+
+    found = _proposed()[PHOTO]
+    assert "registration" not in found and "penche" in found["why"]
+
+
+def test_a_print_folding_is_not_proposed_and_says_why(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch)
+    monkeypatch.setattr(cli.prints, "fit_print", lambda *a: None)
+
+    cli.propose_prints()
+
+    assert "replie" in _proposed()[PHOTO]["why"]
+
+
+def test_a_plate_with_too_few_points_has_no_print_proposed(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch)
+    _rows(cli.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 790}])  # no detail left
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO]["why"] == "0 points sur le tirage"
+
+
+def test_a_proposal_is_made_again_only_when_what_it_is_made_from_changes(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch)
+    fitted = []
+    fit = cli.prints.fit_print
+    monkeypatch.setattr(cli.prints, "fit_print", lambda *a: fitted.append(1) or fit(*a))
+
+    cli.propose_prints()
+    cli.propose_prints()  # nothing changed
+    _rows(cli.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 8}])
+    cli.propose_prints()
+
+    assert len(fitted) == 2
+
+
+def test_proposals_are_written_where_asked(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch)
+
+    cli.propose_prints(sortie=tmp_path / "essai.json")
+
+    assert _proposed(tmp_path / "essai.json")[PHOTO]["panorama"] == "b"
+    assert not cli.PRINT_PROPOSALS.exists()
