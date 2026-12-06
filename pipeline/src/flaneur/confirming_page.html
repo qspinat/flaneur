@@ -710,8 +710,22 @@ function answerPrint(answer, reason = null) {
     if (isPrint(p)) { p.answer = answer; p.why = reason; open(at + 1); return; }
     p.print.answer = answer;
     closeReasons();
-    $('state').textContent = `Tirage ${answer === 'yes' ? 'pris' : 'pas pris'}${reason ? ` (${labelOf(reason)})` : ''}.`;
+    afterAnswer(p);
   });
+}
+// a camera with a print proposed beside it is answered twice: the photo stays until both are,
+// on the view of the answer still to give (S passes on)
+function afterAnswer(p) {
+  const printLeft = proposal(p) && !p.print.answer;
+  if (!printLeft && p.verdict) { open(at + 1); return; }
+  if (printLeft) {
+    show('print');
+    $('state').textContent = 'Caméra jugée. Le tirage proposé à côté : G le prendre, R non (S passe).';
+  } else {
+    view = 'today';
+    showToday();
+    $('state').textContent = 'Tirage répondu. La caméra : Entrée, P ou X (S passe).';
+  }
 }
 function judge(verdict, reason = null) {
   const p = photos[at];
@@ -719,7 +733,7 @@ function judge(verdict, reason = null) {
   if (isPrint(p)) { answerPrint(verdict, reason); return; }
   if (backToCamera()) return;
   const body = { photo_id: p.id, verdict, reason, seconds: secondsShown(), view: viewShown() };
-  submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; open(at + 1); });
+  submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; closeReasons(); afterAnswer(p); });
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));

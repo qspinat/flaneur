@@ -321,6 +321,17 @@ def test_the_page_served_answers_prints_with_their_own_keys(tmp_path, ask):
     assert all(f" {key}: " in keys for key in ("t", "a", "u", "g", "r"))
 
 
+def test_a_camera_with_a_print_proposed_waits_for_both_answers_before_the_next_photo(tmp_path, ask):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    after = html[html.index("function afterAnswer(") : html.index("function afterAnswer(") + 600]
+    assert "open(at + 1)" in after and "show('print')" in after  # the print still to answer
+    for answered in ("function judge(", "function answerPrint("):
+        body = html[html.index(answered) : html.index(answered) + 700]
+        assert "afterAnswer(p)" in body  # neither answer leaves the other one unasked
+
+
 def test_an_answer_holds_for_the_print_it_was_given_to():
     said = {"answer": "no", "made": "m1", "print": ["p1", 0.1]}
 
