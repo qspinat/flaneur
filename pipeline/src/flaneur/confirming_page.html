@@ -240,6 +240,7 @@ let photos = [], at = 0, shownAt = 0, saving = false, prefetched = null;
 // what the pictures show, one view at a time: today alone, the photo's outlines on it, those
 // outlines where today's view sees them (parallax), or the pairs side by side
 let view = 'today';
+let cameraView = 'today';  // the last view a camera was looked at in: back to it from its print
 // today's view from the panorama next to the camera (the server's choice), or from its source
 let fromSource = false;
 const viewQuery = (source = fromSource) => (source ? '?from=source' : '');
@@ -319,6 +320,7 @@ function drag(e) {
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
 function showToday() {
+  if (!PRINT_PARTS.has(view)) cameraView = view;
   const BUTTON = { outlines: 'outlines', parallax: 'parallax', pairing: 'pairs', ...PRINT_VIEWS };
   for (const [id, shows] of Object.entries(BUTTON)) $(id).setAttribute('aria-pressed', String(view === shows));
   $('pictures').classList.toggle('pairs', view === 'pairs');
@@ -644,7 +646,7 @@ function open(n) {
     $('old').src = frameOf(p, 'old');
     fromSource = false;  // each photo opens on the panorama next to its camera
     if (printItem) view = 'print';  // a print item opens on its print
-    else if (PRINT_PARTS.has(view)) view = 'today';  // a camera, on its view
+    else if (PRINT_PARTS.has(view)) view = cameraView;  // a camera, on the view it is judged in
     showToday();
     redraw(p);
   }
@@ -682,7 +684,9 @@ async function post(path, body) {
 // (a print item has no « today » frame: Space shows nothing else there)
 const viewShown = () => (!isPrint(photos[at]) && $('frame').classList.contains('today') && view !== 'pairs' ? 'today' : view);
 // a camera is judged on its own views, never on its print's: there, back to them first
-const toCamera = () => { view = 'today'; showToday(); };
+const toCamera = () => { view = cameraView; showToday(); };
+// a camera judged, its print proposed beside it still to answer
+const printWaiting = (p) => !!(proposal(p) && !p.print.answer && p.verdict);
 function backToCamera() {
   const p = photos[at];
   if (!p || isPrint(p) || !PRINT_PARTS.has(view)) return false;
@@ -717,11 +721,14 @@ function answerPrint(answer, reason = null) {
 // on the view of the answer still to give (S passes on)
 function afterAnswer(p) {
   closeReasons();
-  if (proposal(p) && !p.print.answer) {
+  progress();
+  if (printWaiting(p)) {
+    shownAt = performance.now();  // the second answer timed apart
     view = 'print';
     showToday();
-    $('state').textContent = 'Caméra jugée. Le tirage proposé à côté : G le prendre, R non (S passe).';
+    $('state').textContent = 'Caméra jugée. Le tirage proposé à côté : Entrée ou G le prendre, X ou R non (S passe).';
   } else if (!p.verdict) {
+    shownAt = performance.now();
     toCamera();
     $('state').textContent = 'Tirage répondu. La caméra : Entrée, P ou X (S passe).';
   } else open(at + 1);
@@ -730,19 +737,21 @@ function judge(verdict, reason = null) {
   const p = photos[at];
   if (!p) return;
   if (isPrint(p)) { answerPrint(verdict, reason); return; }
+  if (printWaiting(p) && PRINT_PARTS.has(view)) { if (verdict !== 'near') answerPrint(verdict, reason); return; }
   if (backToCamera()) return;
   const body = { photo_id: p.id, verdict, reason, seconds: secondsShown(), view: viewShown() };
   submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; afterAnswer(p); });
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));
-$('no').addEventListener('click', () => backToCamera() || openReasons());
+const sayNoKey = () => (printWaiting(photos[at]) && PRINT_PARTS.has(view) ? leavePrint() : backToCamera() || openReasons());
+$('no').addEventListener('click', sayNoKey);
 $('no-plain').addEventListener('click', () => onReason(null));
 $('take').addEventListener('click', () => answerPrint('yes'));
 $('leave').addEventListener('click', leavePrint);
 $('skip').addEventListener('click', () => open(at + 1));  // nothing written: a verdict given stays
 const KEYS = {
-  Enter: () => judge('yes'), p: () => judge('near'), x: () => backToCamera() || openReasons(), s: () => open(at + 1),
+  Enter: () => judge('yes'), p: () => judge('near'), x: sayNoKey, s: () => open(at + 1),
   t: () => show('print'), a: () => show('bare'), u: () => show('old'),
   g: () => { if (proposal(photos[at])) answerPrint('yes'); },
   r: leavePrint,
