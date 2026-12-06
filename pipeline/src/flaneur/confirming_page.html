@@ -323,7 +323,7 @@
   <button id="help-close" class="quiet-button" aria-label="Fermer l'aide"><kbd>Échap</kbd> Fermer</button>
   <h2 id="help-title">Touches et aide</h2>
   <p class="keys" id="print-help"><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui (ou <kbd>Espace</kbd> enfoncé) · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante. La photo ancienne reste en vignette dans un coin du tirage et de la vue d'aujourd'hui.</p>
-  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Une fois la caméra jugée, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage proposé.</p>
+  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Sur les vues d'un tirage proposé pas encore répondu, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage ; la caméra se juge sur ses propres vues.</p>
   <p class="keys" id="camera-more">La photo est posée sur la vue d'aujourd'hui prise du panorama placé par COLMAP le plus proche de sa caméra quand il l'est nettement plus que ceux qui ont servi à la placer (sinon de l'un d'eux), cadrée comme sa caméra : glissez pour passer de l'une à l'autre. Les plaques disent à combien de mètres de la caméra se tient le panorama ; l'autre plaque (ou V) montre la vue de l'autre. Le panorama ne se tient pas où se tenait le photographe (voir le plan) : les façades proches se décalent d'autant. L redessine les contours là où la vue d'aujourd'hui voit ce qu'ils montrent, d'après les murs ajustés entre panoramas (sinon BD TOPO) : jugez alors sur les façades encore debout ; un arbre, un réverbère, un bâtiment démoli depuis prennent la distance du mur derrière eux et restent décalés. Oui : les façades, les arêtes et les fuyantes se continuent d'une image à l'autre, la caméra au bon endroit à un mètre près (à quelques mètres du panorama, les façades proches se décalent un peu, les lointaines non). P : les bons bâtiments, mais la caméra à déplacer ou à tourner ; elle sera corrigée plus tard. Un « non » ou un P la retire ; les photos situées à partir d'elle le seront de nouveau sans elle.</p>
   <p class="keys"><kbd>?</kbd> ou <kbd>Échap</kbd> ferme cette aide.</p>
 </dialog>
@@ -344,6 +344,8 @@ function sceneOf(p, source = fromSource) {
     .then((scene) => { if (!scene) delete scenes[key]; return scene; }));  // asked again later
 }
 // the frame /frame/<id>/<part>; Space held on a print: the street bare
+// a print's views (the print, the street without it), not the old photo's own
+const printView = () => PRINT_PARTS.has(view) && view !== 'old';
 const todayPart = () => (view === 'pairs' ? 'today' : view === 'print' && held() ? 'bare' : view);
 // a print proposed with no camera here: its own item, three views of it, answered apart
 const isPrint = (p) => p?.kind === 'print';
@@ -353,7 +355,7 @@ const PRINT_PARTS = new Set(Object.values(PRINT_VIEWS));
 const $ = (id) => document.getElementById(id);
 const metres = (m) => `${m.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`;
 const frameOf = (p, part, source = fromSource) => `/frame/${encodeURIComponent(p.id)}/${part}${part === 'old' ? '' : viewQuery(source)}`;
-// each answer said, for a camera, a print item, or the print proposed beside a judged camera:
+// each answer said, for a camera, a print item, or the print proposed beside a camera:
 // as it is recalled (« Déjà jugée : … »), and on its button, capitalised, a no opening its reasons (…)
 const TEXT = {
   camera: { yes: 'oui, bien placée', near: 'bons bâtiments, caméra à corriger', no: 'non' },
@@ -425,7 +427,7 @@ for (const el of [$('thumb'), $('thumb-show')]) {
 let thumbOff = false;  // put away by a click, for the session
 // on a print's views but the old photo's own, the old photo in a corner (or the tab to bring it back)
 function sayThumb() {
-  const p = photos[at], shows = !!p && PRINT_PARTS.has(view) && view !== 'old';
+  const p = photos[at], shows = !!p && printView();
   $('thumb').hidden = !shows || thumbOff;
   $('thumb-show').hidden = !shows || !thumbOff;
   const url = !$('thumb').hidden && frameOf(p, 'old');
@@ -625,7 +627,7 @@ function sayVantage(v) {
 }
 function sayView(scene) {
   const v = scene?.view, note = $('view-note'), p = photos[at];
-  if (PRINT_PARTS.has(view) && view !== 'old' && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
+  if (printView() && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
     sayVantage(null);
     note.classList.remove('warn');
     const which = p.print.kind === 'proposal' ? 'Tirage proposé' : 'Tirage de la balade';
@@ -808,22 +810,32 @@ const held = () => $('frame').classList.contains('today');  // Space held
 const viewShown = () => (held() && view === 'print' ? 'bare' : held() && !PRINT_PARTS.has(view) && view !== 'pairs' ? 'today' : view);
 // a camera is judged on its own views, never on its print's: there, back to them first
 const toCamera = () => { view = cameraView; showToday(); };
+// a print proposed beside a camera, not answered yet (judged camera or not)
+const printOpen = (p) => !!(proposal(p) && !p.print.answer);
 // a camera judged, its print proposed beside it still to answer
-const printWaiting = (p) => !!(proposal(p) && !p.print.answer && p.verdict);
-// the question asked now: a print item's, or that of the print proposed beside a judged camera
-// once its view is shown (Enter and X answer it then), else the camera's
-const askingPrint = (p) => isPrint(p) || (printWaiting(p) && PRINT_PARTS.has(view));
+const printWaiting = (p) => printOpen(p) && !!p.verdict;
+// on a camera, its print's views
+const onPrint = (p) => !isPrint(p) && printView();
+// on a camera's proposed print, still to answer: the print is asked (Enter and X answer it)
+const printAsked = (p) => printOpen(p) && onPrint(p);
+// the question asked is what the screen shows: a print item's, a proposed print on its views
+// (Enter and X answer it there), else the camera's
+const askingPrint = (p) => isPrint(p) || printAsked(p);
 function sayQuestion() {
   const p = photos[at];
   if (!p) return;
   const ask = askingPrint(p) ? 'print' : 'camera', second = ask === 'print' && !isPrint(p);
   document.body.dataset.ask = ask;
   [$('question').textContent, $('criterion').textContent] = QUESTION[ask];
+  const looked = onPrint(p) && !printOpen(p);  // the print of the walk: looked at, not answered here
   for (const answer of ['yes', 'near', 'no']) {
     const text = TEXT[second ? 'proposal' : ask][answer];
     $(answer).querySelector('.say').textContent = onButton(answer, text);
-    $(answer).hidden = !text;  // P says nothing of a print proposed
+    $(answer).hidden = !text || looked;  // P says nothing of a print proposed
   }
+  if (looked) $('criterion').textContent = proposal(p)
+    ? `Tirage déjà ${p.print.answer === 'yes' ? 'pris' : 'pas pris'} : G ou R pour changer la réponse ; la caméra se juge sur ses vues (O, K).`
+    : 'Ce tirage se regarde ici ; la caméra se juge sur ses vues (O, K).';
   // a camera with a print proposed: its two questions, the one asked now, those answered
   const steps = [[$('step-camera'), !!p.verdict, !second], [$('step-print'), !!proposal(p)?.answer, second]];
   for (const [step, done, now] of steps) {
@@ -848,7 +860,7 @@ function backToCamera() {
   const p = photos[at];
   if (!p || isPrint(p) || !PRINT_PARTS.has(view)) return false;
   toCamera();
-  $('state').textContent = `Revenez à la vue de la caméra pour la juger${proposal(p) ? ' (G ou R répondent au tirage)' : ''}.`;
+  $('state').textContent = `Revenez à la vue de la caméra pour la juger${printOpen(p) ? ' (G ou R répondent au tirage)' : ''}.`;
   return true;
 }
 const secondsShown = () => (performance.now() - shownAt) / 1000;
@@ -894,14 +906,14 @@ function judge(verdict, reason = null) {
   const p = photos[at];
   if (!p) return;
   if (isPrint(p)) { answerPrint(verdict, reason); return; }
-  if (printWaiting(p) && PRINT_PARTS.has(view)) { if (verdict !== 'near') answerPrint(verdict, reason); return; }
+  if (printAsked(p)) { if (verdict === 'near') backToCamera(); else answerPrint(verdict, reason); return; }  // P judges the camera
   if (backToCamera()) return;
   const body = { photo_id: p.id, verdict, reason, seconds: secondsShown(), view: viewShown() };
   submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; afterAnswer(p); });
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));
-const sayNoKey = () => (printWaiting(photos[at]) && PRINT_PARTS.has(view) ? leavePrint() : backToCamera() || openReasons());
+const sayNoKey = () => (printAsked(photos[at]) ? leavePrint() : backToCamera() || openReasons());
 $('no').addEventListener('click', sayNoKey);
 $('no-plain').addEventListener('click', () => onReason(null));
 $('take').addEventListener('click', () => answerPrint('yes'));
