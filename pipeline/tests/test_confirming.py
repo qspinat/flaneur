@@ -1,6 +1,8 @@
 """The confirmation page: the user's yes or no to each photo placed."""
 
 import json
+import re
+from html.parser import HTMLParser
 
 import pytest
 
@@ -352,3 +354,38 @@ def test_a_camera_verdict_keeps_the_view_it_was_given_on(tmp_path):
     assert first["view"] == "parallax" and "view" not in second
     with pytest.raises(ValueError):
         confirming.record(path, "pm:1", "yes", "abc", 1, view="elsewhere")
+
+
+class _Ancestors(HTMLParser):
+    """Each element's id, with the ids of the elements it sits in."""
+
+    VOID = {"area", "br", "hr", "img", "input", "link", "meta", "source", "wbr"}
+
+    def __init__(self):
+        super().__init__()
+        self.open, self.within = [], {}
+
+    def handle_starttag(self, tag, attrs):
+        if element := dict(attrs).get("id"):
+            self.within[element] = {e for _, e in self.open if e}
+        if tag not in self.VOID:
+            self.open.append((tag, dict(attrs).get("id")))
+
+    def handle_endtag(self, tag):
+        while self.open and self.open.pop()[0] != tag:
+            pass
+
+
+def test_the_page_served_keeps_parallax_out_of_the_main_views_and_its_help_behind_a_key(
+    tmp_path, ask
+):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    tree = _Ancestors()
+    tree.feed(html)
+    assert "views" in tree.within["outlines"]
+    assert "more-views" in tree.within["parallax"] and "views" not in tree.within["parallax"]
+    assert "help" in tree.within["camera-help"] and "help-open" in tree.within
+    keys = re.search(r"const KEYS = \{(.*?)\n\};", html, re.DOTALL).group(1)
+    assert re.search(r"'\?': ", keys) and re.search(r"\bl: ", keys)  # help on ?, parallax on L
