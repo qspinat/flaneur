@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photos situées</title>
+<!-- the 360° viewer of « Photographe » (E), read from the site's own node_modules by this page's server: nothing fetched elsewhere -->
+<script type="importmap">
+{"imports": {"three": "/modules/three/build/three.module.js", "@photo-sphere-viewer/core": "/modules/@photo-sphere-viewer/core/index.module.js"}}
+</script>
 <style>
   /* a neutral mid-grey all round, as photo editors judge a print's tone on: neither cream nor black */
   :root { --ground: #3A3C3E; --panel: #46494C; --raised: #505357; --line: #5E6165; --text: #ECEAE6; --quiet: #A9ACAE;
@@ -202,12 +206,29 @@
   #help .keys { margin: 0 0 12px; line-height: 1.6; }
   #help-close { float: right; }
 
+  /* where the photographer stood (E): today's panorama turned around by hand, the camera drawn in it */
+  #stood-box { display: none; position: relative; width: calc(100vw - 40px); height: max(320px, calc(100vh - var(--around))); background: var(--dark); }
+  #pictures.stood #stood-box { display: block; }
+  #pictures.stood :is(#frame, #under, #pairs, #loupes, #pairs-help, #no-pairs, #vantage, #view-note, #walls) { display: none; }
+  #sphere { position: absolute; inset: 0; }
+  #stood-marks { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: hidden; z-index: 1; }
+  #stood-marks path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  #stood-marks .under { stroke: var(--dark); stroke-width: 6; stroke-opacity: 0.8; }
+  #stood-marks .camera { stroke: var(--camera); stroke-width: 3; }
+  #stood-marks .heading { stroke: var(--text); stroke-width: 3; }
+  #stood-marks circle.camera { fill: var(--camera); }
+  #stood-marks circle.under { fill: var(--dark); }
+  #stood-label { position: absolute; z-index: 2; pointer-events: none; padding: 2px 8px; border-radius: 4px; white-space: nowrap;
+                 font-size: 13px; font-variant-numeric: tabular-nums; background: rgb(38 40 42 / 0.82); color: var(--text); border-left: 3px solid var(--camera); }
+  #stood-line b { color: var(--camera); }
+
   @media (max-width: 899px) { #pairs { flex-direction: column; } #judge { margin-top: 20px; } }
   /* wide screens: the pictures on the left, the question on the right, both in view */
   @media (min-width: 900px) {
     /* the picture's column as wide as the picture (the pairs: all it can take), the question beside it */
     main { --side: clamp(330px, 27vw, 410px); display: grid; grid-template-columns: minmax(0, max-content) var(--side); gap: 28px; align-items: start; justify-content: start; }
     #pictures.pairs { width: calc(100vw - 40px - 28px - var(--side) - 16px); }
+    #stood-box { width: min(1200px, calc(100vw - 40px - 28px - var(--side) - 16px)); }
     #judge { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; padding-right: 4px; }
   }
 </style>
@@ -235,6 +256,12 @@
     <div class="labels"><span>la photo</span><span id="right-label">aujourd'hui</span></div>
     <input id="wipe" type="range" min="0" max="100" value="50" aria-label="Glisser entre la photo et la vue d'aujourd'hui">
   </div>
+  <div id="stood-box" aria-label="Où se tenait le photographe, dans le panorama d'aujourd'hui : glisser ou flèches pour tourner">
+    <div id="sphere"></div>
+    <svg id="stood-marks" aria-hidden="true"></svg>
+    <span id="stood-label" hidden></span>
+  </div>
+  <p id="stood-line" class="note" role="status" hidden></p>
   <div id="pairs">
     <figure class="old-side"><div class="shot"><img id="pair-old" alt="La photo ancienne, ses points d'appui numérotés"><div class="marks"></div></div>
       <figcaption>La photo : où elle montre chaque point</figcaption></figure>
@@ -252,6 +279,7 @@
     </div>
     <div id="more-views" role="group" aria-label="Autres vues">autres vues
       <button id="parallax" class="view" aria-pressed="false"><kbd>L</kbd> Parallaxe</button>
+      <button id="stood" class="view" aria-pressed="false"><kbd>E</kbd> Photographe</button>
     </div>
     <div id="vantage" role="group" aria-label="Panorama d'où la vue d'aujourd'hui est prise" hidden>Vue prise à <span id="plaques"></span></div>
   </div>
@@ -323,7 +351,7 @@
   <button id="help-close" class="quiet-button" aria-label="Fermer l'aide"><kbd>Échap</kbd> Fermer</button>
   <h2 id="help-title">Touches et aide</h2>
   <p class="keys" id="print-help"><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui (ou <kbd>Espace</kbd> enfoncé) · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante. La photo ancienne reste en vignette dans un coin du tirage et de la vue d'aujourd'hui.</p>
-  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Sur les vues d'un tirage proposé pas encore répondu, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage ; la caméra se juge sur ses propres vues.</p>
+  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante (sauf sur la vue Photographe) · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>E</kbd> le photographe : où se tenait la caméra, dans le panorama d'aujourd'hui en 360° ; <kbd>E</kbd> de nouveau, le panorama suivant ; là, glisser ou <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> tournent la vue, la molette zoome, <kbd>Échap</kbd> en sort (les flèches changent alors de photo) ; <kbd>Entrée</kbd>, <kbd>P</kbd> et <kbd>X</kbd> y jugent la caméra · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Sur les vues d'un tirage proposé pas encore répondu, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage ; la caméra se juge sur ses propres vues.</p>
   <p class="keys" id="camera-more">La photo est posée sur la vue d'aujourd'hui prise du panorama placé par COLMAP le plus proche de sa caméra quand il l'est nettement plus que ceux qui ont servi à la placer (sinon de l'un d'eux), cadrée comme sa caméra : glissez pour passer de l'une à l'autre. Les plaques disent à combien de mètres de la caméra se tient le panorama ; l'autre plaque (ou V) montre la vue de l'autre. Le panorama ne se tient pas où se tenait le photographe (voir le plan) : les façades proches se décalent d'autant. L redessine les contours là où la vue d'aujourd'hui voit ce qu'ils montrent, d'après les murs ajustés entre panoramas (sinon BD TOPO) : jugez alors sur les façades encore debout ; un arbre, un réverbère, un bâtiment démoli depuis prennent la distance du mur derrière eux et restent décalés. Oui : les façades, les arêtes et les fuyantes se continuent d'une image à l'autre, la caméra au bon endroit à un mètre près (à quelques mètres du panorama, les façades proches se décalent un peu, les lointaines non). P : les bons bâtiments, mais la caméra à déplacer ou à tourner ; elle sera corrigée plus tard. Un « non » ou un P la retire ; les photos situées à partir d'elle le seront de nouveau sans elle.</p>
   <p class="keys"><kbd>?</kbd> ou <kbd>Échap</kbd> ferme cette aide.</p>
 </dialog>
@@ -332,6 +360,7 @@ let photos = [], at = 0, shownAt = 0, saving = false, prefetched = null;
 // what the pictures show, one view at a time: today alone, the photo's outlines on it, those
 // outlines where today's view sees them (parallax), or the pairs side by side
 let view = 'today';
+const STOOD = 'photographe';  // where the photographer stood, in today's panorama turned around (E)
 let cameraView = 'today';  // the last view a camera was looked at in: back to it from its print
 // today's view from the panorama next to the camera (the server's choice), or from its source
 let fromSource = false;
@@ -346,7 +375,7 @@ function sceneOf(p, source = fromSource) {
 // the frame /frame/<id>/<part>; Space held on a print: the street bare
 // a print's views (the print, the street without it), not the old photo's own
 const printView = () => PRINT_PARTS.has(view) && view !== 'old';
-const todayPart = () => (view === 'pairs' ? 'today' : view === 'print' && held() ? 'bare' : view);
+const todayPart = () => (view === 'pairs' || view === STOOD ? 'today' : view === 'print' && held() ? 'bare' : view);
 // a print proposed with no camera here: its own item, three views of it, answered apart
 const isPrint = (p) => p?.kind === 'print';
 const proposal = (p) => (p?.print?.kind === 'proposal' ? p.print : null);
@@ -436,11 +465,13 @@ function sayThumb() {
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
 function showToday() {
-  if (!PRINT_PARTS.has(view)) cameraView = view;
+  if (view !== STOOD && !PRINT_PARTS.has(view)) cameraView = view;  // never the photographer's: Escape comes back here
   if (view === 'print' && photos[at]) new Image().src = frameOf(photos[at], 'bare');  // ready for Space or A
-  const BUTTON = { outlines: 'outlines', parallax: 'parallax', pairing: 'pairs', ...PRINT_VIEWS };
+  const BUTTON = { outlines: 'outlines', parallax: 'parallax', pairing: 'pairs', stood: STOOD, ...PRINT_VIEWS };
   for (const [id, shows] of Object.entries(BUTTON)) $(id).setAttribute('aria-pressed', String(view === shows));
   $('pictures').classList.toggle('pairs', view === 'pairs');
+  $('pictures').classList.toggle('stood', view === STOOD);
+  $('stood-line').hidden = view !== STOOD;
   $('frame').classList.toggle('alone', PRINT_PARTS.has(view));
   $('right-label').textContent = { outlines: 'contours de la photo sur aujourd\'hui', parallax: 'contours, où la vue d\'aujourd\'hui les voit' }[view] ?? 'aujourd\'hui';
   const p = photos[at];
@@ -450,6 +481,8 @@ function showToday() {
     $('today').src = frameOf(p, todayPart());  // hidden with the pairs
     if (view === 'pairs') { $('pair-old').src = frameOf(p, 'old'); $('pair-today').src = frameOf(p, 'today'); }
   }
+  if (view === STOOD && p && stoodFor !== `${p.id} ${stoodAt}`) showStood(p);
+  else { if (view === STOOD) stoodShown?.v.autoSize(); drawStood(); }  // the same photo and panorama: redrawn as turned, not set again
   whenShown(p, sayWalls);
   whenShown(p, sayView);  // the print's panorama on its view, the camera's view's elsewhere
   ahead();
@@ -484,6 +517,7 @@ function toggleSource() {
 $('outlines').addEventListener('click', () => show('outlines'));
 $('parallax').addEventListener('click', () => show('parallax'));
 $('pairing').addEventListener('click', () => show('pairs'));
+$('stood').addEventListener('click', stoodKey);
 for (const [id, shows] of Object.entries(PRINT_VIEWS)) $(id).addEventListener('click', () => show(shows));
 function sayWalls(scene) {
   $('walls').textContent = view !== 'parallax' || !scene ? ''
@@ -739,6 +773,150 @@ $('zoom-in').addEventListener('click', () => zoomAt([planView.x, planView.y], 1 
 $('zoom-out').addEventListener('click', () => zoomAt([planView.x, planView.y], 1.5));
 $('zoom-reset').addEventListener('click', () => look({ x: 0, y: 0, half: planReach }));
 
+// where the photographer stood (E): today's panorama turned around by hand, the camera drawn in
+// it as the server gives it (/stood: yaw and pitch in each panorama's own picture), the viewer
+// levelling the panorama as the walk does; the viewer and its modules come from this server
+let viewer = null, stoodAt = 0, stoodShown = null, stoodAsked = 0, stoodFrame = 0;
+let stoodFor = null;  // the photo and panorama shown (« id n »), once set
+const stoods = {};  // each camera's, asked for once
+function stoodOf(p) {
+  return (stoods[p.id] ??= fetch(`/stood/${encodeURIComponent(p.id)}`)
+    .then((r) => (r.ok ? r.json() : null)).catch(() => null)
+    .then((found) => { if (!found) delete stoods[p.id]; return found; }));
+}
+function sphere() {  // made once, at the first E
+  if (!viewer) {
+    document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/modules/@photo-sphere-viewer/core/index.css' }));
+    viewer = import('@photo-sphere-viewer/core').then(({ Viewer }) => {
+      const v = new Viewer({ container: $('sphere'), navbar: false, keyboard: false, loadingTxt: '', defaultZoomLvl: 30 });
+      // the marks follow every turn and zoom, drawn once a frame at most
+      v.addEventListener('render', () => { stoodFrame ||= requestAnimationFrame(() => { stoodFrame = 0; drawStood(); }); });
+      return v;
+    }).catch((error) => { viewer = null; throw error; });  // tried again at the next E
+  }
+  return viewer;
+}
+function stoodKey() {  // E: the photographer's view; there, the next panorama offered
+  const p = photos[at];
+  if (!p || isPrint(p)) return;
+  if (view === STOOD) { stoodAt += 1; showStood(p); return; }
+  view = STOOD;
+  showToday();
+}
+// Escape: back to the camera's view looked at before (never the photographer's: see showToday)
+function leaveStood() { view = cameraView; showToday(); }
+const DEG = Math.PI / 180;
+function turnStood(yaw, pitch) {  // degrees
+  if (!stoodShown) return;
+  const { v } = stoodShown, now = v.getPosition();
+  v.rotate({ yaw: now.yaw + yaw * DEG, pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, now.pitch + pitch * DEG)) });
+}
+async function showStood(p) {
+  const asked = (stoodAsked += 1), stale = () => asked !== stoodAsked || photos[at] !== p || view !== STOOD;
+  stoodShown = null;
+  stoodFor = null;
+  $('sphere').style.visibility = 'hidden';  // never the last photo's panorama under this one
+  drawStood();
+  $('stood-line').textContent = 'Panorama en cours de chargement…';
+  let found, v;
+  try { [found, v] = await Promise.all([stoodOf(p), sphere()]); } catch {
+    if (!stale()) $('stood-line').textContent = 'Le visualiseur 360° n\'a pas pu être chargé (web/node_modules).';
+    return;
+  }
+  if (stale()) return;
+  v.autoSize();  // its box was hidden until now: the viewer takes its size again
+  if (!found) { $('stood-line').textContent = 'Emplacement indisponible (erreur du serveur).'; return; }
+  const offered = found.panoramas;
+  if (!offered.length) {
+    $('stood-line').textContent = 'Aucun panorama proche ne voit le pied de la caméra sans mur devant.';
+    return;
+  }
+  const n = stoodAt % offered.length, pano = offered[n];
+  try {
+    // levelled as the walk levels a panorama: web/src/sphere/walk3d.ts, correction()
+    const sphereCorrection = { pan: 0, tilt: -pano.pitch * DEG, roll: pano.roll * DEG };
+    await v.setPanorama(`/panorama/${encodeURIComponent(pano.id)}`, { sphereCorrection, transition: false, showLoader: false });
+  } catch {
+    if (!stale()) $('stood-line').textContent = `Le panorama ${pano.id.slice(0, 8)} n'a pas pu être chargé.`;
+    return;
+  }
+  if (stale()) return;
+  if (offered.length > 1) new Image().src = `/panorama/${encodeURIComponent(offered[(n + 1) % offered.length].id)}`;  // E's next, ready
+  // from its picture's own angles to the viewer's, levelled (its texture's coordinates)
+  const { fullWidth, fullHeight } = v.state.textureData.panoData;
+  const level = ([yaw, pitch]) => v.dataHelper.textureCoordsToSphericalCoords({
+    textureX: (((0.5 + yaw / (2 * Math.PI)) % 1) + 1) % 1 * fullWidth, textureY: (0.5 - pitch / Math.PI) * fullHeight });
+  stoodShown = { v, pano, eye: found.above_street, marks: Object.fromEntries(Object.entries(pano.marks).map(([k, points]) => [k, points.map(level)])) };
+  v.rotate(stoodShown.marks.middle[0]);  // facing the stick
+  stoodFor = `${p.id} ${stoodAt}`;
+  $('sphere').style.visibility = '';
+  const where = pano.behind ? 'derrière la caméra' : 'pas derrière la caméra';
+  $('stood-line').replaceChildren(Object.assign(document.createElement('b'), { textContent: `Panorama ${pano.id.slice(0, 8)}` }),
+    ` à ${metres(pano.away_m)} de la caméra, pied ${pano.down_deg.toLocaleString('fr-FR')}° sous l'horizon, ${where} — ${n + 1} sur ${offered.length}`
+    + (offered.length > 1 ? ' (E : le suivant)' : '') + '. Glisser ou ← → ↑ ↓ pour tourner ; Échap pour sortir, puis ← → changent de photo.');
+  drawStood();
+}
+// the strokes drawn, each a dark one under and the colour over: its points, its colour, how
+const STROKES = [
+  ['ring', 'camera', 'closed'], ['stick', 'camera', 'line'], ['ticks', 'camera', 'ticks'],
+  ['arrow', 'heading', 'line'], ['head', 'heading', 'line'],
+];
+let stoodNodes = null;  // made once: the strokes' paths and the eye's dot, their shapes set each frame
+function stoodDrawing() {
+  if (stoodNodes) return stoodNodes;
+  const pair = (tag, cls) => [drawn(tag, { class: 'under' }), drawn(tag, { class: cls })];
+  stoodNodes = { strokes: STROKES.map(([, cls]) => pair('path', cls)), eye: pair('circle', 'camera') };
+  stoodNodes.eye[0].setAttribute('r', 5);
+  stoodNodes.eye[1].setAttribute('r', 4);
+  $('stood-marks').append(...stoodNodes.strokes.flat(), ...stoodNodes.eye);
+  return stoodNodes;
+}
+// the marks on the screen, as the viewer looks now; the parts behind the viewer left out
+function drawStood() {
+  const svg = $('stood-marks'), label = $('stood-label'), shown = view === STOOD && stoodShown;
+  svg.style.display = shown ? '' : 'none';
+  label.hidden = !shown;
+  if (!shown) return;
+  const { v, marks, pano } = stoodShown, ahead = v.state.direction, nodes = stoodDrawing();
+  const screen = (s) => {
+    const d = v.dataHelper.sphericalCoordsToVector3(s);
+    if (d.dot(ahead) / (d.length() * ahead.length()) < 0.15) return null;  // behind, or at the very edge
+    const { x, y } = v.dataHelper.vector3ToViewerCoords(d);
+    return Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;  // none while the viewer has no size
+  };
+  const shapes = {
+    line: (at) => {  // the runs of points in front, each a stroke
+      let d = '', run = false;
+      at.forEach((q) => { if (q) { d += `${run ? 'L' : 'M'}${q[0]} ${q[1]}`; run = true; } else run = false; });
+      return d;
+    },
+    closed: (at) => (at.every(Boolean) ? `${shapes.line(at)}Z` : shapes.line(at)),
+    ticks: (at) => at.filter(Boolean).map(([x, y]) => `M${x - 9} ${y}H${x + 9}`).join(''),
+  };
+  STROKES.forEach(([part, , shape], i) => {
+    const d = shapes[shape](marks[part].map(screen));
+    for (const node of nodes.strokes[i]) node.setAttribute('d', d);
+  });
+  const eye = screen(marks.stick[1]), middle = screen(marks.middle[0]);
+  for (const node of nodes.eye) {
+    node.style.display = eye ? '' : 'none';
+    if (eye) { node.setAttribute('cx', eye[0]); node.setAttribute('cy', eye[1]); }
+  }
+  // the label beside the stick, on the side the arrow does not go
+  label.hidden = !middle;
+  if (!middle) return;
+  label.textContent = `${metres(pano.away_m)} du panorama · œil ${stoodShown.eye.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m`;
+  const tip = screen(marks.arrow[1]), left = !!tip && tip[0] > middle[0];
+  label.style.top = `${middle[1] - 12}px`;
+  label.style.left = left ? '' : `${middle[0] + 16}px`;
+  label.style.right = left ? `${v.state.size.width - middle[0] + 16}px` : '';
+}
+// on the photographer's view, the arrows turn the panorama and Escape leaves it; elsewhere, KEYS
+const STOOD_KEYS = {
+  ArrowLeft: () => turnStood(-5, 0), ArrowRight: () => turnStood(5, 0),
+  ArrowUp: () => turnStood(0, 5), ArrowDown: () => turnStood(0, -5), Escape: leaveStood,
+};
+
 async function load() {
   showReasons(await (await fetch('/api/reasons')).json());
   photos = await (await fetch('/api/queue')).json();
@@ -769,6 +947,7 @@ function open(n) {
     $('loading').textContent = 'Images en cours de dessin…';
     $('old').src = frameOf(p, 'old');
     fromSource = false;  // each photo opens on the panorama next to its camera
+    stoodAt = 0;  // and, where the photographer stood, on the first panorama offered
     if (printItem) view = 'print';  // a print item opens on its print
     else if (PRINT_PARTS.has(view)) view = cameraView;  // a camera, on the view it is judged in
     showToday();  // the question said with it
@@ -925,8 +1104,9 @@ const KEYS = {
   g: () => { if (proposal(photos[at])) answerPrint('yes'); },
   r: leavePrint,
   o: () => show('outlines'), l: () => show('parallax'), k: () => show('pairs'), v: toggleSource,
+  e: stoodKey,
   n: () => stepPair(1), N: () => stepPair(-1), f: markChosen,
-  ArrowRight: () => open(at + 1), ArrowLeft: () => open(at - 1),
+  ArrowRight: () => open(at + 1), ArrowLeft: () => open(at - 1),  // on the photographer's view: STOOD_KEYS
   '?': () => $('help').showModal(),
 };
 // the full help, behind « ? »: ? closes it (Escape too, the dialog's own), no other key acts while it is open
@@ -942,7 +1122,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.target === $('wipe') && SLIDER_KEYS.includes(e.key)) return;  // the slider keeps its own
   const key = KEYS[e.key] || e.key.length !== 1 ? e.key : e.key.toLowerCase();  // N: Shift+N
-  if (key === ' ') {  // today alone while held (on a print: the street bare); no button pressed by it
+  const act = (view === STOOD && STOOD_KEYS[key]) || KEYS[key];
+  if (key === ' ' && view !== STOOD) {  // today alone while held (on a print: the street bare); no button pressed by it
     document.activeElement?.blur();
     const was = held();
     $('frame').classList.add('today');
@@ -953,7 +1134,7 @@ document.addEventListener('keydown', (e) => {
     else if (key === 'x') onReason(null);
     else if (key === 'Escape') closeReasons();
     else return;  // Enter presses the button in focus
-  } else if (KEYS[key]) KEYS[key]();
+  } else if (act) act();
   else return;
   e.preventDefault();
 });

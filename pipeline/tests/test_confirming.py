@@ -365,14 +365,15 @@ def test_an_answer_holds_for_the_print_it_was_given_to():
     assert not confirming.holds({"answer": "no"}, PRINT) and not confirming.holds(None, PRINT)
 
 
-def test_a_camera_verdict_keeps_the_view_it_was_given_on(tmp_path):
+@pytest.mark.parametrize("view", ["parallax", "photographe"])
+def test_a_camera_verdict_keeps_the_view_it_was_given_on(tmp_path, view):
     path = tmp_path / "anchors.jsonl"
 
-    confirming.record(path, "pm:1", "yes", "abc", 1, view="parallax")
+    confirming.record(path, "pm:1", "yes", "abc", 1, view=view)
     confirming.record(path, "pm:1", "yes", "abc", 1)
 
     first, second = (json.loads(r) for r in path.read_text().splitlines())
-    assert first["view"] == "parallax" and "view" not in second
+    assert first["view"] == view and "view" not in second
     with pytest.raises(ValueError):
         confirming.record(path, "pm:1", "yes", "abc", 1, view="elsewhere")
 
@@ -410,3 +411,103 @@ def test_the_page_served_keeps_parallax_out_of_the_main_views_and_its_help_behin
     assert "help" in tree.within["camera-help"] and "help-open" in tree.within
     keys = re.search(r"const KEYS = \{(.*?)\n\};", html, re.DOTALL).group(1)
     assert re.search(r"'\?': ", keys) and re.search(r"\bl: ", keys)  # help on ?, parallax on L
+
+
+def _served_stood(tmp_path, ask, *requests):
+    modules = tmp_path / "node_modules"
+    (modules / "three" / "build").mkdir(parents=True)
+    (modules / "three" / "build" / "three.module.js").write_text("export const REVISION = '1';")
+    (tmp_path / "secret.js").write_text("nope")
+    server = confirming.serve(
+        [{"id": "c", "round": 0, "inputs": "1"}],
+        tmp_path / "anchors.jsonl",
+        tmp_path / "marks.jsonl",
+        dict,
+        lambda *a, **k: None,
+        lambda *a, **k: None,
+        0,
+        stood=lambda photo_id: {"panoramas": []} if photo_id == "c" else None,
+        panorama=lambda panorama_id: b"jpeg" if panorama_id == "p1" else None,
+        modules=modules,
+    )
+    return ask(server, *requests)
+
+
+def test_where_the_photographer_stood_its_panoramas_and_the_viewer_s_modules_are_served(
+    tmp_path, ask
+):
+    answers = _served_stood(
+        tmp_path,
+        ask,
+        ("GET", "/stood/c"),
+        ("GET", "/stood/elsewhere"),
+        ("GET", "/panorama/p1"),
+        ("GET", "/panorama/p2"),
+        ("GET", "/modules/three/build/three.module.js"),
+        ("GET", "/modules/../secret.js"),
+        ("GET", "/modules/three/build/%2E%2E/%2E%2E/%2E%2E/secret.js"),
+    )
+
+    assert [status for status, _ in answers] == [200, 404, 200, 404, 200, 404, 404]
+    assert json.loads(answers[0][1]) == {"panoramas": []}
+    assert answers[4][1].startswith(b"export")
+
+
+def test_the_page_served_turns_around_where_the_photographer_stood_on_e_fetching_nothing_away(
+    tmp_path, ask
+):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    tree = _Ancestors()
+    tree.feed(html)
+    assert "more-views" in tree.within["stood"] and "views" not in tree.within["stood"]
+    keys = re.search(r"const KEYS = \{(.*?)\n\};", html, re.DOTALL).group(1)
+    assert re.search(r"\be: ", keys)
+    imports = json.loads(
+        re.search(r'<script type="importmap">(.*?)</script>', html, re.DOTALL).group(1)
+    )
+    assert {"three", "@photo-sphere-viewer/core"} <= set(imports["imports"])
+    assert all(url.startswith("/modules/") for url in imports["imports"].values())
+    away = set(re.findall(r"https?://[^\s'\"<>)]+", html)) - {"http://www.w3.org/2000/svg"}
+    assert not away  # nothing fetched from the internet
+    assert "E</kbd>" in html.split('id="camera-help"')[1].split("</p>")[0]
+    # leaving it goes back to the camera's view looked at before, never kept as one itself
+    assert "view !== STOOD && !PRINT_PARTS.has(view)) cameraView = view" in html
+    assert "function leaveStood() { view = cameraView; showToday(); }" in html
+
+
+def test_panoramas_and_modules_are_asked_again_and_not_sent_when_unchanged(tmp_path, ask):
+    import hashlib
+
+    tag = '"' + hashlib.sha1(b"jpeg").hexdigest() + '"'
+    answers = _served_stood(
+        tmp_path,
+        ask,
+        ("GET", "/panorama/p1", None, {"If-None-Match": tag}),
+        ("GET", "/panorama/p1", None, {"If-None-Match": '"older"'}),
+        ("GET", "/modules/three/build/three.module.js"),
+    )
+
+    assert [status for status, _ in answers] == [304, 200, 200]
+    assert answers[0][1] == b"" and answers[1][1] == b"jpeg"
+
+
+def test_the_photographer_s_view_never_shows_another_photo_s_panorama_nor_turns_back_on_redraw(
+    tmp_path, ask
+):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    show = html.split("async function showStood(")[1].split("\n}\n")[0]
+    # hidden from the start, shown again only once this photo's panorama is set
+    assert (
+        show.index("visibility = 'hidden'")
+        < show.index("setPanorama(")
+        < show.index("visibility = ''")
+    )
+    assert "Emplacement indisponible (erreur du serveur)" in show and "30 m" not in show
+    sphere = html.split("function sphere(")[1].split("\n}\n")[0]
+    assert "viewer = null" in sphere  # an import failed: tried again at the next E
+    today = html.split("function showToday(")[1].split("\n}\n")[0]
+    assert "stoodFor" in today  # the same photo and panorama: redrawn, not set again
