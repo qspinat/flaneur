@@ -322,8 +322,8 @@
 <dialog id="help" aria-labelledby="help-title">
   <button id="help-close" class="quiet-button" aria-label="Fermer l'aide"><kbd>Échap</kbd> Fermer</button>
   <h2 id="help-title">Touches et aide</h2>
-  <p class="keys" id="print-help"><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante. La photo ancienne reste en vignette dans un coin du tirage et de la vue d'aujourd'hui.</p>
-  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Une fois la caméra jugée, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage proposé.</p>
+  <p class="keys" id="print-help"><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui (ou <kbd>Espace</kbd> enfoncé) · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante. La photo ancienne reste en vignette dans un coin du tirage et de la vue d'aujourd'hui.</p>
+  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Une fois la caméra jugée, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage proposé.</p>
   <p class="keys" id="camera-more">La photo est posée sur la vue d'aujourd'hui prise du panorama placé par COLMAP le plus proche de sa caméra quand il l'est nettement plus que ceux qui ont servi à la placer (sinon de l'un d'eux), cadrée comme sa caméra : glissez pour passer de l'une à l'autre. Les plaques disent à combien de mètres de la caméra se tient le panorama ; l'autre plaque (ou V) montre la vue de l'autre. Le panorama ne se tient pas où se tenait le photographe (voir le plan) : les façades proches se décalent d'autant. L redessine les contours là où la vue d'aujourd'hui voit ce qu'ils montrent, d'après les murs ajustés entre panoramas (sinon BD TOPO) : jugez alors sur les façades encore debout ; un arbre, un réverbère, un bâtiment démoli depuis prennent la distance du mur derrière eux et restent décalés. Oui : les façades, les arêtes et les fuyantes se continuent d'une image à l'autre, la caméra au bon endroit à un mètre près (à quelques mètres du panorama, les façades proches se décalent un peu, les lointaines non). P : les bons bâtiments, mais la caméra à déplacer ou à tourner ; elle sera corrigée plus tard. Un « non » ou un P la retire ; les photos situées à partir d'elle le seront de nouveau sans elle.</p>
   <p class="keys"><kbd>?</kbd> ou <kbd>Échap</kbd> ferme cette aide.</p>
 </dialog>
@@ -344,7 +344,7 @@ function sceneOf(p, source = fromSource) {
     .then((scene) => { if (!scene) delete scenes[key]; return scene; }));  // asked again later
 }
 // the frame /frame/<id>/<part>; Space held on a print: the street bare
-const todayPart = () => (view === 'pairs' ? 'today' : view === 'print' && $('frame').classList.contains('today') ? 'bare' : view);
+const todayPart = () => (view === 'pairs' ? 'today' : view === 'print' && held() ? 'bare' : view);
 // a print proposed with no camera here: its own item, three views of it, answered apart
 const isPrint = (p) => p?.kind === 'print';
 const proposal = (p) => (p?.print?.kind === 'proposal' ? p.print : null);
@@ -457,7 +457,7 @@ function show(next) {
   const p = photos[at];
   if (isPrint(p)) { if (PRINT_PARTS.has(next)) { view = next; showToday(); } return; }
   if (PRINT_PARTS.has(next) && (next === 'old' || !p?.print)) return;  // a camera: its print, its street bare
-  view = view === next ? 'today' : next;
+  view = view === next ? (PRINT_PARTS.has(next) ? cameraView : 'today') : next;
   showToday();
 }
 // what is drawn once a photo's scene comes, if it is still the one shown
@@ -803,8 +803,9 @@ async function post(path, body) {
   return response.ok;
 }
 // the view on the screen when a print is answered (see confirming.VIEWS)
-// (a print item has no « today » frame: Space shows nothing else there)
-const viewShown = () => (!isPrint(photos[at]) && $('frame').classList.contains('today') && view !== 'pairs' ? 'today' : view);
+const held = () => $('frame').classList.contains('today');  // Space held
+// on a print, Space held shows it bare; elsewhere today's view alone
+const viewShown = () => (held() && view === 'print' ? 'bare' : held() && !PRINT_PARTS.has(view) && view !== 'pairs' ? 'today' : view);
 // a camera is judged on its own views, never on its print's: there, back to them first
 const toCamera = () => { view = cameraView; showToday(); };
 // a camera judged, its print proposed beside it still to answer
@@ -931,9 +932,9 @@ document.addEventListener('keydown', (e) => {
   const key = KEYS[e.key] || e.key.length !== 1 ? e.key : e.key.toLowerCase();  // N: Shift+N
   if (key === ' ') {  // today alone while held (on a print: the street bare); no button pressed by it
     document.activeElement?.blur();
-    const held = $('frame').classList.contains('today');
+    const was = held();
     $('frame').classList.add('today');
-    if (view === 'print' && !held) showToday();
+    if (view === 'print' && !was) showToday();
   } else if (reasonsOpen()) {  // the reasons first: 1–5 one of them, X none, Escape back
     const reason = REASONS[Number(key) - 1];
     if (reason) onReason(reason);
@@ -944,10 +945,17 @@ document.addEventListener('keydown', (e) => {
   else return;
   e.preventDefault();
 });
-document.addEventListener('keyup', (e) => {
-  if (e.key !== ' ') return;
+// Space let go (or the window left while it was held): the print comes back
+function release() {
+  if (!held()) return;
   $('frame').classList.remove('today');
   if (view === 'print') showToday();
+}
+window.addEventListener('blur', release);
+document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+document.addEventListener('keyup', (e) => {
+  if (e.key !== ' ') return;
+  release();
   e.preventDefault();  // a button keeps its own space: none is pressed by it
 });
 load();
