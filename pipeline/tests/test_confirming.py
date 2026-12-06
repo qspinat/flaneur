@@ -341,8 +341,9 @@ def test_a_print_can_be_seen_without_itself_on_every_item_that_has_one(tmp_path,
     html = page.decode()
     show = html.split("function show(")[1].split("\nfunction ")[0]
     assert "next === 'old'" in show  # a camera with a print: its print and its street bare
-    assert "body:not(.print-item):not(.has-print) #bare" in html  # A shown where there is a print
-    assert "spaceFrom" in html  # Space held on the print: the street bare while held
+    assert re.search(r":not\(\.has-print\) :is\([^)]*#bare", html)  # A shown where there is a print
+    part = html.split("const todayPart = ")[1].split("\n")[0]
+    assert "'bare'" in part  # Space held on the print: the street bare while held
 
 
 def test_an_answer_holds_for_the_print_it_was_given_to():

@@ -54,8 +54,7 @@
   /* what a print item (no camera), a camera with a print, or one with a print proposed shows */
   body.print-item :is(#outlines, #parallax, #more-views, #pairing, #camera-help, #camera-more, #legend-camera) { display: none; }
   body:not(.print-item) :is(#plate, #print-help, #legend-print) { display: none; }
-  body:not(.print-item):not(.has-print) #bare { display: none; }
-  body:not(.print-item):not(.has-print) #print { display: none; }
+  body:not(.print-item):not(.has-print) :is(#print, #bare) { display: none; }
   /* the print proposed beside a camera answered apart, until its own question is the one asked */
   body:is(:not(.has-proposal), [data-ask=print]) #print-answers { display: none; }
   #frame.loading { opacity: 0.3; }
@@ -333,8 +332,7 @@ let photos = [], at = 0, shownAt = 0, saving = false, prefetched = null;
 // what the pictures show, one view at a time: today alone, the photo's outlines on it, those
 // outlines where today's view sees them (parallax), or the pairs side by side
 let view = 'today';
-let cameraView = 'today';
-let spaceFrom = null;  // the print view Space left while held, back to it when let go  // the last view a camera was looked at in: back to it from its print
+let cameraView = 'today';  // the last view a camera was looked at in: back to it from its print
 // today's view from the panorama next to the camera (the server's choice), or from its source
 let fromSource = false;
 const viewQuery = (source = fromSource) => (source ? '?from=source' : '');
@@ -345,7 +343,8 @@ function sceneOf(p, source = fromSource) {
     .then((r) => (r.ok ? r.json() : null)).catch(() => null)
     .then((scene) => { if (!scene) delete scenes[key]; return scene; }));  // asked again later
 }
-const todayPart = () => (view === 'pairs' ? 'today' : view);  // the frame /frame/<id>/<part>
+// the frame /frame/<id>/<part>; Space held on a print: the street bare
+const todayPart = () => (view === 'pairs' ? 'today' : view === 'print' && $('frame').classList.contains('today') ? 'bare' : view);
 // a print proposed with no camera here: its own item, three views of it, answered apart
 const isPrint = (p) => p?.kind === 'print';
 const proposal = (p) => (p?.print?.kind === 'proposal' ? p.print : null);
@@ -436,6 +435,7 @@ $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
 function showToday() {
   if (!PRINT_PARTS.has(view)) cameraView = view;
+  if (view === 'print' && photos[at]) new Image().src = frameOf(photos[at], 'bare');  // ready for Space or A
   const BUTTON = { outlines: 'outlines', parallax: 'parallax', pairing: 'pairs', ...PRINT_VIEWS };
   for (const [id, shows] of Object.entries(BUTTON)) $(id).setAttribute('aria-pressed', String(view === shows));
   $('pictures').classList.toggle('pairs', view === 'pairs');
@@ -625,7 +625,7 @@ function sayVantage(v) {
 }
 function sayView(scene) {
   const v = scene?.view, note = $('view-note'), p = photos[at];
-  if ((view === 'print' || view === 'bare') && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
+  if (PRINT_PARTS.has(view) && view !== 'old' && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
     sayVantage(null);
     note.classList.remove('warn');
     const which = p.print.kind === 'proposal' ? 'Tirage proposé' : 'Tirage de la balade';
@@ -753,7 +753,6 @@ function progress() {
   $('counts').textContent = `caméras ${judged}/${cameras.length} · tirages ${answered}/${prints.length}`;
 }
 function open(n) {
-  spaceFrom = null;  // a photo changed while Space was held: nothing to go back to
   at = Math.max(0, Math.min(n, photos.length - 1));
   const p = photos[at];
   progress();
@@ -932,8 +931,9 @@ document.addEventListener('keydown', (e) => {
   const key = KEYS[e.key] || e.key.length !== 1 ? e.key : e.key.toLowerCase();  // N: Shift+N
   if (key === ' ') {  // today alone while held (on a print: the street bare); no button pressed by it
     document.activeElement?.blur();
-    if (view === 'print' && !spaceFrom) { spaceFrom = view; view = 'bare'; showToday(); }
+    const held = $('frame').classList.contains('today');
     $('frame').classList.add('today');
+    if (view === 'print' && !held) showToday();
   } else if (reasonsOpen()) {  // the reasons first: 1–5 one of them, X none, Escape back
     const reason = REASONS[Number(key) - 1];
     if (reason) onReason(reason);
@@ -947,7 +947,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => {
   if (e.key !== ' ') return;
   $('frame').classList.remove('today');
-  if (spaceFrom) { view = spaceFrom; spaceFrom = null; showToday(); }
+  if (view === 'print') showToday();
   e.preventDefault();  // a button keeps its own space: none is pressed by it
 });
 load();
