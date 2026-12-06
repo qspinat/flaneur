@@ -299,7 +299,8 @@ function ready() {
 // the next photo's pictures, as they would be shown now, asked for while this one is judged
 function ahead() {
   const next = photos[at + 1];
-  const parts = isPrint(next) ? ['old', 'print'] : ['old', PRINT_PARTS.has(view) ? 'today' : todayPart()];
+  const parts = isPrint(next) ? ['old', 'print']
+    : ['old', PRINT_PARTS.has(view) ? 'today' : todayPart(), ...(proposal(next) ? ['print'] : [])];
   if (!next || prefetched === `${next.id} ${parts}`) return;
   prefetched = `${next.id} ${parts}`;
   for (const part of parts) new Image().src = frameOf(next, part, false);  // it opens on its own
@@ -681,11 +682,11 @@ async function post(path, body) {
 // (a print item has no « today » frame: Space shows nothing else there)
 const viewShown = () => (!isPrint(photos[at]) && $('frame').classList.contains('today') && view !== 'pairs' ? 'today' : view);
 // a camera is judged on its own views, never on its print's: there, back to them first
+const toCamera = () => { view = 'today'; showToday(); };
 function backToCamera() {
   const p = photos[at];
   if (!p || isPrint(p) || !PRINT_PARTS.has(view)) return false;
-  view = 'today';
-  showToday();
+  toCamera();
   $('state').textContent = `Revenez à la vue de la caméra pour la juger${proposal(p) ? ' (G ou R répondent au tirage)' : ''}.`;
   return true;
 }
@@ -709,23 +710,21 @@ function answerPrint(answer, reason = null) {
   submit('/api/print', body, () => {
     if (isPrint(p)) { p.answer = answer; p.why = reason; open(at + 1); return; }
     p.print.answer = answer;
-    closeReasons();
     afterAnswer(p);
   });
 }
 // a camera with a print proposed beside it is answered twice: the photo stays until both are,
 // on the view of the answer still to give (S passes on)
 function afterAnswer(p) {
-  const printLeft = proposal(p) && !p.print.answer;
-  if (!printLeft && p.verdict) { open(at + 1); return; }
-  if (printLeft) {
-    show('print');
-    $('state').textContent = 'Caméra jugée. Le tirage proposé à côté : G le prendre, R non (S passe).';
-  } else {
-    view = 'today';
+  closeReasons();
+  if (proposal(p) && !p.print.answer) {
+    view = 'print';
     showToday();
+    $('state').textContent = 'Caméra jugée. Le tirage proposé à côté : G le prendre, R non (S passe).';
+  } else if (!p.verdict) {
+    toCamera();
     $('state').textContent = 'Tirage répondu. La caméra : Entrée, P ou X (S passe).';
-  }
+  } else open(at + 1);
 }
 function judge(verdict, reason = null) {
   const p = photos[at];
@@ -733,7 +732,7 @@ function judge(verdict, reason = null) {
   if (isPrint(p)) { answerPrint(verdict, reason); return; }
   if (backToCamera()) return;
   const body = { photo_id: p.id, verdict, reason, seconds: secondsShown(), view: viewShown() };
-  submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; closeReasons(); afterAnswer(p); });
+  submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; afterAnswer(p); });
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));

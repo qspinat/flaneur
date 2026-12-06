@@ -325,11 +325,9 @@ def test_a_camera_with_a_print_proposed_waits_for_both_answers_before_the_next_p
     ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
 
     html = page.decode()
-    after = html[html.index("function afterAnswer(") : html.index("function afterAnswer(") + 600]
-    assert "open(at + 1)" in after and "show('print')" in after  # the print still to answer
-    for answered in ("function judge(", "function answerPrint("):
-        body = html[html.index(answered) : html.index(answered) + 700]
-        assert "afterAnswer(p)" in body  # neither answer leaves the other one unasked
+    after = html.split("function afterAnswer(")[1].split("\nfunction ")[0]
+    assert "view = 'print'" in after and "open(at + 1)" in after  # the print still to answer
+    assert html.count("afterAnswer(p);") == 2  # called after the camera's answer and the print's
 
 
 def test_an_answer_holds_for_the_print_it_was_given_to():
