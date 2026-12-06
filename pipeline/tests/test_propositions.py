@@ -12,6 +12,7 @@ from test_tirages import _world as _tirages_world
 from flaneur import chain, cli, match, print_proposals, prints, registration
 
 SCENE = "s"
+SHOWN_IN_3D = cli._shown_in_3d  # as it is, before a world fakes it
 
 
 def _world(tmp_path, monkeypatch, spheres, shown=None):
@@ -483,6 +484,7 @@ def _said_yes_to_print(tmp_path, monkeypatch) -> dict:
         "print": cli.placing.print_key(row["registration"]),
         "panorama": row["panorama"],
         "answer": "yes",
+        "at": "2026-12-06T10:00:00",
     }
     _rows(cli.PRINT_ANSWERS, [yes])
     return row
@@ -526,3 +528,55 @@ def test_the_photographer_stands_at_the_print_s_panorama_unless_a_camera_was_sai
 
     heading = 12.0 if camera_said_yes else row["registration"]["view"]["heading"]
     assert (pin["heading"], pin.get("approx", False)) == (heading, not camera_said_yes)
+
+
+def test_a_print_said_yes_to_stays_proposed_as_it_was_while_it_places_its_photo(
+    tmp_path, monkeypatch
+):
+    row = _said_yes_to_print(tmp_path, monkeypatch)
+    monkeypatch.setattr(cli, "_shown_in_3d", SHOWN_IN_3D)  # in 3D by that very yes
+
+    cli.propose_prints()
+    kept, placed = _proposed().get(PHOTO), set(cli._placed_photos())
+    yes = json.loads(cli.PRINT_ANSWERS.read_text())
+    _rows(cli.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
+    cli._printed_now.cache_clear()  # the next run
+
+    assert kept == row and PHOTO in placed
+    assert PHOTO not in cli._placed_photos()
+
+
+def test_an_image_written_by_the_export_is_read_again_by_the_photos_placed_by_print(
+    tmp_path, monkeypatch
+):
+    _said_yes_to_print(tmp_path, monkeypatch)
+    before = set(cli._printed_now())
+    _image(seed=1)  # the export writes another image
+
+    cli._images_written()
+
+    assert before == {PHOTO} and cli._printed_now() == {}
+
+
+def test_answers_to_prints_that_cannot_be_read_place_nothing_and_say_so(
+    tmp_path, monkeypatch, capsys
+):
+    _said_yes_to_print(tmp_path, monkeypatch)
+    with cli.PRINT_ANSWERS.open("a") as answers:
+        answers.write('{"photo_id": "pm:1", "ans')  # cut short
+
+    assert cli._printed_now() == {} and PHOTO not in cli._placed_photos()
+    assert "illisibles" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("far_at", "placed_by_print"), [("2026-12-06T11:00:00", False), ("2026-12-06T09:00:00", True)]
+)
+def test_the_latest_of_a_print_said_yes_to_and_far_on_the_placing_page_holds(
+    tmp_path, monkeypatch, far_at, placed_by_print
+):
+    _said_yes_to_print(tmp_path, monkeypatch)
+    far = {"photo_id": PHOTO, "answer": "far", "lon": 2.35, "lat": 48.85, "heading": None}
+    _rows(cli.PLACINGS, [{**far, "flipped": False, "at": far_at}])
+
+    assert (PHOTO in cli._placed_photos()) == placed_by_print

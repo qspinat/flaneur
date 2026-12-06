@@ -349,8 +349,7 @@ def export_walk(images: bool = True) -> None:
         placed_on = _placed_on(answering)
         with httpx.Client(timeout=120, follow_redirects=True) as client:
             walk = export.write(walk, client, DATA / "raw" / "images", WEB_DATA, placed_on, no_3d)
-            _image.cache_clear()  # images written for the first time: what is placed on them
-            _sights.cache_clear()
+            _images_written()  # images written for the first time: what is placed on them
             if (now := _placed_on(answering)) != placed_on:
                 export.mark_3d(walk, WEB_DATA, now, no_3d)
                 write_json(WEB_DATA / "walk.json", {"photos": [p.for_site() for p in walk]})
@@ -1172,6 +1171,13 @@ def _exported(photo_id: str) -> Path:
     else, for a photo only seeded, the one kept apart from it."""
     shown = WEB_DATA / export.image_name(photo_id)
     return shown if shown.exists() else SEEDED / export.image_name(photo_id)
+
+
+def _images_written() -> None:
+    """The photos' images written again (by the export): what is read of them, read again."""
+    _image.cache_clear()
+    _sights.cache_clear()
+    _printed_now.cache_clear()
 
 
 @functools.cache  # for one run: an export while it runs would not be seen
@@ -3881,7 +3887,7 @@ def _placed_photos(write: bool = False, answering: tuple | None = None) -> dict[
     whether its method passes the check in the area its camera stands in, its landmarks' state
     (on that image). `write`: kept in PLACED_PHOTOS too, when changed; `answering`: the placing
     page's answers, already read (see _placing_answers)."""
-    _, answers, far = answering or _placing_answers()
+    places, answers, far = answering or _placing_answers()
     scenes, judged, checked = _scenes_now(), _Judged(), register.load(CHECKED_AREAS)
     marks = marking.states(SIGHTS)
     sure = functools.cache(_sure_panoramas)  # read once, if a placement has its points
@@ -3921,7 +3927,10 @@ def _placed_photos(write: bool = False, answering: tuple | None = None) -> dict[
     for k, c in _chained_said_yes(scenes, judged).items():  # the others: proposed only
         if k not in matched or matched[k].verdict != "yes":  # a yes wins over a placement not
             matched[k] = weighed(k, c)  # said yes to (see _chained_wins)
-    found = placed.build(_on_image_now(answers), far, matched, _registrations, _printed_now())
+    printed = {  # the latest word holds: a print said yes to, or no panorama seeing it at all
+        k: p for k, p in _printed_now().items() if k not in far or p["at"] >= places[k]["at"]
+    }
+    found = placed.build(_on_image_now(answers), far, matched, _registrations, printed)
     rows = {k: asdict(p) for k, p in found.items()}
     if write and rows != register.load(PLACED_PHOTOS):
         write_json(PLACED_PHOTOS, rows)
@@ -5280,22 +5289,28 @@ def _made_by_photo(ids: Iterable[str], scenes: dict[str, str]) -> dict[str, tupl
 @functools.cache  # for one run, as _image
 def _printed_now() -> dict[str, dict]:
     """The photos placed by a print said yes to (see _said_yes: the print proposed now,
-    PRINT_PROPOSALS, made from what the photo is made from now): its registration and the
-    image it was made on."""
-    proposals, scenes, answers = (
-        register.load(PRINT_PROPOSALS),
-        _scenes_now(),
-        _Judged(PRINT_ANSWERS),
-    )
+    PRINT_PROPOSALS, made from what the photo is made from now): its registration, the image
+    it was made on, and when it was said yes to (`at`: none kept, the oldest); none, said, when
+    the prints or their answers cannot be read (the walk goes on without them)."""
+    try:
+        proposals, answers = register.load(PRINT_PROPOSALS), _Judged(PRINT_ANSWERS).by_photo
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        typer.echo(f"tirages dits oui illisibles : aucune photo placée par eux ({error})", err=True)
+        return {}
+    scenes = _scenes_now()
     asked = [
         k
-        for k, said in answers.by_photo.items()
+        for k, said in answers.items()
         if said[-1].get("answer") == "yes" and k in scenes and _exported(k).exists()
     ]
     return {
-        k: {"registration": proposals[k]["registration"], "inputs": _image(k)}
+        k: {
+            "registration": proposals[k]["registration"],
+            "inputs": _image(k),
+            "at": answers[k][-1].get("at", ""),
+        }
         for k, (made, _, _) in _made_by_photo(asked, scenes).items()
-        if _said_yes(answers.by_photo[k][-1], made, proposals.get(k) or {})
+        if _said_yes(answers[k][-1], made, proposals.get(k) or {})
     }
 
 
@@ -5390,7 +5405,11 @@ def _unplaced(judged: _Judged) -> list[_Unplaced]:
     """The photos of the walk with their image at hand, not drawn in 3D, as a print is proposed
     for them (see _Unplaced; `judged`: the verdicts on cameras, read)."""
     shown, scenes = _shown_in_3d(), _scenes_now()
-    ids = sorted(k for k in scenes if k not in shown and _exported(k).exists())
+    ids = sorted(  # in 3D by a print said yes to: still proposed, its answer to take back
+        k
+        for k in scenes
+        if (k not in shown or shown[k].get("source") == placed.PRINT) and _exported(k).exists()
+    )
     near = _said_near({k: {"inputs": _image(k)} for k in ids})
     answers = _Judged(PRINT_ANSWERS).by_photo
     found = []
@@ -6426,8 +6445,7 @@ def _update_light() -> None:
     update at a time."""
     with _refreshing():
         export_walk()
-        _image.cache_clear()  # the export's images: read again
-        _sights.cache_clear()
+        _images_written()  # the export's images: read again
         answering = _placing_answers()
         _placed_photos(write=True, answering=answering)
         _write_scene(answering)
