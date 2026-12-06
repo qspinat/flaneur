@@ -49,9 +49,14 @@
   #frame.alone img { max-height: calc(100vh - var(--around) + 44px); }  /* no slider under a print's views */
   #frame.alone + #under { display: none; }
   /* on a print's views, the old photo itself, pinned in a corner: compared without leaving the view */
-  #frame #thumb { position: absolute; top: 10px; right: 10px; max-width: 30%; max-height: 36%; display: none;
-                  box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--quiet); }
+  #frame #thumb { position: absolute; top: 10px; right: 10px; max-width: 22%; max-height: 30%; display: none; cursor: pointer;
+                  pointer-events: auto; box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--quiet); }
   #frame.thumbed #thumb { display: block; }
+  /* a click puts it away for the session; this tab brings it back */
+  #thumb-show { position: absolute; top: 10px; right: 10px; display: none; min-height: 32px; padding: 4px 10px; cursor: pointer;
+                font-size: 13px; background: var(--ground); color: var(--text); border: 1px solid var(--quiet); border-radius: 6px; }
+  #frame.thumbed.thumb-off #thumb { display: none; }
+  #frame.thumbed.thumb-off #thumb-show { display: block; }
   /* what a print item (no camera), a camera with a print, or one with a print proposed shows */
   body.print-item :is(#outlines, #parallax, #more-views, #pairing, #camera-help, #camera-more, #legend-camera) { display: none; }
   body:not(.print-item) :is(#bare, #plate, #print-help, #legend-print) { display: none; }
@@ -233,7 +238,8 @@
     <img id="today" alt="La vue d'aujourd'hui, cadrée comme la caméra trouvée">
     <img id="old" alt="La photo ancienne">
     <div id="seam"></div>
-    <img id="thumb" alt="La photo ancienne, en vignette">
+    <img id="thumb" alt="La photo ancienne, en vignette" title="Cacher la vignette">
+    <button id="thumb-show" type="button">Montrer la photo ancienne</button>
   </div>
   <div id="under">
     <div class="labels"><span>la photo</span><span id="right-label">aujourd'hui</span></div>
@@ -418,6 +424,11 @@ $('wipe').addEventListener('input', (e) => wipe(Number(e.target.value)));
 function drag(e) {
   const r = $('frame').getBoundingClientRect();
   wipe(((e.clientX - r.left) / r.width) * 100);
+}
+// the thumbnail hidden or shown by a click, for the session; never a drag of the slider
+for (const el of [$('thumb'), $('thumb-show')]) {
+  el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  el.addEventListener('click', () => $('frame').classList.toggle('thumb-off'));
 }
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
