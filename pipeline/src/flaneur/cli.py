@@ -4896,12 +4896,14 @@ def _print_in(
         "points": len(inside),
         "sources": {s: int((inside.source == s).sum()) for s in PRINT_SOURCES},
     }
-    axes, found, lean = _shown_axes(sphere), None, None
-    if (
-        len(inside) >= prints.MIN_POINTS
-        and (m := prints.fit_print(pairs, cut.plate, aspect, axes)) is not None
-        and (lean := prints.leans(axes.T @ m, cut.plate)) <= prints.LEAN_MAX
-    ):
+    axes, found = _shown_axes(sphere), None
+    m = (
+        prints.fit_print(pairs, cut.plate, aspect, axes)
+        if len(inside) >= prints.MIN_POINTS
+        else None
+    )
+    lean = prints.leans(axes.T @ m, cut.plate) if m is not None else None
+    if lean is not None and lean <= prints.LEAN_MAX:
         view = _looking_at(m, cut.plate, axes, r["view"].get("fov", match.VIEW_FOV))
         found = registration.of(sphere.id, m, view, axes)
     if where["home"] and photo.row.get("source") == "page":  # the walk keeps the hand's

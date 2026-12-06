@@ -1,6 +1,6 @@
 // Old photos drawn inside a panorama of Photo Sphere Viewer, each where its registration puts
-// it: a quad in front of the camera whose every pixel's direction is taken back through the
-// registration to the photo (exact: the warp is done per pixel, not by the quad's corners), its
+// it: a mesh on a sphere around the camera whose every pixel's direction is taken back through
+// the registration to the photo (exact: the warp is done per pixel, not by the mesh's cells), its
 // edges soft (as the pipeline's registration.composite). A scene written before the prints may
 // give a photo a camera standing off the panorama, and walls: ignored, the photo drawn flat.
 import type { Viewer } from '@photo-sphere-viewer/core';
@@ -229,7 +229,7 @@ function plateMesh(fromPhoto: THREE.Matrix3, [u0, v0, u1, v1]: number[]): THREE.
     for (let i = 0; i <= MESH; i++) {
       const at = new THREE.Vector3(u0 + ((u1 - u0) * i) / MESH, v0 + ((v1 - v0) * j) / MESH, 1).applyMatrix3(fromPhoto);
       const length = at.length();
-      if (!(length > 0) || !Number.isFinite(length)) return null;
+      if (!(Number.isFinite(length) && length > 0)) return null;
       positions.push(...at.multiplyScalar(DISTANCE / length).toArray());
     }
   }

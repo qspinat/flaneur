@@ -111,8 +111,8 @@ def test_a_level_camera_does_not_lean():
 
 
 def test_a_leaning_camera_leans_by_its_roll():
-    assert 19.0 < prints.leans(AXES.T @ _camera(140.0, 0.0, 20.0, 700.0), PLATE) < 21.0
-    assert prints.leans(AXES.T @ _camera(140.0, 0.0, 20.0, 700.0), PLATE) > prints.LEAN_MAX
+    lean = prints.leans(AXES.T @ _camera(140.0, 0.0, 20.0, 700.0), PLATE)
+    assert 19.0 < lean < 21.0 and lean > prints.LEAN_MAX
 
 
 def test_carry_keeps_agreeing_only():
