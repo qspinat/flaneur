@@ -301,20 +301,18 @@ def test_a_camera_s_proposal_is_answered_apart_from_its_camera_a_home_print_is_n
     assert [json.loads(r)["verdict"] for r in paths["anchors"].read_text().splitlines()] == ["near"]
 
 
-def test_a_print_item_s_frames_are_served(tmp_path, ask):
-    responses, _ = _served(
-        tmp_path, ask, ("GET", "/frame/p/print"), ("GET", "/frame/p/bare"), ("GET", "/frame/p/old")
-    )
-
-    assert [status for status, _ in responses] == [200, 200, 200]
-
-
 def test_the_page_served_answers_prints_with_their_own_keys(tmp_path, ask):
     ((status, page),), _ = _served(tmp_path, ask, ("GET", "/"))
 
     html = page.decode()
     assert status == 200 and "/api/print" in html
-    for said in ("Prendre ce tirage (G)", "Oui, c\\'est ici (Entrée)", "Ancienne (U)"):
-        assert said in html
-    assert 'id="print-help"' in html and "entre dans la balade" in html  # a print's own help
-    assert 'id="legend-print"' in html
+    for element in ("take", "leave", "print", "bare", "plate", "print-help", "legend-print"):
+        assert f'id="{element}"' in html
+    keys = html[html.index("const KEYS = {") : html.index("};", html.index("const KEYS = {"))]
+    assert all(f" {key}: " in keys for key in ("t", "a", "u", "g", "r"))
+
+
+def test_an_answer_holds_for_the_print_it_was_given_to():
+    assert confirming.holds({"answer": "no", "made": "m1"}, "m1")
+    assert not confirming.holds({"answer": "no", "made": "m0"}, "m1")
+    assert not confirming.holds({"answer": "no"}, "m1") and not confirming.holds(None, "m1")

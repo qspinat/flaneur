@@ -45,10 +45,7 @@ def record(
     camera judged (`camera`: x, y, heading, fov, horizon), which a verdict follows to a
     placement that hardly moves it (see cli._Judged); a "no" with its `reason` when one was
     given (see REASONS)."""
-    if verdict not in VERDICTS:
-        raise ValueError(f"un verdict est l'un de {VERDICTS}")
-    if reason is not None and (verdict != "no" or reason not in REASONS):
-        raise ValueError(f"une raison va avec un « non » et est l'une de {REASONS}")
+    _checked(verdict, reason)
     row = {
         "photo_id": photo_id,
         "verdict": verdict,
@@ -74,10 +71,7 @@ def record_print(
     """Append the user's answer to a print proposed (`proposed`: what it was `made` from, its
     `key`, see placing.print_key, and its `panorama`): yes, near (the right place, laid
     wrong) or no, with why (see REASONS), and the `view` on the screen (see VIEWS)."""
-    if answer not in VERDICTS:
-        raise ValueError(f"une réponse est l'une de {VERDICTS}")
-    if why is not None and (answer != "no" or why not in REASONS):
-        raise ValueError(f"une raison va avec un « non » et est l'une de {REASONS}")
+    _checked(answer, why)
     if view not in VIEWS:
         raise ValueError(f"une vue est l'une de {VIEWS}")
     row = {
@@ -91,6 +85,21 @@ def record_print(
         "view": view,
     }
     return append_row(path, row)
+
+
+def _checked(verdict: object, reason: object) -> None:
+    """A verdict (or an answer to a print) is one of VERDICTS, a reason one of REASONS, and
+    goes with a no."""
+    if verdict not in VERDICTS:
+        raise ValueError(f"un verdict est l'un de {VERDICTS}")
+    if reason is not None and (verdict != "no" or reason not in REASONS):
+        raise ValueError(f"une raison va avec un « non » et est l'une de {REASONS}")
+
+
+def holds(said: dict | None, made: str) -> bool:
+    """Whether an answer to a print (see record_print) was given to the print made from
+    `made`: another print's (made from other inputs) holds no more."""
+    return bool(said) and said.get("made") == made
 
 
 def answered(path: Path) -> dict[str, dict]:
@@ -158,8 +167,8 @@ def queue(
     answers = answers or {}
 
     def answer(photo_id: str, proposed: dict) -> str | None:
-        said = answers.get(photo_id) or {}
-        return said.get("answer") if said.get("made") == proposed["made"] else None
+        said = answers.get(photo_id)
+        return said["answer"] if holds(said, proposed["made"]) else None
 
     cameras = []
     for photo in placed:

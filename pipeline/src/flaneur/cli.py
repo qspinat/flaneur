@@ -4111,19 +4111,25 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
         for k, m in situated.items()
     ]
     # the prints: beside a camera (its home print, else one proposed), or items of their own
+    try:
+        homes = _home_prints()
+    except Exception as error:  # the page opens all the same: the cameras without their print
+        typer.echo(f"tirages illisibles, la page s'ouvre sans eux ({error})", err=True)
+        homes = {}
+    offered = _prints_offered(set(situated), titles, register.load(PRINT_PROPOSALS), homes)
     spheres_shown = _spheres_now().spheres
-    at_camera, print_items = _prints_offered(
-        set(situated), titles, register.load(PRINT_PROPOSALS), register.load(PRINTS)
-    )
-    print_items = [p for p in print_items if p["panorama"] in spheres_shown]
-    for item in placed:
-        if item["id"] in at_camera:
-            item["print"] = at_camera[item["id"]]
-    for item in print_items:
-        sphere, (x, y) = spheres_shown[item["panorama"]], places[item["id"]]
-        item["moved_m"] = round(math.hypot(sphere.x - x, sphere.y - y), 1)
-    printed = at_camera | {p["id"]: p for p in print_items}
-    turned = {k: bool(v.get("flipped")) for k, v in register.load(PLACED_PHOTOS).items()}
+    print_items = []
+    for k, p in offered.items():
+        if k in situated:
+            next(item for item in placed if item["id"] == k)["print"] = p
+        elif (sphere := spheres_shown.get(p["panorama"])) is not None:
+            x, y = places[k]
+            moved = round(math.hypot(sphere.x - x, sphere.y - y), 1)
+            print_items.append({"id": k, "title": titles[k], **p, "moved_m": moved})
+
+    def own_item(photo_id: str) -> bool:  # a print with no camera: an item of its own
+        return offered.get(photo_id, {}).get("kind") == "print"
+
     framings, cuts = _framings(), _plate_cuts()
     read = functools.lru_cache(maxsize=16)(lambda path: cv2.imread(str(path)))
 
@@ -4131,27 +4137,28 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
     def print_framed(photo_id: str) -> dict[str, np.ndarray] | None:
         """A photo's print as the walk draws it, today's view bare, its plate (_print_frames):
         its home print as tirages cut it, or the print proposed, on its plate cut alike."""
-        shown_print = printed.get(photo_id)
-        if shown_print is None:
+        if (shown_print := offered.get(photo_id)) is None:
             return None
         r = registration.from_json(shown_print["registration"])
         sphere = spheres_shown.get(r.panorama)
         picture = sphere and _picture(sphere.path)
-        scan = cv2.imread(str(_exported(photo_id)))
-        if picture is None or scan is None:
-            return None
+        flipped = bool(shown_print.get("flipped"))
         if shown_print["kind"] == "home":
-            cut, flipped = prints.Cut.drawn(shown_print, (None, None)), turned.get(photo_id, False)
+            cut = prints.Cut.drawn(shown_print, (None, None), flipped)
+            scan = cv2.imread(str(_exported(photo_id)))
         else:
             cut_by = (*framings.get(photo_id, (None, None)), cuts.get(photo_id))
-            cut, flipped = _plate_of(photo_id, cut_by)[0], False
-        if cut.plate is None:
+            try:
+                cut, _, scan = _plate_of(photo_id, cut_by)
+            except OSError:  # its image unread: nothing drawn
+                return None
+        if picture is None or scan is None or cut.plate is None:
             return None
         return _print_frames(scan, cut, flipped, r, picture, _shown_axes(sphere), CONFIRM_WIDTH)
 
     def print_scene(photo_id: str) -> dict | None:
         """A print item's plan: its panorama, toward its print, as wide as its view."""
-        r = registration.from_json(printed[photo_id]["registration"])
+        r = registration.from_json(offered[photo_id]["registration"])
         sphere = spheres_shown[r.panorama]
         toward = match.View(sphere.x, sphere.y, 0.0, r.view.heading, 0.5, r.view.fov)
         caption = places.get(photo_id, (sphere.x, sphere.y))
@@ -4173,7 +4180,7 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
 
     @functools.lru_cache(maxsize=192)  # the pictures as sent, a few hundred kB a photo
     def frame(photo_id: str, part: str, source: bool = False) -> bytes | None:
-        if part in ("print", "bare") or photo_id not in situated:
+        if part in ("print", "bare") or own_item(photo_id):
             drawn = print_framed(photo_id)
             if drawn is None or part not in drawn:
                 return None
@@ -4194,7 +4201,7 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
 
     @functools.lru_cache(maxsize=192)
     def scene(photo_id: str, source: bool = False) -> dict | None:
-        if photo_id not in situated:
+        if own_item(photo_id):
             return print_scene(photo_id)
         if (f := framed(photo_id, source)) is None:
             return None
@@ -5341,9 +5348,9 @@ def _unplaced(judged: _Judged) -> list[_Unplaced]:
                 {
                     a.get("panorama")
                     for a in said
-                    if a.get("answer") == "no" and a.get("made") == made
+                    if a.get("answer") == "no" and confirming.holds(a, made)
                 },
-                bool(said) and said[-1].get("answer") == "yes" and said[-1].get("made") == made,
+                bool(said) and said[-1].get("answer") == "yes" and confirming.holds(said[-1], made),
             )
         )
     return found
@@ -5418,37 +5425,36 @@ PROPOSING = (_proposal, _plate_cuts, _framings, _plate_of, _fit_on_plate, _unpla
 PROPOSING += (_proposal_limits, propose_prints)
 
 
+def _home_prints() -> dict[str, dict]:
+    """The home print of each photo shown in 3D as the walk draws it (see _prints_holding:
+    none once what it was made from changed): its registration, its cut and whether the photo
+    is flipped."""
+    shown, spheres, carried = _prints_world()
+    held = _prints_holding(shown, spheres, carried, _confirmed_placements())
+    found = {}
+    for k, row in held.items():
+        home = (row["panoramas"] or {}).get(shown[k]["registration"]["panorama"]) or {}
+        if home.get("registration"):
+            cut = {c: row[c] for c in ("plate", "label")}
+            found[k] = {"registration": home["registration"], **cut, "flipped": shown[k]["flipped"]}
+    return found
+
+
 def _prints_offered(
     cameras: Set[str], titles: dict[str, str], proposals: dict[str, dict], homes: dict[str, dict]
-) -> tuple[dict[str, dict], list[dict]]:
-    """The prints the confirmation page shows: by photo with a camera there (`cameras`), its
-    home print (`homes`: as tirages keeps them, see PRINTS), else the print proposed to it
-    (`proposals`: see propose_prints, answered on its own); and each other photo of the walk
-    (`titles`) with a print proposed, an item of its own."""
-    at_camera, items = {}, []
-    for k in sorted(cameras):
-        home = next(
-            (p for p in (homes.get(k) or {}).get("panoramas", {}).values() if p.get("home")), None
-        )
-        if home and home.get("registration"):
-            cut = {c: homes[k].get(c) for c in ("plate", "label")}
-            at_camera[k] = {"kind": "home", "registration": home["registration"], **cut}
+) -> dict[str, dict]:
+    """The prints the confirmation page shows, by photo, each its `kind`: beside a camera
+    (`cameras`), its home print ("home", `homes`: see _home_prints), else the print proposed to
+    it ("proposal", `proposals`: see propose_prints, answered on its own); for each other photo
+    of the walk (`titles`) with a print proposed, an item of its own ("print"). A print proposed
+    with its `key` (see placing.print_key)."""
+    offered = {k: {"kind": "home", **homes[k]} for k in sorted(cameras) if k in homes}
     for k, row in sorted(proposals.items()):
-        if not row.get("registration") or k in at_camera:
+        if not row.get("registration") or k in offered or (k not in cameras and k not in titles):
             continue
-        proposed = {
-            "made": row["made"],
-            "key": placing.print_key(row["registration"]),
-            "panorama": row["panorama"],
-            "agree": row["agree"],
-            "near": row["near"],
-            "registration": row["registration"],
-        }
-        if k in cameras:
-            at_camera[k] = {"kind": "proposal", **proposed}
-        elif k in titles:
-            items.append({"id": k, "kind": "print", "title": titles[k], **proposed})
-    return at_camera, items
+        kind = "proposal" if k in cameras else "print"
+        offered[k] = {**row, "kind": kind, "key": placing.print_key(row["registration"])}
+    return offered
 
 
 def _print_frames(
@@ -5465,9 +5471,8 @@ def _print_frames(
     the registration taken to it), fading in at its edges, its label never ("print"); where a
     plate corner lies behind the view, pixel by pixel as the walk's shader does; that view bare
     ("bare"); and the photo cut to its plate, `side` wide ("old"). `scan`: the photo as
-    exported, mirrored when `flipped` (the registration reads it so)."""
+    exported, mirrored when `flipped`, and `cut` as the registration reads them."""
     shown = np.ascontiguousarray(scan[:, ::-1]) if flipped else scan
-    cut = cut.mirrored() if flipped else cut
     h, w = shown.shape[:2]
     x0, y0, x1, y1 = cut.plate
     px0, py0, px1, py1 = round(x0 * w), round(y0 * h), round(x1 * w), round(y1 * h)
@@ -5484,46 +5489,9 @@ def _print_frames(
     on_plate = registration.of(r.panorama, r.matrix @ to_scan, view, axes)
     bare = match.perspective(picture, axes, view.heading, view.fov, side, view.pitch)
     ahead = registration._CORNERS_1 @ registration.in_view(on_plate, view, axes).T[:, 2] > 0
-    laid = (
-        registration.composite(bare, old, on_plate, view, axes, (0.0, 0.0, 1.0, 1.0), label)
-        if ahead.all()
-        else _laid_per_pixel(bare, old, on_plate, view, axes, label)
-    )
+    draw = registration.composite if ahead.all() else registration.composite_behind
+    laid = draw(bare, old, on_plate, view, axes, (0.0, 0.0, 1.0, 1.0), label)
     return {"print": laid, "bare": bare, "old": _to_width(old, side)}
-
-
-def _laid_per_pixel(
-    bare: np.ndarray,
-    photo: np.ndarray,
-    r: registration.Registration,
-    view: registration.ViewOf,
-    axes: np.ndarray,
-    label: Crop | None,
-) -> np.ndarray:
-    """The photo laid in a view where the registration puts it, each view pixel's direction
-    taken back to the photo (ahead of it only), as the walk's shader does (registration.
-    composite draws nothing once a corner is behind the view): its pixels fading in over
-    SOFT_EDGE of each side, its `label` never."""
-    side = bare.shape[0]
-    world = match.view_directions(
-        match.pixels_of((side, side)), view.heading, view.fov, side, view.pitch
-    )
-    q = _own(world, axes) @ np.linalg.inv(r.matrix).T
-    with np.errstate(divide="ignore", invalid="ignore"):
-        u, v = q[:, 0] / q[:, 2], q[:, 1] / q[:, 2]
-    ok = (q[:, 2] > 0) & (u >= 0) & (u <= 1) & (v >= 0) & (v <= 1)
-    edge = np.minimum(np.minimum(u, 1 - u), np.minimum(v, 1 - v)) / registration.SOFT_EDGE
-    ramp = np.where(ok, np.clip(edge, 0, 1), 0)
-    if label is not None:
-        lx0, ly0, lx1, ly1 = label
-        ramp[(u >= lx0) & (u <= lx1) & (v >= ly0) & (v <= ly1)] = 0
-    ph, pw = photo.shape[:2]
-    mx = np.where(ok, u * pw - 0.5, -1).astype(np.float32).reshape(side, side)
-    my = np.where(ok, v * ph - 0.5, -1).astype(np.float32).reshape(side, side)
-    warped = cv2.remap(photo, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-    alpha = ramp.reshape(side, side, 1).astype(np.float32)
-    laid = warped * alpha + bare.astype(np.float32) * (1 - alpha)
-    return np.clip(np.rint(laid), 0, 255).astype(np.uint8)
 
 
 def _page_closed(page: int) -> None:

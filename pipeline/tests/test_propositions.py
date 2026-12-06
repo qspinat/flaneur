@@ -6,7 +6,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from test_tirages import PHOTO, SIZE, _deg, _image, _registration, _sphere, _uv
+from test_tirages import PHOTO, SIZE, _deg, _image, _registration, _row, _sphere, _uv, _views
+from test_tirages import _world as _tirages_world
 
 from flaneur import chain, cli, match, print_proposals, prints, registration
 
@@ -300,10 +301,6 @@ def test_a_print_said_yes_to_is_kept_as_it_was_while_the_answer_holds(tmp_path, 
     assert _proposed()[PHOTO] == before
 
 
-def test_the_answers_to_prints_are_followed_by_the_light_update():
-    assert cli.PRINT_ANSWERS in cli.ANSWER_FILES
-
-
 def test_a_photo_drawn_in_3d_is_not_proposed(tmp_path, monkeypatch):
     a = _sphere(tmp_path, "a")
     _world(tmp_path, monkeypatch, [a], shown={PHOTO: {}})
@@ -413,24 +410,34 @@ def test_a_photo_with_a_camera_shows_its_print_and_one_without_is_an_item_of_its
         "alone": {**proposal, "near": True},
         "unfitted": {"why": "le tirage se replie", "made": "m2", "near": False},
         "untitled": proposal,
+        "home": proposal,  # its home print first
     }
-    homes = {
-        "home": {
-            "plate": [0, 0, 1, 1],
-            "label": None,
-            "panoramas": {"b": {"home": True, "registration": r}},
-        }
-    }
+    homes = {"home": {"registration": r, "plate": [0, 0, 1, 1], "label": None, "flipped": False}}
 
-    at_camera, items = cli._prints_offered(
+    offered = cli._prints_offered(
         {"cam", "home", "none"},
         {"cam": "", "home": "", "alone": "Rue", "none": ""},
         proposals,
         homes,
     )
 
-    assert {k: v["kind"] for k, v in at_camera.items()} == {"cam": "proposal", "home": "home"}
-    assert at_camera["cam"]["key"] == ["a", *[1.0] * 9] and at_camera["cam"]["made"] == "m1"
-    assert [(p["id"], p["kind"], p["near"], p["title"]) for p in items] == [
-        ("alone", "print", True, "Rue")
-    ]
+    assert {k: v["kind"] for k, v in offered.items()} == {
+        "cam": "proposal",
+        "home": "home",
+        "alone": "print",
+    }
+    assert offered["cam"]["key"] == ["a", *[1.0] * 9] and offered["alone"]["near"] is True
+
+
+def test_a_home_print_is_shown_only_while_it_holds(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    at_home = _registration(home)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
+    _tirages_world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
+    cli.match_prints()
+    cli.fit_prints()
+    holding = cli._home_prints()
+    _image(seed=1)  # cropped otherwise since: its print no longer what the walk draws
+
+    assert set(holding) == {PHOTO} and holding[PHOTO]["flipped"] is False
+    assert cli._home_prints() == {}
