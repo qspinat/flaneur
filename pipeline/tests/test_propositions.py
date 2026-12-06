@@ -87,7 +87,8 @@ def test_a_panorama_s_count_is_its_pairs_agreeing_on_one_homography_old_photos_a
     a, b = _sphere(tmp_path, "a"), _sphere(tmp_path, "b", azimuth=40.0)
     r = _registration(a)
     uv = _uv((10, 8))
-    seen = {"a": (r, a, uv), "b": (_registration(b), b, _uv((3, 1))), "photo:pm:2": (r, a, uv)}
+    seen = {"a": (r, a, uv), "b": (_registration(b), b, _uv((3, 1)))}
+    seen |= {"photo:pm:2": (r, a, uv), "via:pm:3": (r, a, uv)}  # not panoramas
 
     found = print_proposals.agreeing(_observed(seen))
 
@@ -174,6 +175,7 @@ def _placed_at(x: float, said: list[dict]) -> None:
             "inputs": row.get("inputs", inputs),
             "camera": whole if row.get("whole") else camera,
         }
+        | ({"reason": row["reason"]} if "reason" in row else {})
         for row in said
     ]
     _rows(cli.ANCHORS, rows)
@@ -194,6 +196,8 @@ def test_a_photo_said_near_is_proposed_only_within_25_m_of_its_camera(tmp_path, 
     ("said", "panorama"),
     [
         ([{"verdict": "no"}], "a"),
+        ([{"verdict": "no", "reason": "reproduction"}], "a"),  # the panel stands there
+        ([{"verdict": "no", "reason": "mirrored"}], "b"),  # the camera stood right
         ([{"verdict": "no"}, {"verdict": "near"}], "b"),  # the last word on that camera holds
         (  # ... on that camera found again from other panoramas, its height kept since
             [{"verdict": "no", "inputs": "t:i"}, {"verdict": "near", "inputs": "u:i", "whole": 1}],
@@ -210,6 +214,59 @@ def test_no_panorama_within_25_m_of_a_camera_said_no_last_is_proposed(
     cli.propose_prints()
 
     assert _proposed()[PHOTO]["panorama"] == panorama
+
+
+def test_a_photo_said_not_a_street_view_has_no_print_proposed(tmp_path, monkeypatch):
+    _two(tmp_path, monkeypatch, far=(100.0, 0.0))
+    _placed_at(110.0, [{"verdict": "no", "reason": "not_street"}])
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO] | {"made": None, "limits": None} == {
+        "why": "pas une vue de rue",
+        "near": False,
+        "made": None,
+        "limits": None,
+    }
+
+
+def test_the_proposals_are_kept_as_they_were_when_the_verdicts_cannot_be_read(
+    tmp_path, monkeypatch, capsys
+):
+    _two(tmp_path, monkeypatch, far=(100.0, 0.0))
+    _placed_at(20.0, [{"verdict": "near"}])
+    cli.propose_prints()
+    before = cli.PRINT_PROPOSALS.read_text()
+    with cli.ANCHORS.open("a") as anchors:
+        anchors.write("{pas du json\n")
+
+    cli.propose_prints()
+
+    assert cli.PRINT_PROPOSALS.read_text() == before and '"a"' in before
+    assert "illisibles" in capsys.readouterr().err
+
+
+def test_answers_and_proposals_written_without_what_they_were_made_from_are_not_held(
+    tmp_path, monkeypatch
+):
+    _two(tmp_path, monkeypatch)
+    _rows(cli.PRINT_ANSWERS, [{"photo_id": PHOTO, "answer": "no", "panorama": "b"}])
+    cli.write_json(cli.PRINT_PROPOSALS, {PHOTO: {"panorama": "a"}})
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO]["panorama"] == "b"
+
+
+def test_a_proposal_in_a_panorama_no_longer_at_hand_is_made_again(tmp_path, monkeypatch):
+    a, _ = _two(tmp_path, monkeypatch)
+    cli.propose_prints()
+    before = _proposed()[PHOTO]["panorama"]
+    monkeypatch.setattr(cli, "_panoramas", lambda pictures, heights: [a])  # b's picture gone
+
+    cli.propose_prints()
+
+    assert (before, _proposed()[PHOTO]["panorama"]) == ("b", "a")
 
 
 def test_a_print_said_no_is_not_proposed_again_until_what_it_is_made_from_changes(

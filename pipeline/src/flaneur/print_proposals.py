@@ -24,14 +24,15 @@ FOV_ROOM = 1.3  # ... its plate's widest spread from its centre, times this, eac
 
 
 def agreeing(observed: match.Observed) -> dict[str, prints.Pairs | None]:
-    """Each panorama an observation saw the photo in (old photos aside), its pairs that agree
+    """Each panorama an observation saw the photo in (old photos, and what they passed on,
+    aside), its pairs that agree
     (see prints.agreeing: LEAST at least, one per detail; none under LEAST): the photo's
     [0, 1]², the rays as matched (in the world, each from `match`)."""
     sources = observed.rays.sources.astype(str)
     h, w = observed.size
     found = {}
     for panorama in np.unique(sources):
-        if panorama.startswith("photo:"):
+        if panorama.startswith(("photo:", match.VIA)):  # old photos, not panoramas
             continue
         on = sources == panorama
         keys = observed.rays.keys[on]

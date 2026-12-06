@@ -2319,6 +2319,9 @@ def _photo_of(inputs: str) -> str:
     return fields[1] if len(fields) > 1 else ""
 
 
+MIRRORED, NOT_STREET = "mirrored", "not_street"  # reasons a camera was said no for
+
+
 class _Judged:
     """Every verdict the user gave (ANCHORS), by photo, in the order given: what each says
     of a placement."""
@@ -2357,18 +2360,33 @@ class _Judged:
             said_since.append(said)
         return None
 
-    def refused_at(self, photo_id: str) -> list[tuple[float, float]]:
-        """Where the cameras of a photo the user's last word on is no stand: the last verdict
-        given to a camera near it (see _near_camera: whatever the inputs, and its height, width
-        and horizon kept or not; a no then a near on that very camera, found again from other
+    def said_no_last(self, photo_id: str) -> list[dict]:
+        """The verdicts no on a photo's cameras that are the last word on them: the last given
+        to a camera near each (see _near_camera: whatever the inputs, and its height, width and
+        horizon kept or not; a no then a near on that very camera, found again from other
         panoramas, is not a no)."""
         cameras = [said for said in self.by_photo.get(photo_id, []) if "camera" in said]
-        found = set()
+        last = []
         for said in cameras:
             near = [later for later in cameras if _near_camera(later["camera"], said["camera"])]
             if near[-1]["verdict"] == "no":
-                found.add((said["camera"]["x"], said["camera"]["y"]))
-        return sorted(found)
+                last.append(said)
+        return last
+
+    def refused_at(self, photo_id: str) -> list[tuple[float, float]]:
+        """Where the cameras of a photo said no last stand (see said_no_last), those said
+        mirrored aside: they stood right."""
+        return sorted(
+            {
+                (said["camera"]["x"], said["camera"]["y"])
+                for said in self.said_no_last(photo_id)
+                if said.get("reason") != MIRRORED
+            }
+        )
+
+    def not_a_street(self, photo_id: str) -> bool:
+        """Whether a camera of the photo said no last was said no as not a street view."""
+        return any(said.get("reason") == NOT_STREET for said in self.said_no_last(photo_id))
 
     def said_yes(self, photo_id: str, placed: dict) -> bool:
         return bool(said := self.on(photo_id, placed)) and said["verdict"] == "yes"
@@ -5130,8 +5148,9 @@ class _Unplaced(NamedTuple):
     """A photo not drawn in 3D, as a print is proposed for it: each matcher's observation made
     from its inputs now (see chain.Store.observed; none: stale or never made), what its plate
     is cut by (see _Shown), where its camera said near stands (none: no camera said so), where
-    those said no last stand (see _Judged.refused_at), and the panoramas whose print was said
-    no to while it was made from the same (`made`)."""
+    those said no last stand (see _Judged.refused_at), whether it was said not a street view
+    (see _Judged.not_a_street), and the panoramas whose print was said no to while it was
+    made from the same (`made`)."""
 
     id: str
     observed: dict[str, match.Observed | None]
@@ -5139,6 +5158,7 @@ class _Unplaced(NamedTuple):
     made: str  # see _proposal_made
     near: tuple[float, float] | None
     refused_at: list[tuple[float, float]]
+    not_a_street: bool
     refused: set[str]
 
 
@@ -5153,8 +5173,8 @@ def _proposal_made(
 
 def _proposal_limits(photo: _Unplaced) -> str:
     """Where a photo's print may be proposed, hashed: its camera said near, those said no,
-    the panoramas said no to (see _Unplaced)."""
-    return _digest([photo.near, photo.refused_at, sorted(photo.refused)])
+    whether it is a street view, the panoramas said no to (see _Unplaced)."""
+    return _digest([photo.near, photo.refused_at, photo.not_a_street, sorted(photo.refused)])
 
 
 def _allowed(photo: _Unplaced, spheres: dict[str, match.Panorama]) -> Callable[[str], bool]:
@@ -5195,7 +5215,10 @@ def _proposal(photo: _Unplaced, spheres: dict[str, match.Panorama]) -> dict:
     _allowed) with the most agreeing pairs, K at least, fitted to its own pairs there inside
     its plate (see _fit_on_plate; not flipped), registered with the panorama's axes as the
     walk levels it, in a view toward it as wide as its plate's spread; none (and why) under
-    K, under MIN_POINTS inside the plate, when it folds or leans more than LEAN_MAX."""
+    K, under MIN_POINTS inside the plate, when it folds or leans more than LEAN_MAX, or for a
+    photo said not a street view."""
+    if photo.not_a_street:
+        return {"why": "pas une vue de rue"}
     agreed = {m: print_proposals.agreeing(o) for m, o in photo.observed.items() if o is not None}
     if not agreed:
         return {"why": "aucune observation à jour"}
@@ -5220,15 +5243,15 @@ def _proposal(photo: _Unplaced, spheres: dict[str, match.Panorama]) -> dict:
     return {**at, "registration": registration.to_json(registration.of(panorama, m, view, axes))}
 
 
-def _unplaced() -> list[_Unplaced]:
+def _unplaced(judged: _Judged) -> list[_Unplaced]:
     """The photos of the walk with their image at hand, not drawn in 3D, and no print said yes
     to holding (the last answer on the photo, made from what it is made from now), as a print
-    is proposed for them (see _Unplaced)."""
+    is proposed for them (see _Unplaced; `judged`: the verdicts on cameras, read)."""
     shown, scenes = _shown_in_3d(), _scenes_now()
     ids = sorted(k for k in scenes if k not in shown and _exported(k).exists())
     stores = {m: chain.Store(MATCHERS[m].photos, None) for m in MATCHERS}
     near = _said_near({k: {"inputs": _image(k)} for k in ids})
-    judged, answers = _Judged(), _Judged(PRINT_ANSWERS).by_photo
+    answers = _Judged(PRINT_ANSWERS).by_photo
     cuts, framings = _plate_cuts(), _framings()
     found = []
     for k in ids:
@@ -5236,7 +5259,7 @@ def _unplaced() -> list[_Unplaced]:
         observed = {m: store.observed(k, inputs) for m, store in stores.items()}
         cut_by = (*framings.get(k, (None, None)), cuts.get(k))
         made = _proposal_made(k, inputs, observed, cut_by)
-        if said and said[-1]["answer"] == "yes" and said[-1]["made"] == made:
+        if said and said[-1].get("answer") == "yes" and said[-1].get("made") == made:
             continue
         found.append(
             _Unplaced(
@@ -5246,14 +5269,15 @@ def _unplaced() -> list[_Unplaced]:
                 made,
                 (near[k]["x"], near[k]["y"]) if k in near else None,
                 judged.refused_at(k),
-                {a["panorama"] for a in said if a["answer"] == "no" and a["made"] == made},
+                judged.not_a_street(k),
+                {
+                    a.get("panorama")
+                    for a in said
+                    if a.get("answer") == "no" and a.get("made") == made
+                },
             )
         )
     return found
-
-
-# what a print proposed depends on beside its inputs (see _proposal_made): these and all they call
-PROPOSING = (_proposal, _plate_cuts, _framings, _plate_of, _fit_on_plate, _unplaced, _Judged)
 
 
 @functools.cache
@@ -5276,12 +5300,22 @@ def propose_prints(
     proposals.json). Seules les photos dont quelque chose a changé sont refaites ; aucun
     modèle."""
     path = sortie or PRINT_PROPOSALS
+    try:  # where a photo may be proposed: unknown, none proposed again without it
+        judged = _Judged()
+        _matches(), register.load(PROPOSED_CAMERAS)  # read by _said_near, which says nothing
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        typer.echo(f"verdicts illisibles : {path} laissé tel quel ({error})", err=True)
+        return
     spheres = _spheres_now().spheres
     was = register.load(path)
     out, redone = {}, 0
-    for photo in _unplaced():
-        limits, before = _proposal_limits(photo), was.get(photo.id)
-        if before and before["made"] == photo.made and before["limits"] == limits:
+    for photo in _unplaced(judged):
+        limits, before = _proposal_limits(photo), was.get(photo.id) or {}
+        if (
+            before.get("made") == photo.made
+            and before.get("limits") == limits
+            and ("panorama" not in before or _allowed(photo, spheres)(before["panorama"]))
+        ):
             out[photo.id] = before
             continue
         try:
@@ -5305,6 +5339,11 @@ def propose_prints(
         f"{proposed} tirages proposés pour {len(out)} photos hors de la 3D ({redone} refaites) ; "
         f"écrit dans {path}"
     )
+
+
+# what a print proposed depends on beside its inputs (see _proposal_made): these and all they call
+PROPOSING = (_proposal, _plate_cuts, _framings, _plate_of, _fit_on_plate, _unplaced, _Judged)
+PROPOSING += (_proposal_limits, propose_prints)
 
 
 def _page_closed(page: int) -> None:
