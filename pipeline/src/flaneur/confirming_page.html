@@ -4,20 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photos situées</title>
-<!-- one family, legible at a glance; offline, the system's sans takes its place -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap"></noscript>
 <style>
   /* a neutral mid-grey all round, as photo editors judge a print's tone on: neither cream nor black */
   :root { --ground: #3A3C3E; --panel: #46494C; --raised: #505357; --line: #5E6165; --text: #ECEAE6; --quiet: #A9ACAE;
           --dark: #26282A; --no: #E89482; --hatch-line: #6A6D71;
           /* the question asked, and only it and its keys: a camera's, or a print's */
           --camera: #7FA7C9; --print: #D2A85A; --ask: var(--camera);
-          --font: 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-          /* what the page takes above and below the picture: the header, the slider, the view keys, a note */
-          --around: 212px; }
+          /* one family, the system's own (nothing fetched, as on the placing page) */
+          --font: system-ui, sans-serif;
+          /* what the page takes above and below the picture: the header, the slider, the view keys, a note of two lines */
+          --around: 220px; }
   body[data-ask=print] { --ask: var(--print); }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.45 var(--font); color: var(--text); background: var(--ground); }
@@ -32,7 +28,9 @@
   #position { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
   #bar { width: 160px; height: 6px; border-radius: 3px; background: var(--panel); overflow: hidden; }
   #bar i { display: block; height: 100%; width: 0; background: var(--quiet); }
-  #counts { font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+  #counts, #last { font-size: 13px; color: var(--quiet); font-variant-numeric: tabular-nums; }
+  /* the last answer given, in the colour of what it answered, until the next one */
+  #last b { font-weight: 700; } #last b[data-of=camera] { color: var(--camera); } #last b[data-of=print] { color: var(--print); }
   #loading { font-size: 13px; color: var(--quiet); }
   #help-open { align-self: center; margin: 0 0 0 auto; padding: 4px 12px; border-color: var(--line); }  /* a quiet button, ringed */
 
@@ -150,12 +148,6 @@
   .quiet-button { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 10px; margin-top: 2px;
                   background: none; border: 1px solid transparent; border-radius: 6px; color: var(--quiet); cursor: pointer; }
   .quiet-button:hover { color: var(--text); border-color: var(--line); }
-  /* an answer kept: its button lit a moment, in the colour of the question it answered (a yes filled, the others ringed) */
-  .answer[data-kept=camera] { --kept: var(--camera); } .answer[data-kept=print] { --kept: var(--print); }
-  .answer.kept-yes { background: var(--kept); border-color: var(--kept); color: var(--dark); }
-  .answer.kept-yes kbd, #answers .answer.kept-yes kbd { color: var(--dark); }
-  .answer.kept-no { border-color: var(--kept); box-shadow: inset 0 0 0 1px var(--kept); }
-  @media (prefers-reduced-motion: no-preference) { .answer { transition: background-color 0.25s, box-shadow 0.25s, border-color 0.25s; } }
   #print-answers { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
   #print-ask { font-size: 13px; color: var(--quiet); margin: 0 0 8px; }
   #print-answers .answer, #reasons .answer { min-height: 40px; }
@@ -226,6 +218,7 @@
   <span id="position" aria-label="Photo montrée sur la file"></span>
   <div id="bar" role="progressbar" aria-label="Part de la file répondue" aria-valuemin="0"><i></i></div>
   <span id="counts"></span>
+  <span id="last" role="status"></span>
   <span id="loading"></span>
   <button id="help-open" class="quiet-button" aria-haspopup="dialog" aria-controls="help"><kbd>?</kbd> Touches et aide</button>
 </header>
@@ -836,14 +829,17 @@ function sayQuestion() {
     step.setAttribute('aria-current', String(now ? 'step' : false));
   }
 }
-// an answer kept: the button that gave it lit a moment, in the colour of the question answered
-function flash(path, body) {
-  const p = photos[at], said = body.verdict ?? body.answer;
-  const button = $(path === '/api/print' && !askingPrint(p) ? { yes: 'take', no: 'leave' }[said] : said);
-  if (!button) return;
-  button.dataset.kept = document.body.dataset.ask;
-  button.classList.add(said === 'yes' ? 'kept-yes' : 'kept-no');
-  setTimeout(() => button.classList.remove('kept-yes', 'kept-no'), 450);
+// the last answer kept, said in the header until the next one, in the colour of what it answered
+// (the endpoint: a camera's verdict, or a print's answer, a print item's or the one proposed beside)
+function sayLast(path, body) {
+  const p = photos[at], camera = path === '/api/verdict', said = body.verdict ?? body.answer;
+  const why = body.reason ? `, ${labelOf(body.reason)}` : '';
+  const text = camera ? `${TEXT.camera[said]}${why} (caméra)`
+    : isPrint(p) ? `${TEXT.print[said]}${why} (tirage)`
+    : said === 'yes' ? 'tirage pris' : `tirage pas pris${why}`;
+  const b = Object.assign(document.createElement('b'), { textContent: text });
+  b.dataset.of = camera ? 'camera' : 'print';
+  $('last').replaceChildren('Dernière réponse : ', b);
 }
 function backToCamera() {
   const p = photos[at];
@@ -858,7 +854,7 @@ async function submit(path, body, onDone) {
   if (saving) return;
   saving = true;
   try {
-    if (await post(path, body)) { flash(path, body); onDone(); }
+    if (await post(path, body)) { sayLast(path, body); onDone(); }
   } finally {
     saving = false;
   }
