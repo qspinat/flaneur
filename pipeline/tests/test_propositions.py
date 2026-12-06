@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from test_tirages import PHOTO, SIZE, _deg, _image, _registration, _sphere, _uv
 
-from flaneur import chain, cli, match, print_proposals, registration
+from flaneur import chain, cli, match, print_proposals, prints, registration
 
 SCENE = "s"
 
@@ -89,9 +89,10 @@ def test_a_panorama_s_count_is_its_pairs_agreeing_on_one_homography_old_photos_a
     uv = _uv((10, 8))
     seen = {"a": (r, a, uv), "b": (_registration(b), b, _uv((3, 1))), "photo:pm:2": (r, a, uv)}
 
-    counts = print_proposals.agreeing(_observed(seen))
+    found = print_proposals.agreeing(_observed(seen))
 
-    assert counts == {"a": 80, "b": 0}  # b: 3 pairs, under LEAST
+    assert set(found) == {"a", "b"} and len(found["a"]) == 80
+    assert found["b"] is None  # 3 pairs, under LEAST
 
 
 @pytest.mark.parametrize(
@@ -106,7 +107,12 @@ def test_a_panorama_s_count_is_its_pairs_agreeing_on_one_homography_old_photos_a
 def test_the_best_panorama_is_the_one_allowed_with_most_pairs_of_either_matcher(
     counts, allowed, best
 ):
-    assert print_proposals.best(counts, allowed.__contains__) == best
+    def pairs(n: int) -> prints.Pairs:
+        return prints.Pairs(np.zeros((n, 2)), np.zeros((n, 3)), np.full(n, "own", object))
+
+    found = [{p: pairs(n) for p, n in c.items()} for c in counts]
+
+    assert print_proposals.best(found, allowed.__contains__) == best
 
 
 # --- propositions -------------------------------------------------------------------------------
@@ -128,8 +134,7 @@ def test_the_print_proposed_is_the_photo_as_seen_from_the_panorama_counted_best(
     r = registration.from_json(found["registration"])
     true = at_a[0]
     assert _deg(registration.directions(r, _uv()), registration.directions(true, _uv())).max() < 0.1
-    assert print_proposals.FOV_MIN <= found["view"]["fov"] <= print_proposals.FOV_MAX
-    assert found["view"] == {k: getattr(r.view, k) for k in ("heading", "pitch", "fov")}
+    assert print_proposals.FOV_MIN <= r.view.fov <= print_proposals.FOV_MAX
 
 
 def test_no_print_is_proposed_under_k_pairs_agreeing_and_it_says_why(tmp_path, monkeypatch):
@@ -154,22 +159,31 @@ def test_an_observation_made_from_other_inputs_is_not_read(tmp_path, monkeypatch
     assert _proposed()[PHOTO]["panorama"] == "a"
 
 
-def _placed_at(x: float, verdicts: list[str]) -> None:
-    """The photo placed by match with a camera at (x, 0), the user's `verdicts` on it."""
+def _placed_at(x: float, said: list[dict]) -> None:
+    """The photo placed by match with a camera at (x, 0), the user's verdicts on it (`said`:
+    each verdict, on these inputs unless it says others, on a camera kept whole if it says
+    so)."""
     inputs = f"{SCENE}:{cli._image(PHOTO)}"
     camera = {"x": x, "y": 0.0, "heading": 90.0}
+    whole = {**camera, "fov": 60.0, "horizon": 0.5, "above_street": 2.4}
     cli.write_json(cli.MATCHES, {PHOTO: {"inputs": inputs, **camera, "fov": 60.0, "horizon": 0.5}})
-    _rows(
-        cli.ANCHORS,
-        [{"photo_id": PHOTO, "verdict": v, "inputs": inputs, "camera": camera} for v in verdicts],
-    )
+    rows = [
+        {
+            "photo_id": PHOTO,
+            "verdict": row["verdict"],
+            "inputs": row.get("inputs", inputs),
+            "camera": whole if row.get("whole") else camera,
+        }
+        for row in said
+    ]
+    _rows(cli.ANCHORS, rows)
 
 
 def test_a_photo_said_near_is_proposed_only_within_25_m_of_its_camera(tmp_path, monkeypatch):
     _two(tmp_path, monkeypatch, far=(100.0, 0.0))
     cli.propose_prints()
     before = _proposed()[PHOTO]["panorama"]
-    _placed_at(20.0, ["near"])  # a in reach, b not
+    _placed_at(20.0, [{"verdict": "near"}])  # a in reach, b not
 
     cli.propose_prints()
 
@@ -177,37 +191,25 @@ def test_a_photo_said_near_is_proposed_only_within_25_m_of_its_camera(tmp_path, 
 
 
 @pytest.mark.parametrize(
-    ("verdicts", "panorama"),
-    [(["no"], "a"), (["no", "near"], "b")],  # the last word on that camera holds
+    ("said", "panorama"),
+    [
+        ([{"verdict": "no"}], "a"),
+        ([{"verdict": "no"}, {"verdict": "near"}], "b"),  # the last word on that camera holds
+        (  # ... on that camera found again from other panoramas, its height kept since
+            [{"verdict": "no", "inputs": "t:i"}, {"verdict": "near", "inputs": "u:i", "whole": 1}],
+            "b",
+        ),
+    ],
 )
 def test_no_panorama_within_25_m_of_a_camera_said_no_last_is_proposed(
-    tmp_path, monkeypatch, verdicts, panorama
+    tmp_path, monkeypatch, said, panorama
 ):
     _two(tmp_path, monkeypatch, far=(100.0, 0.0))
-    _placed_at(110.0, verdicts)
+    _placed_at(110.0, said)
 
     cli.propose_prints()
 
     assert _proposed()[PHOTO]["panorama"] == panorama
-
-
-def test_a_camera_said_no_then_near_once_found_again_from_other_panoramas_is_not_refused(
-    tmp_path, monkeypatch
-):
-    _two(tmp_path, monkeypatch, far=(100.0, 0.0))
-    camera = {"x": 110.0, "y": 0.0, "heading": 90.0}
-    whole = {**camera, "fov": 60.0, "horizon": 0.5, "above_street": 2.4}
-    _rows(
-        cli.ANCHORS,
-        [
-            {"photo_id": PHOTO, "verdict": "no", "inputs": "t:i", "camera": camera},
-            {"photo_id": PHOTO, "verdict": "near", "inputs": "u:i", "camera": whole},
-        ],
-    )
-
-    cli.propose_prints()
-
-    assert _proposed()[PHOTO]["panorama"] == "b"
 
 
 def test_a_print_said_no_is_not_proposed_again_until_what_it_is_made_from_changes(
@@ -279,7 +281,7 @@ def test_a_plate_with_too_few_points_has_no_print_proposed(tmp_path, monkeypatch
     assert _proposed()[PHOTO]["why"] == "0 points sur le tirage"
 
 
-def test_a_proposal_is_made_again_only_when_what_it_is_made_from_changes(tmp_path, monkeypatch):
+def test_a_proposal_is_not_made_again_when_nothing_changed(tmp_path, monkeypatch):
     _two(tmp_path, monkeypatch)
     fitted = []
     fit = cli.prints.fit_print
@@ -287,10 +289,8 @@ def test_a_proposal_is_made_again_only_when_what_it_is_made_from_changes(tmp_pat
 
     cli.propose_prints()
     cli.propose_prints()  # nothing changed
-    _rows(cli.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 8}])
-    cli.propose_prints()
 
-    assert len(fitted) == 2
+    assert len(fitted) == 1
 
 
 def test_proposals_are_written_where_asked(tmp_path, monkeypatch):

@@ -23,38 +23,35 @@ FOV_MIN, FOV_MAX = 25.0, 110.0  # degrees: the view a print is first looked at i
 FOV_ROOM = 1.3  # ... its plate's widest spread from its centre, times this, each side
 
 
-def pairs_on(observed: match.Observed, panorama: str) -> tuple[prints.Pairs, np.ndarray]:
-    """An observation's pairs on a panorama (the photo's [0, 1]², the rays as matched: in the
-    world, each from `match`), and the detail each comes from."""
-    on = observed.rays.sources.astype(str) == panorama
-    keys = observed.rays.keys[on]
+def agreeing(observed: match.Observed) -> dict[str, prints.Pairs | None]:
+    """Each panorama an observation saw the photo in (old photos aside), its pairs that agree
+    (see prints.agreeing: LEAST at least, one per detail; none under LEAST): the photo's
+    [0, 1]², the rays as matched (in the world, each from `match`)."""
+    sources = observed.rays.sources.astype(str)
     h, w = observed.size
-    uv = observed.pixels[keys].astype(float) / [w, h]
-    rays = observed.rays.directions[on].astype(float)
-    return prints.Pairs(uv, rays, np.full(len(uv), "own", object)), keys
-
-
-def agreeing(observed: match.Observed) -> dict[str, int]:
-    """Each panorama an observation saw the photo in (old photos aside), its agreeing pairs
-    (see prints.agreeing_rows, LEAST at least, one per detail; 0 under LEAST)."""
-    counts = {}
-    for panorama in np.unique(observed.rays.sources.astype(str)):
+    found = {}
+    for panorama in np.unique(sources):
         if panorama.startswith("photo:"):
             continue
-        pairs, keys = pairs_on(observed, panorama)
-        rows = prints.agreeing_rows(pairs, LEAST, keys)
-        counts[str(panorama)] = 0 if rows is None else len(rows)
-    return counts
+        on = sources == panorama
+        keys = observed.rays.keys[on]
+        uv = observed.pixels[keys].astype(float) / [w, h]
+        rays = observed.rays.directions[on].astype(float)
+        pairs = prints.Pairs(uv, rays, np.full(len(uv), "own", object))
+        found[str(panorama)] = prints.agreeing(pairs, LEAST, keys)
+    return found
 
 
-def best(counts: Iterable[dict[str, int]], allowed: Callable[[str], bool]) -> tuple[str, int]:
+def best(
+    found: Iterable[dict[str, prints.Pairs | None]], allowed: Callable[[str], bool]
+) -> tuple[str, int]:
     """Among the panoramas `allowed`, the one with the most agreeing pairs of either matcher
-    (`counts`: each matcher's, see agreeing), and that count; the first id on a tie ("", 0:
+    (`found`: each matcher's, see agreeing), and how many; the first id on a tie ("", 0:
     none)."""
     most: dict[str, int] = {}
-    for found in counts:
-        for panorama, n in found.items():
-            most[panorama] = max(n, most.get(panorama, 0))
+    for agreed in found:
+        for panorama, pairs in agreed.items():
+            most[panorama] = max(0 if pairs is None else len(pairs), most.get(panorama, 0))
     kept = sorted((-n, p) for p, n in most.items() if allowed(p))
     return (kept[0][1], -kept[0][0]) if kept else ("", 0)
 
