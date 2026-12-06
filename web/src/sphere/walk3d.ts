@@ -51,7 +51,7 @@ export interface OldPhoto extends Cutting {
   unchecked_area: boolean; // automatic: its matcher does not pass the check in its area yet
   proposed_marks: boolean; // automatic: it rests on landmarks only proposed
   unsure_sources: boolean; // automatic: found mostly from volunteers' panoramas nothing checks
-  pin_approx?: boolean; // its photographer's place only approached: a print's panorama
+  pin_approx: boolean; // its photographer's place only approached: a print's panorama
 }
 
 export interface Scene {

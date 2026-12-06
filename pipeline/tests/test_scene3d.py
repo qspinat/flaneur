@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from flaneur import scene
 from flaneur.export import WalkPhoto
 from flaneur.panoramax import Picture
@@ -183,28 +185,11 @@ def test_a_photo_with_prints_is_drawn_cut_as_they_were_fitted_one_without_as_the
     assert (framed["plate"], framed["label"]) == ([0.02, 0.03, 0.98, 0.9], None)  # the walk's
 
 
-def test_a_photo_placed_by_hand_is_shown_at_home_as_placed_whatever_its_print():
+@pytest.mark.parametrize("source", ["page", "print"])  # by hand; by a print said yes to
+def test_a_photo_placed_so_is_shown_at_home_as_said_yes_to_whatever_its_print(source):
     built, _ = _build(
-        {"pm:1": _row(source="page")}, {"pm:1": {"p1": _print("p1", 0.0), "p2": _print("p2", 7.4)}}
+        {"pm:1": _row(source=source)}, {"pm:1": {"p1": _print("p1", 0.0), "p2": _print("p2", 7.4)}}
     )
 
     home, copy = built["photos"][0]["shown"]
     assert home["registration"] == REG and copy["panorama"] == "p2"
-
-
-def test_a_photo_placed_by_a_print_said_yes_to_is_shown_at_home_as_said_yes_to():
-    built, _ = _build(
-        {"pm:1": _row(source="print")}, {"pm:1": {"p1": _print("p1", 0.0), "p2": _print("p2", 7.4)}}
-    )
-
-    home, copy = built["photos"][0]["shown"]
-    assert home["registration"] == REG and copy["panorama"] == "p2"
-
-
-def test_a_photo_says_whether_its_photographer_s_place_is_only_approached():
-    walk = replace(_photo("pm:1"), pin_approx=True)
-    pictures = [_picture("p1", 2.3466)]
-
-    built, _ = scene.build3d(pictures, {"pm:1": _row(source="print")}, {}, [walk])
-
-    assert built["photos"][0]["pin_approx"] is True

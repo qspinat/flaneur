@@ -38,6 +38,7 @@ function photo(id: string, shown: Shown): OldPhoto {
     unchecked_area: false,
     proposed_marks: false,
     unsure_sources: false,
+    pin_approx: false,
   };
 }
 

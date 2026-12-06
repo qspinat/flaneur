@@ -15,7 +15,7 @@ Links (thresholds fixed in the design before looking at the result):
 import json
 import re
 import sqlite3
-from collections.abc import Collection, Set
+from collections.abc import Collection
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, astuple, dataclass, field
 from pathlib import Path
@@ -193,7 +193,6 @@ def photos(
     reviews_path: Path,
     situated: dict[str, dict] | None = None,
     placed: dict[str, dict] | None = None,
-    approx: Set[str] = frozenset(),
 ) -> list[WalkPhoto]:
     """The walk's photos, with the last decision of the review applied: a photo judged not a
     street view is left out, a confirmed or fixed one takes the reviewed place and direction;
@@ -253,7 +252,7 @@ def photos(
                 moved_by_review=bool(by_hand) and _moved(r, by_hand),
                 flipped=flipped,
                 seeded=seeded,
-                pin_approx=place is found and r["photo_id"] in approx,
+                pin_approx=place is found and bool(found.get("approx")),
             )
         )
     return walk

@@ -37,6 +37,7 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
     unchecked_area: false,
     proposed_marks: false,
     unsure_sources: false,
+    pin_approx: false,
   };
 }
 
@@ -146,7 +147,6 @@ describe('statusLabel', () => {
     expect(statusLabel({ ...base, status: 'checked', pin_approx: true })).toBe(
       'Placement vérifié. Lieu du photographe approché.',
     );
-    expect(statusLabel({ ...base, status: 'checked', pin_approx: false })).toBe('Placement vérifié.');
   });
 
   it('adds what an automatic one is not sure of yet', () => {

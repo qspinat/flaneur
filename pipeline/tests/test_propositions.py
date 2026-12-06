@@ -491,13 +491,16 @@ def _said_yes_to_print(tmp_path, monkeypatch) -> dict:
 def test_a_print_said_yes_to_places_its_photo_until_a_later_no(tmp_path, monkeypatch):
     row = _said_yes_to_print(tmp_path, monkeypatch)
 
-    placed = cli._placed_photos(write=True)
-    shown = placed[PHOTO].for_scene()  # as the 3D walk, the export and porter take it
+    placed = cli._placed_photos(write=True)[PHOTO]
     yes = json.loads(cli.PRINT_ANSWERS.read_text())
     _rows(cli.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
+    cli._printed_now.cache_clear()  # the next run
 
-    assert (placed[PHOTO].source, placed[PHOTO].registration) == ("print", row["registration"])
-    assert shown["source"] == "print" and not shown["flipped"]
+    assert (placed.source, placed.registration, placed.flipped) == (
+        "print",
+        row["registration"],
+        False,
+    )
     assert not cli.PLACINGS.exists()  # never the placing page's answer
     assert PHOTO not in cli._placed_photos()  # gone from the 3D walk, its copies with it
 
@@ -506,6 +509,7 @@ def test_a_print_said_yes_to_no_longer_holds_once_the_photo_changed(tmp_path, mo
     _said_yes_to_print(tmp_path, monkeypatch)
     before = set(cli._printed_now())
     _image(seed=1)  # cropped otherwise since: its matches, its print made from another image
+    cli._printed_now.cache_clear()  # the next run
 
     assert before == {PHOTO} and cli._printed_now() == {}
 
@@ -518,8 +522,7 @@ def test_the_photographer_stands_at_the_print_s_panorama_unless_a_camera_was_sai
     camera = SimpleNamespace(x=30.0, y=40.0, heading=12.0)
     monkeypatch.setattr(cli, "_confirmed", lambda: {PHOTO: camera} if camera_said_yes else {})
 
-    pins, approx = cli._pins()
+    pin = cli._pins()[PHOTO]
 
     heading = 12.0 if camera_said_yes else row["registration"]["view"]["heading"]
-    assert pins[PHOTO]["heading"] == heading
-    assert approx == (set() if camera_said_yes else {PHOTO})
+    assert (pin["heading"], pin.get("approx", False)) == (heading, not camera_said_yes)
