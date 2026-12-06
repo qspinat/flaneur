@@ -316,9 +316,21 @@ def test_the_page_served_answers_prints_with_their_own_keys(tmp_path, ask):
         assert f'id="{element}"' in html
     judge = html[html.index("function judge(") : html.index("function judge(") + 400]
     assert "backToCamera()" in judge  # a camera is never judged on its print's view
-    assert "x: () => backToCamera() ||" in html
+    assert "x: sayNoKey" in html and "backToCamera() || openReasons()" in html
     keys = html[html.index("const KEYS = {") : html.index("};", html.index("const KEYS = {"))]
     assert all(f" {key}: " in keys for key in ("t", "a", "u", "g", "r"))
+
+
+def test_a_camera_with_a_print_proposed_waits_for_both_answers_before_the_next_photo(tmp_path, ask):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    after = html.split("function afterAnswer(")[1].split("\nfunction ")[0]
+    # the print still to answer first, then the camera, then the next photo
+    assert after.index("printWaiting(p)") < after.index("!p.verdict") < after.index("open(at + 1)")
+    judge = html.split("function judge(")[1].split("\nfunction ")[0]
+    assert "printWaiting(p)" in judge  # a camera judged: Enter on its print answers the print
+    assert html.count("afterAnswer(p);") == 2  # called after the camera's answer and the print's
 
 
 def test_an_answer_holds_for_the_print_it_was_given_to():
