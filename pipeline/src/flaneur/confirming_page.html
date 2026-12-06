@@ -344,6 +344,8 @@ function sceneOf(p, source = fromSource) {
     .then((scene) => { if (!scene) delete scenes[key]; return scene; }));  // asked again later
 }
 // the frame /frame/<id>/<part>; Space held on a print: the street bare
+// a print's views (the print, the street without it), not the old photo's own
+const printView = () => PRINT_PARTS.has(view) && view !== 'old';
 const todayPart = () => (view === 'pairs' ? 'today' : view === 'print' && held() ? 'bare' : view);
 // a print proposed with no camera here: its own item, three views of it, answered apart
 const isPrint = (p) => p?.kind === 'print';
@@ -425,7 +427,7 @@ for (const el of [$('thumb'), $('thumb-show')]) {
 let thumbOff = false;  // put away by a click, for the session
 // on a print's views but the old photo's own, the old photo in a corner (or the tab to bring it back)
 function sayThumb() {
-  const p = photos[at], shows = !!p && PRINT_PARTS.has(view) && view !== 'old';
+  const p = photos[at], shows = !!p && printView();
   $('thumb').hidden = !shows || thumbOff;
   $('thumb-show').hidden = !shows || !thumbOff;
   const url = !$('thumb').hidden && frameOf(p, 'old');
@@ -625,7 +627,7 @@ function sayVantage(v) {
 }
 function sayView(scene) {
   const v = scene?.view, note = $('view-note'), p = photos[at];
-  if (PRINT_PARTS.has(view) && view !== 'old' && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
+  if (printView() && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
     sayVantage(null);
     note.classList.remove('warn');
     const which = p.print.kind === 'proposal' ? 'Tirage proposé' : 'Tirage de la balade';
@@ -808,28 +810,30 @@ const held = () => $('frame').classList.contains('today');  // Space held
 const viewShown = () => (held() && view === 'print' ? 'bare' : held() && !PRINT_PARTS.has(view) && view !== 'pairs' ? 'today' : view);
 // a camera is judged on its own views, never on its print's: there, back to them first
 const toCamera = () => { view = cameraView; showToday(); };
-// a camera judged, its print proposed beside it still to answer
-const printWaiting = (p) => !!(proposal(p) && !p.print.answer && p.verdict);
 // a print proposed beside a camera, not answered yet (judged camera or not)
 const printOpen = (p) => !!(proposal(p) && !p.print.answer);
-// on a camera, its print's views (the print, the street without it)
-const onPrint = (p) => !isPrint(p) && PRINT_PARTS.has(view) && view !== 'old';
+// a camera judged, its print proposed beside it still to answer
+const printWaiting = (p) => printOpen(p) && !!p.verdict;
+// on a camera, its print's views
+const onPrint = (p) => !isPrint(p) && printView();
+// on a camera's proposed print, still to answer: the print is asked (Enter and X answer it)
+const printAsked = (p) => printOpen(p) && onPrint(p);
 // the question asked is what the screen shows: a print item's, a proposed print on its views
 // (Enter and X answer it there), else the camera's
-const askingPrint = (p) => isPrint(p) || (printOpen(p) && onPrint(p));
+const askingPrint = (p) => isPrint(p) || printAsked(p);
 function sayQuestion() {
   const p = photos[at];
   if (!p) return;
   const ask = askingPrint(p) ? 'print' : 'camera', second = ask === 'print' && !isPrint(p);
   document.body.dataset.ask = ask;
   [$('question').textContent, $('criterion').textContent] = QUESTION[ask];
+  const looked = onPrint(p) && !printOpen(p);  // the print of the walk: looked at, not answered here
   for (const answer of ['yes', 'near', 'no']) {
     const text = TEXT[second ? 'proposal' : ask][answer];
     $(answer).querySelector('.say').textContent = onButton(answer, text);
-    $(answer).hidden = !text || (onPrint(p) && !printOpen(p));  // P says nothing of a print proposed
+    $(answer).hidden = !text || looked;  // P says nothing of a print proposed
   }
-  // the print of the walk on a camera: looked at, not answered here; the camera on its own views
-  if (onPrint(p) && !printOpen(p)) $('criterion').textContent = 'Ce tirage se regarde ici ; la caméra se juge sur ses vues (O, K).';
+  if (looked) $('criterion').textContent = 'Ce tirage se regarde ici ; la caméra se juge sur ses vues (O, K).';
   // a camera with a print proposed: its two questions, the one asked now, those answered
   const steps = [[$('step-camera'), !!p.verdict, !second], [$('step-print'), !!proposal(p)?.answer, second]];
   for (const [step, done, now] of steps) {
@@ -900,14 +904,14 @@ function judge(verdict, reason = null) {
   const p = photos[at];
   if (!p) return;
   if (isPrint(p)) { answerPrint(verdict, reason); return; }
-  if (printOpen(p) && onPrint(p)) { if (verdict !== 'near') answerPrint(verdict, reason); return; }
+  if (printAsked(p)) { if (verdict !== 'near') answerPrint(verdict, reason); return; }
   if (backToCamera()) return;
   const body = { photo_id: p.id, verdict, reason, seconds: secondsShown(), view: viewShown() };
   submit('/api/verdict', body, () => { p.verdict = verdict; p.reason = reason; afterAnswer(p); });
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));
-const sayNoKey = () => (printOpen(photos[at]) && onPrint(photos[at]) ? leavePrint() : backToCamera() || openReasons());
+const sayNoKey = () => (printAsked(photos[at]) ? leavePrint() : backToCamera() || openReasons());
 $('no').addEventListener('click', sayNoKey);
 $('no-plain').addEventListener('click', () => onReason(null));
 $('take').addEventListener('click', () => answerPrint('yes'));

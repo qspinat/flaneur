@@ -331,7 +331,7 @@ def test_a_camera_with_a_print_proposed_waits_for_both_answers_before_the_next_p
     # the print still to answer first, then the camera, then the next photo
     assert after.index("printWaiting(p)") < after.index("!p.verdict") < after.index("open(at + 1)")
     judge = html.split("function judge(")[1].split("\nfunction ")[0]
-    assert "printOpen(p)" in judge  # on its print, Enter answers the print
+    assert "printAsked(p)" in judge  # on its print, Enter answers the print
     assert html.count("afterAnswer(p);") == 2  # called after the camera's answer and the print's
 
 
@@ -350,10 +350,10 @@ def test_on_a_camera_s_print_view_the_answers_go_to_the_print(tmp_path, ask):
     ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
 
     html = page.decode()
-    asking = html.split("const askingPrint = ")[1].split("\n")[0]
-    assert "printOpen(p)" in asking and "printWaiting" not in asking  # judged or not, the print
-    judge = html.split("function judge(")[1].split("\nfunction ")[0]
-    assert "printOpen(p) && onPrint(p)" in judge
+    asked = html.split("const printAsked = ")[1].split("\n")[0]
+    assert "printOpen(p) && onPrint(p)" in asked  # judged camera or not, on its print's views
+    for uses in ("const askingPrint = ", "function judge(", "const sayNoKey = "):
+        assert "printAsked(" in html.split(uses)[1].split("\n}")[0]  # one rule, read everywhere
 
 
 def test_an_answer_holds_for_the_print_it_was_given_to():
