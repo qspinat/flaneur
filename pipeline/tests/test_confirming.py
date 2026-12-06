@@ -316,3 +316,5 @@ def test_the_page_served_answers_prints_with_their_own_keys(tmp_path, ask):
     assert status == 200 and "/api/print" in html
     for said in ("Prendre ce tirage (G)", "Oui, c\\'est ici (Entrée)", "Ancienne (U)"):
         assert said in html
+    assert 'id="print-help"' in html and "entre dans la balade" in html  # a print's own help
+    assert 'id="legend-print"' in html

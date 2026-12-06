@@ -193,7 +193,12 @@
     <span id="north">N ↑</span><span id="scale"><span id="scale-text"></span><i id="scale-bar"></i></span>
     <div id="zoom"><button id="zoom-in" aria-label="Zoomer">+</button><button id="zoom-out" aria-label="Dézoomer">−</button><button id="zoom-reset" aria-label="Revenir au plan entier">⟲</button></div>
     </div>
-    <ul class="legend">
+    <ul class="legend" id="legend-print" hidden>
+      <li><b class="p">●</b> le panorama du tirage</li>
+      <li><b class="c">◣</b> le champ de la vue du tirage</li>
+      <li><b>×</b> la place de sa légende</li>
+    </ul>
+    <ul class="legend" id="legend-camera">
       <li><b class="c">▲</b> la caméra trouvée, son champ</li>
       <li><b class="p">●</b> le panorama de la vue</li>
       <li><b class="p">○</b> ceux de ses points</li>
@@ -221,7 +226,8 @@
     </div>
   </div>
   <p id="state"></p>
-  <p class="keys"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra · un tirage seul (sans caméra) : <kbd>T</kbd> le tirage posé, <kbd>A</kbd> la même vue d'aujourd'hui, <kbd>U</kbd> la photo ancienne, puis <kbd>Entrée</kbd> oui, <kbd>P</kbd> près, <kbd>X</kbd> non.
+  <p class="keys" id="print-help" hidden><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante.</p>
+  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra.
     La photo est posée sur la vue d'aujourd'hui prise du panorama placé par COLMAP le plus proche de sa caméra quand il l'est nettement plus que ceux qui ont servi à la placer (sinon de l'un d'eux), cadrée comme sa caméra : glissez pour passer de l'une à l'autre. Les plaques disent à combien de mètres de la caméra se tient le panorama ; l'autre plaque (ou V) montre la vue de l'autre. Le panorama ne se tient pas où se tenait le photographe (voir le plan) : les façades proches se décalent d'autant. L redessine les contours là où la vue d'aujourd'hui voit ce qu'ils montrent, d'après les murs ajustés entre panoramas (sinon BD TOPO) : jugez alors sur les façades encore debout ; un arbre, un réverbère, un bâtiment démoli depuis prennent la distance du mur derrière eux et restent décalés. Oui : les façades, les arêtes et les fuyantes se continuent d'une image à l'autre, la caméra au bon endroit à un mètre près (à quelques mètres du panorama, les façades proches se décalent un peu, les lointaines non). P : les bons bâtiments, mais la caméra à déplacer ou à tourner ; elle sera corrigée plus tard. Un « non » ou un P la retire ; les photos situées à partir d'elle le seront de nouveau sans elle.</p>
   </section>
 </main>
@@ -243,6 +249,7 @@ function sceneOf(p, source = fromSource) {
 const todayPart = () => (view === 'pairs' ? 'today' : view);  // the frame /frame/<id>/<part>
 // a print proposed with no camera here: its own item, three views of it, answered apart
 const isPrint = (p) => p?.kind === 'print';
+const shownPhoto = () => photos[at];  // where `at` is shadowed (the plan's)
 const proposal = (p) => (p?.print?.kind === 'proposal' ? p.print : null);
 const PRINT_VIEWS = { print: 'print', bare: 'bare', plate: 'old' };
 const $ = (id) => document.getElementById(id);
@@ -318,6 +325,7 @@ function showToday() {
     if (view === 'pairs') { $('pair-old').src = frameOf(p, 'old'); $('pair-today').src = frameOf(p, 'today'); }
   }
   whenShown(p, sayWalls);
+  whenShown(p, sayView);  // the print's panorama on its view, the camera's view's elsewhere
   ahead();
 }
 // a view's button or key shows it; again, today alone (a print item: its print)
@@ -493,7 +501,14 @@ function sayVantage(v) {
   if (refocus) { refocus = false; $('plaques').querySelector('.shown')?.focus(); }
 }
 function sayView(scene) {
-  const v = scene?.view, note = $('view-note');
+  const v = scene?.view, note = $('view-note'), p = photos[at];
+  if (view === 'print' && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
+    sayVantage(null);
+    note.classList.remove('warn');
+    const which = p.print.kind === 'proposal' ? 'Tirage proposé' : 'Tirage de la balade';
+    note.textContent = `${which}, posé dans le panorama ${p.print.registration.panorama.slice(0, 8)} (vue de ce panorama).`;
+    return;
+  }
   sayVantage(v);
   note.classList.toggle('warn', !!v && !v.colmap);
   if (!v) { note.textContent = ''; return; }
@@ -532,6 +547,12 @@ function drawPlan(scene) {
   const end = (a, [x0, y0] = [0, 0]) => [x0 + reach * Math.sin(a * Math.PI / 180), y0 - reach * Math.cos(a * Math.PI / 180)];
   const [l, r] = [end(heading - fov / 2), end(heading + fov / 2)];
   parts.push(drawn('path', { class: 'line cone', d: `M0 0 L${l} A${reach} ${reach} 0 0 1 ${r} Z` }));
+  if (isPrint(shownPhoto())) {  // no camera: the panorama, the print's field from it, its caption
+    parts.push(markAt(onPlan(plan.caption), drawn('path', { class: 'caption', d: 'M-1.2 -1.2 L1.2 1.2 M-1.2 1.2 L1.2 -1.2' })));
+    parts.push(markAt([0, 0], drawn('circle', { class: 'panorama', r: 1.1 })));
+    g.replaceChildren(...parts);
+    return;
+  }
   const at = onPlan(plan.panorama.at);
   parts.push(drawn('path', { class: 'line seen', d: `M${end(heading - fov / 2, at)} L${at} L${end(heading + fov / 2, at)}` }));
   parts.push(drawn('path', { class: 'line points', d: (plan.points ?? []).map((pt) => `M${onPlan(pt)} h0`).join(' ') }));
@@ -616,6 +637,8 @@ function open(n) {
   for (const id of ['bare', 'plate']) $(id).hidden = !printItem;
   $('print').hidden = !printItem && !p.print;
   $('print-answers').hidden = !proposal(p);
+  $('print-help').hidden = $('legend-print').hidden = !printItem;
+  $('camera-help').hidden = $('legend-camera').hidden = printItem;
   for (const [answer, text] of Object.entries(ANSWER_TEXT[printItem ? 'print' : 'camera'])) $(answer).textContent = text;
   if (!$('old').src.endsWith(frameOf(p, 'old'))) {
     $('frame').classList.add('loading');
