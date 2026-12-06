@@ -481,7 +481,8 @@ function showToday() {
     $('today').src = frameOf(p, todayPart());  // hidden with the pairs
     if (view === 'pairs') { $('pair-old').src = frameOf(p, 'old'); $('pair-today').src = frameOf(p, 'today'); }
   }
-  if (view === STOOD && p) showStood(p); else drawStood();
+  if (view === STOOD && p && stoodFor !== `${p.id} ${stoodAt}`) showStood(p);
+  else { if (view === STOOD) stoodShown?.v.autoSize(); drawStood(); }  // the same photo and panorama: redrawn as turned, not set again
   whenShown(p, sayWalls);
   whenShown(p, sayView);  // the print's panorama on its view, the camera's view's elsewhere
   ahead();
@@ -776,6 +777,7 @@ $('zoom-reset').addEventListener('click', () => look({ x: 0, y: 0, half: planRea
 // it as the server gives it (/stood: yaw and pitch in each panorama's own picture), the viewer
 // levelling the panorama as the walk does; the viewer and its modules come from this server
 let viewer = null, stoodAt = 0, stoodShown = null, stoodAsked = 0, stoodFrame = 0;
+let stoodFor = null;  // the photo and panorama shown (« id n »), once set
 const stoods = {};  // each camera's, asked for once
 function stoodOf(p) {
   return (stoods[p.id] ??= fetch(`/stood/${encodeURIComponent(p.id)}`)
@@ -790,7 +792,7 @@ function sphere() {  // made once, at the first E
       // the marks follow every turn and zoom, drawn once a frame at most
       v.addEventListener('render', () => { stoodFrame ||= requestAnimationFrame(() => { stoodFrame = 0; drawStood(); }); });
       return v;
-    });
+    }).catch((error) => { viewer = null; throw error; });  // tried again at the next E
   }
   return viewer;
 }
@@ -812,6 +814,8 @@ function turnStood(yaw, pitch) {  // degrees
 async function showStood(p) {
   const asked = (stoodAsked += 1), stale = () => asked !== stoodAsked || photos[at] !== p || view !== STOOD;
   stoodShown = null;
+  stoodFor = null;
+  $('sphere').style.visibility = 'hidden';  // never the last photo's panorama under this one
   drawStood();
   $('stood-line').textContent = 'Panorama en cours de chargement…';
   let found, v;
@@ -821,9 +825,10 @@ async function showStood(p) {
   }
   if (stale()) return;
   v.autoSize();  // its box was hidden until now: the viewer takes its size again
-  const offered = found?.panoramas ?? [];
+  if (!found) { $('stood-line').textContent = 'Emplacement indisponible (erreur du serveur).'; return; }
+  const offered = found.panoramas;
   if (!offered.length) {
-    $('stood-line').textContent = 'Aucun panorama à moins de 30 m ne voit le pied de la caméra sans mur devant.';
+    $('stood-line').textContent = 'Aucun panorama proche ne voit le pied de la caméra sans mur devant.';
     return;
   }
   const n = stoodAt % offered.length, pano = offered[n];
@@ -843,6 +848,8 @@ async function showStood(p) {
     textureX: (((0.5 + yaw / (2 * Math.PI)) % 1) + 1) % 1 * fullWidth, textureY: (0.5 - pitch / Math.PI) * fullHeight });
   stoodShown = { v, pano, eye: found.above_street, marks: Object.fromEntries(Object.entries(pano.marks).map(([k, points]) => [k, points.map(level)])) };
   v.rotate(stoodShown.marks.middle[0]);  // facing the stick
+  stoodFor = `${p.id} ${stoodAt}`;
+  $('sphere').style.visibility = '';
   const where = pano.behind ? 'derrière la caméra' : 'pas derrière la caméra';
   $('stood-line').replaceChildren(Object.assign(document.createElement('b'), { textContent: `Panorama ${pano.id.slice(0, 8)}` }),
     ` à ${metres(pano.away_m)} de la caméra, pied ${pano.down_deg.toLocaleString('fr-FR')}° sous l'horizon, ${where} — ${n + 1} sur ${offered.length}`

@@ -475,3 +475,39 @@ def test_the_page_served_turns_around_where_the_photographer_stood_on_e_fetching
     # leaving it goes back to the camera's view looked at before, never kept as one itself
     assert "view !== STOOD && !PRINT_PARTS.has(view)) cameraView = view" in html
     assert "function leaveStood() { view = cameraView; showToday(); }" in html
+
+
+def test_panoramas_and_modules_are_asked_again_and_not_sent_when_unchanged(tmp_path, ask):
+    import hashlib
+
+    tag = '"' + hashlib.sha1(b"jpeg").hexdigest() + '"'
+    answers = _served_stood(
+        tmp_path,
+        ask,
+        ("GET", "/panorama/p1", None, {"If-None-Match": tag}),
+        ("GET", "/panorama/p1", None, {"If-None-Match": '"older"'}),
+        ("GET", "/modules/three/build/three.module.js"),
+    )
+
+    assert [status for status, _ in answers] == [304, 200, 200]
+    assert answers[0][1] == b"" and answers[1][1] == b"jpeg"
+
+
+def test_the_photographer_s_view_never_shows_another_photo_s_panorama_nor_turns_back_on_redraw(
+    tmp_path, ask
+):
+    ((_, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    show = html.split("async function showStood(")[1].split("\n}\n")[0]
+    # hidden from the start, shown again only once this photo's panorama is set
+    assert (
+        show.index("visibility = 'hidden'")
+        < show.index("setPanorama(")
+        < show.index("visibility = ''")
+    )
+    assert "Emplacement indisponible (erreur du serveur)" in show and "30 m" not in show
+    sphere = html.split("function sphere(")[1].split("\n}\n")[0]
+    assert "viewer = null" in sphere  # an import failed: tried again at the next E
+    today = html.split("function showToday(")[1].split("\n}\n")[0]
+    assert "stoodFor" in today  # the same photo and panorama: redrawn, not set again

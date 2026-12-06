@@ -10,6 +10,7 @@ camera when it has one (« tirage », answered apart from the camera), else as a
 own, after the cameras to judge; answers to prints go to data/overrides/print_answers.jsonl,
 never with the cameras' verdicts. Local use only."""
 
+import hashlib
 from collections.abc import Callable
 from http.server import HTTPServer
 from pathlib import Path
@@ -33,7 +34,6 @@ FRAMES = ("old", "today", "outlines", "parallax", "print", "bare")
 VIEWS = ("print", "bare", "old", "today", "outlines", "parallax", "pairs", "photographe")
 # the viewer's modules (Photo Sphere Viewer, three), served from the site's own node_modules
 MODULE_TYPES = {".js": "text/javascript", ".css": "text/css"}
-KEPT = {"Cache-Control": "max-age=86400"}  # a panorama's picture and the modules: kept a day
 
 
 def record(
@@ -320,9 +320,9 @@ def serve(
             elif parts[0] == "stood" and len(parts) == 2 and (found := stood(parts[1])):
                 self._json(found)
             elif parts[0] == "panorama" and len(parts) == 2 and (jpeg := panorama(parts[1])):
-                self._send(200, jpeg, "image/jpeg", KEPT)
+                self._send_checked(jpeg, "image/jpeg")
             elif parts[0] == "modules" and (module := _module(modules, route)) is not None:
-                self._send(200, module.read_bytes(), MODULE_TYPES[module.suffix], KEPT)
+                self._send_checked(module.read_bytes(), MODULE_TYPES[module.suffix])
             elif (
                 parts[0] == "scene"
                 and len(parts) == 2
@@ -332,6 +332,16 @@ def serve(
                 self._json(with_marks(found, marks_on(by_id[parts[1]])))
             else:
                 self._send(404, b"not found", "text/plain")
+
+        def _send_checked(self, body: bytes, content_type: str) -> None:
+            """A file the browser keeps but asks about each time (a panorama's picture, a
+            module): not sent again while it is unchanged (its content hashed)."""
+            tag = f'"{hashlib.sha1(body).hexdigest()}"'
+            kept = {"Cache-Control": "no-cache", "ETag": tag}
+            if self.headers.get("If-None-Match") == tag:
+                self._send(304, b"", content_type, kept)
+            else:
+                self._send(200, body, content_type, kept)
 
         def do_POST(self) -> None:  # noqa: N802
             if self.path not in writes:
