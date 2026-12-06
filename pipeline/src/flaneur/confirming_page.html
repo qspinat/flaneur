@@ -53,7 +53,8 @@
   #frame #thumb[hidden], #thumb-show[hidden] { display: none; }
   /* what a print item (no camera), a camera with a print, or one with a print proposed shows */
   body.print-item :is(#outlines, #parallax, #more-views, #pairing, #camera-help, #camera-more, #legend-camera) { display: none; }
-  body:not(.print-item) :is(#bare, #plate, #print-help, #legend-print) { display: none; }
+  body:not(.print-item) :is(#plate, #print-help, #legend-print) { display: none; }
+  body:not(.print-item):not(.has-print) #bare { display: none; }
   body:not(.print-item):not(.has-print) #print { display: none; }
   /* the print proposed beside a camera answered apart, until its own question is the one asked */
   body:is(:not(.has-proposal), [data-ask=print]) #print-answers { display: none; }
@@ -332,7 +333,8 @@ let photos = [], at = 0, shownAt = 0, saving = false, prefetched = null;
 // what the pictures show, one view at a time: today alone, the photo's outlines on it, those
 // outlines where today's view sees them (parallax), or the pairs side by side
 let view = 'today';
-let cameraView = 'today';  // the last view a camera was looked at in: back to it from its print
+let cameraView = 'today';
+let spaceFrom = null;  // the print view Space left while held, back to it when let go  // the last view a camera was looked at in: back to it from its print
 // today's view from the panorama next to the camera (the server's choice), or from its source
 let fromSource = false;
 const viewQuery = (source = fromSource) => (source ? '?from=source' : '');
@@ -454,7 +456,7 @@ function showToday() {
 function show(next) {
   const p = photos[at];
   if (isPrint(p)) { if (PRINT_PARTS.has(next)) { view = next; showToday(); } return; }
-  if (PRINT_PARTS.has(next) && (next !== 'print' || !p?.print)) return;  // a camera: its print only
+  if (PRINT_PARTS.has(next) && (next === 'old' || !p?.print)) return;  // a camera: its print, its street bare
   view = view === next ? 'today' : next;
   showToday();
 }
@@ -623,7 +625,7 @@ function sayVantage(v) {
 }
 function sayView(scene) {
   const v = scene?.view, note = $('view-note'), p = photos[at];
-  if (view === 'print' && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
+  if ((view === 'print' || view === 'bare') && p?.print && !isPrint(p)) {  // the print's panorama, not the camera's view
     sayVantage(null);
     note.classList.remove('warn');
     const which = p.print.kind === 'proposal' ? 'Tirage proposé' : 'Tirage de la balade';
@@ -751,6 +753,7 @@ function progress() {
   $('counts').textContent = `caméras ${judged}/${cameras.length} · tirages ${answered}/${prints.length}`;
 }
 function open(n) {
+  spaceFrom = null;  // a photo changed while Space was held: nothing to go back to
   at = Math.max(0, Math.min(n, photos.length - 1));
   const p = photos[at];
   progress();
@@ -927,8 +930,9 @@ document.addEventListener('keydown', (e) => {
   }
   if (e.target === $('wipe') && SLIDER_KEYS.includes(e.key)) return;  // the slider keeps its own
   const key = KEYS[e.key] || e.key.length !== 1 ? e.key : e.key.toLowerCase();  // N: Shift+N
-  if (key === ' ') {  // today alone while held; no button pressed by it
+  if (key === ' ') {  // today alone while held (on a print: the street bare); no button pressed by it
     document.activeElement?.blur();
+    if (view === 'print' && !spaceFrom) { spaceFrom = view; view = 'bare'; showToday(); }
     $('frame').classList.add('today');
   } else if (reasonsOpen()) {  // the reasons first: 1–5 one of them, X none, Escape back
     const reason = REASONS[Number(key) - 1];
@@ -943,6 +947,7 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('keyup', (e) => {
   if (e.key !== ' ') return;
   $('frame').classList.remove('today');
+  if (spaceFrom) { view = spaceFrom; spaceFrom = null; showToday(); }
   e.preventDefault();  // a button keeps its own space: none is pressed by it
 });
 load();
