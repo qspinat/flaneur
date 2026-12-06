@@ -4,7 +4,11 @@ view framed as the camera found, with its outlines drawn on that view. Verdicts 
 data/overrides/anchors.jsonl (versioned with the code): a "no" withdraws the photo, and the
 next chaining places again, without it, the photos it helped place. A "near" (the right
 buildings, the camera off) withdraws it too, kept for its camera to be set right later.
-Local use only."""
+
+A photo not drawn in 3D may have a print proposed (see print_proposals): shown beside its
+camera when it has one (« tirage », answered apart from the camera), else as an item of its
+own, after the cameras to judge; answers to prints go to data/overrides/print_answers.jsonl,
+never with the cameras' verdicts. Local use only."""
 
 from collections.abc import Callable
 from http.server import HTTPServer
@@ -22,7 +26,10 @@ VERDICTS = ("yes", "near", "no")
 REASONS = ("reproduction", "other_street", "not_street", "mirrored", "other")
 # the photo, today's view framed alike, the outlines on it, and so again where today's view sees
 # what they show (the parallax of a panorama standing elsewhere set aside)
-FRAMES = ("old", "today", "outlines", "parallax")
+FRAMES = ("old", "today", "outlines", "parallax", "print", "bare")
+# what was on the screen when a print was answered: a print item's views (the print laid in
+# today's view, that view bare, the old photo cut to its plate), or a camera item's
+VIEWS = ("print", "bare", "old", "today", "outlines", "parallax", "pairs")
 
 
 def record(
@@ -53,6 +60,42 @@ def record(
     if reason is not None:
         row["reason"] = reason
     return append_row(path, row)
+
+
+def record_print(
+    path: Path,
+    photo_id: str,
+    proposed: dict,
+    answer: str,
+    seconds: float,
+    view: str,
+    why: str | None = None,
+) -> dict:
+    """Append the user's answer to a print proposed (`proposed`: what it was `made` from, its
+    `key`, see placing.print_key, and its `panorama`): yes, near (the right place, laid
+    wrong) or no, with why (see REASONS), and the `view` on the screen (see VIEWS)."""
+    if answer not in VERDICTS:
+        raise ValueError(f"une réponse est l'une de {VERDICTS}")
+    if why is not None and (answer != "no" or why not in REASONS):
+        raise ValueError(f"une raison va avec un « non » et est l'une de {REASONS}")
+    if view not in VIEWS:
+        raise ValueError(f"une vue est l'une de {VIEWS}")
+    row = {
+        "photo_id": photo_id,
+        "made": proposed["made"],
+        "print": proposed["key"],
+        "panorama": proposed["panorama"],
+        "answer": answer,
+        "why": why,
+        "seconds": seconds_taken(seconds),
+        "view": view,
+    }
+    return append_row(path, row)
+
+
+def answered(path: Path) -> dict[str, dict]:
+    """The last answer to a print proposed on each photo (see record_print)."""
+    return {row["photo_id"]: row for row in rows(path)}
 
 
 Point = tuple[float, float]
@@ -97,23 +140,49 @@ def with_marks(scene: dict, wrong: set[Point]) -> dict:
     }
 
 
-def queue(placed: list[dict], verdicts: dict[str, dict]) -> list[dict]:
+def queue(
+    placed: list[dict],
+    verdicts: dict[str, dict],
+    prints: list[dict] = (),
+    answers: dict[str, dict] | None = None,
+) -> list[dict]:
     """The photos placed (`placed`: id, title, round, inputs, `doubt` if the others disagree
     with it, `by` the matcher that found it, why to `check` it closely…), those the user has not
     judged for how they are placed now first, those in doubt or to check first among them,
     round by round; each with its verdict (`verdicts`: the one that holds for each placement as
-    it is, see cli._Judged; none: not judged)."""
-    items = []
+    it is, see cli._Judged; none: not judged). Then the prints proposed to photos with no
+    camera here (`prints`: id, made, agree, near…), those not answered first, the near first
+    then by agreeing pairs; the judged cameras, then the answered prints, last. Each print,
+    a camera's too, with its answer (`answers`: the last on each photo, see answered; one for
+    another print: none)."""
+    answers = answers or {}
+
+    def answer(photo_id: str, proposed: dict) -> str | None:
+        said = answers.get(photo_id) or {}
+        return said.get("answer") if said.get("made") == proposed["made"] else None
+
+    cameras = []
     for photo in placed:
         now = verdicts.get(photo["id"]) or {}
-        items.append({**photo, "verdict": now.get("verdict"), "reason": now.get("reason")})
-    return sorted(
-        items,
+        item = {**photo, "verdict": now.get("verdict"), "reason": now.get("reason")}
+        if photo.get("print", {}).get("kind") == "proposal":
+            item["print"] = {**photo["print"], "answer": answer(photo["id"], photo["print"])}
+        cameras.append(item)
+    cameras.sort(
         key=lambda item: (
             item["verdict"] is not None,
             "doubt" not in item and "check" not in item,
             item["round"],
-        ),
+        )
+    )
+    ids = {photo["id"] for photo in placed}
+    items = [{**p, "answer": answer(p["id"], p)} for p in prints if p["id"] not in ids]
+    items.sort(key=lambda item: (item["answer"] is not None, not item["near"], -item["agree"]))
+    return (
+        [c for c in cameras if c["verdict"] is None]
+        + [p for p in items if p["answer"] is None]
+        + [c for c in cameras if c["verdict"] is not None]
+        + [p for p in items if p["answer"] is not None]
     )
 
 
@@ -125,6 +194,8 @@ def serve(
     frame: Callable[..., bytes | None],
     scene: Callable[..., dict | None],
     port: int,
+    prints: list[dict] = (),
+    print_path: Path | None = None,
 ) -> HTTPServer:
     """`frame(photo_id, part)`: one of its pictures (JPEG), all of one size: the photo
     ("old"), today's real view framed as its camera ("today"), the photo's outlines on that
@@ -133,8 +204,43 @@ def serve(
     found from, the plan around it); None when there is none. Asked with `?from=source`, both
     are given `source=True`: today's view from the panorama the camera was found from, not the
     one next to it. The pairs it gives say which the user marked wrong (`marks`, read anew:
-    see mark_pair)."""
-    by_id = {photo["id"]: photo for photo in placed}
+    see mark_pair). `prints`: the prints proposed to photos with no camera here, items of their
+    own (see queue: their frames "print", "bare" and "old"); their answers, and those to a
+    camera's print proposed, appended to `print_path` (see record_print)."""
+    by_id = {photo["id"]: photo for photo in prints} | {photo["id"]: photo for photo in placed}
+
+    def answers() -> dict[str, dict]:
+        try:
+            return answered(print_path) if print_path else {}
+        except (ValueError, KeyError, TypeError):  # the file written wrong: none answered
+            return {}
+
+    def verdict(photo: dict, body: dict) -> dict:
+        if photo.get("kind") == "print":
+            raise ValueError("un tirage proposé se répond par /api/print")
+        return record(
+            path,
+            photo["id"],
+            body.get("verdict"),
+            photo["inputs"],
+            body.get("seconds", 0),
+            photo.get("camera"),
+            body.get("reason"),
+        )
+
+    def print_answer(photo: dict, body: dict) -> dict:
+        proposed = photo if photo.get("kind") == "print" else photo.get("print") or {}
+        if print_path is None or proposed.get("kind") not in ("print", "proposal"):
+            raise ValueError("pas de tirage proposé à cette photo")
+        return record_print(
+            print_path,
+            photo["id"],
+            proposed,
+            body.get("answer"),
+            body.get("seconds", 0),
+            body.get("view"),
+            body.get("reason"),
+        )
 
     def marks_on(photo: dict) -> set[Point]:
         try:
@@ -152,15 +258,8 @@ def serve(
         raise ValueError(f"paire inconnue : {index}")
 
     writes = {  # a verdict on the photo, or a mark on one of its pairs (not a verdict)
-        "/api/verdict": lambda photo, body: record(
-            path,
-            photo["id"],
-            body.get("verdict"),
-            photo["inputs"],
-            body.get("seconds", 0),
-            photo.get("camera"),
-            body.get("reason"),
-        ),
+        "/api/verdict": verdict,
+        "/api/print": print_answer,
         "/api/pair": lambda photo, body: mark_pair(
             marks,
             photo["id"],
@@ -179,7 +278,7 @@ def serve(
             if route == "/":
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif route == "/api/queue":
-                self._json(queue(placed, verdicts()))
+                self._json(queue(placed, verdicts(), prints, answers()))
             elif route == "/api/reasons":
                 self._json(list(REASONS))
             elif (

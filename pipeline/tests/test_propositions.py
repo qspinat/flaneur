@@ -287,16 +287,21 @@ def test_a_print_said_no_is_not_proposed_again_until_what_it_is_made_from_change
     assert _proposed()[PHOTO]["panorama"] == "b"
 
 
-def test_a_photo_whose_print_was_said_yes_to_is_not_proposed_while_it_holds(tmp_path, monkeypatch):
+def test_a_print_said_yes_to_is_kept_as_it_was_while_the_answer_holds(tmp_path, monkeypatch):
     _two(tmp_path, monkeypatch)
     cli.propose_prints()
-    made = _proposed()[PHOTO]["made"]
-    yes = {"photo_id": PHOTO, "made": made, "answer": "yes", "panorama": "b"}
+    before = _proposed()[PHOTO]
+    yes = {"photo_id": PHOTO, "made": before["made"], "answer": "yes", "panorama": "b"}
     _rows(cli.PRINT_ANSWERS, [{**yes, "answer": "no"}, yes])  # the last answer holds
+    _placed_at(5.0, [{"verdict": "no"}])  # its place said no since: listed still, to take back
 
     cli.propose_prints()
 
-    assert PHOTO not in _proposed()
+    assert _proposed()[PHOTO] == before
+
+
+def test_the_answers_to_prints_are_followed_by_the_light_update():
+    assert cli.PRINT_ANSWERS in cli.ANSWER_FILES
 
 
 def test_a_photo_drawn_in_3d_is_not_proposed(tmp_path, monkeypatch):
@@ -357,3 +362,75 @@ def test_proposals_are_written_where_asked(tmp_path, monkeypatch):
 
     assert _proposed(tmp_path / "essai.json")[PHOTO]["panorama"] == "b"
     assert not cli.PRINT_PROPOSALS.exists()
+
+
+# --- on the confirmation page ------------------------------------------------------------------
+
+
+def _wide(sphere, heading: float, view_heading: float) -> registration.Registration:
+    """A print 150° wide facing `heading`, registered in a view facing `view_heading`."""
+    h, w = SIZE
+    right, ahead, up = match.camera_axes(heading, 0.0, 0.0)
+    lens = np.column_stack([right, -up, ahead]) @ np.array(
+        [[1.0, 0.0, -w / 2], [0.0, 1.0, -h / 2], [0.0, 0.0, 100.0]]
+    )
+    m = sphere.axes @ lens @ np.diag([w, h, 1.0])
+    return registration.of(sphere.id, m, registration.ViewOf(view_heading, 0.0, 90.0), sphere.axes)
+
+
+@pytest.mark.parametrize("behind", [False, True])  # a plate corner behind the view: per pixel
+def test_a_print_is_drawn_in_today_s_view_as_the_walk_draws_it(tmp_path, behind):
+    sphere = _sphere(tmp_path, "a")
+    r = _wide(sphere, 140.0, 200.0) if behind else _registration(sphere)
+    picture = np.random.default_rng(1).integers(0, 255, (512, 1024, 3), np.uint8)
+    scan = np.full((*SIZE, 3), 255, np.uint8)  # white: seen wherever it is laid
+    cut = cli.prints.Cut((0.1, 0.1, 0.9, 0.9), None)
+    r_cut = registration.of(
+        sphere.id,
+        r.matrix @ np.array([[0.8, 0, 0.1], [0, 0.8, 0.1], [0, 0, 1.0]]),
+        r.view,
+        sphere.axes,
+    )
+    assert behind == bool(
+        np.any(
+            registration._CORNERS_1 @ registration.in_view(r_cut, r.view, sphere.axes).T[:, 2] <= 0
+        )
+    )
+
+    frames = cli._print_frames(scan, cut, False, r, picture, sphere.axes, 200)
+
+    assert frames["print"].shape == frames["bare"].shape == (200, 200, 3)
+    assert frames["old"].shape[1] == 200
+    white = (frames["print"] == 255).all(axis=2).mean()
+    assert white > 0.05 and (frames["bare"] == 255).all(axis=2).mean() < 0.01
+
+
+def test_a_photo_with_a_camera_shows_its_print_and_one_without_is_an_item_of_its_own():
+    r = {"panorama": "a", "m": [1.0] * 9, "view": {"heading": 10.0, "pitch": 0.0, "fov": 60.0}}
+    proposal = {"panorama": "a", "agree": 80, "near": False, "made": "m1", "registration": r}
+    proposals = {
+        "cam": proposal,
+        "alone": {**proposal, "near": True},
+        "unfitted": {"why": "le tirage se replie", "made": "m2", "near": False},
+        "untitled": proposal,
+    }
+    homes = {
+        "home": {
+            "plate": [0, 0, 1, 1],
+            "label": None,
+            "panoramas": {"b": {"home": True, "registration": r}},
+        }
+    }
+
+    at_camera, items = cli._prints_offered(
+        {"cam", "home", "none"},
+        {"cam": "", "home": "", "alone": "Rue", "none": ""},
+        proposals,
+        homes,
+    )
+
+    assert {k: v["kind"] for k, v in at_camera.items()} == {"cam": "proposal", "home": "home"}
+    assert at_camera["cam"]["key"] == ["a", *[1.0] * 9] and at_camera["cam"]["made"] == "m1"
+    assert [(p["id"], p["kind"], p["near"], p["title"]) for p in items] == [
+        ("alone", "print", True, "Rue")
+    ]

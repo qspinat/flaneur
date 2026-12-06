@@ -19,7 +19,10 @@
   #frame img { display: block; max-width: 100%; max-height: 72vh; width: auto; height: auto; pointer-events: none; }
   #old { position: absolute; inset: 0; width: 100%; height: 100%; clip-path: inset(0 calc(100% - var(--wipe)) 0 0); }
   #seam { position: absolute; top: 0; bottom: 0; left: var(--wipe); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35); pointer-events: none; }
-  #frame.today #old, #frame.today #seam { visibility: hidden; }
+  #frame.today #old, #frame.today #seam, #frame.alone #old, #frame.alone #seam { visibility: hidden; }
+  #frame.alone { cursor: default; }
+  #frame.alone + #under { display: none; }
+  [hidden] { display: none !important; }
   #frame.loading { opacity: 0.3; }
   #under { max-width: 100%; }
   .labels { display: flex; justify-content: space-between; font-size: 13px; color: var(--quiet); margin-top: 4px; }
@@ -152,6 +155,9 @@
     <button id="outlines" aria-pressed="false">Contours (O)</button>
     <button id="parallax" aria-pressed="false">Parallaxe (L)</button>
     <button id="pairing" aria-pressed="false">Paires (K)</button>
+    <button id="print" aria-pressed="false" hidden>Tirage (T)</button>
+    <button id="bare" aria-pressed="false" hidden>Aujourd'hui (A)</button>
+    <button id="plate" aria-pressed="false" hidden>Ancienne (U)</button>
   </div>
   <div id="vantage" role="group" aria-label="Panorama d'où la vue d'aujourd'hui est prise" hidden>Vue d'aujourd'hui prise à <span id="plaques"></span></div>
   <p id="view-note" class="note"></p>
@@ -204,6 +210,10 @@
     <button id="no">Non… (X)</button>
     <button id="skip">Passer (S)</button>
   </div>
+  <div class="actions" id="print-answers" hidden>
+    <button id="take">Prendre ce tirage (G)</button>
+    <button id="leave">Pas ce tirage… (R)</button>
+  </div>
   <div id="reasons" role="group" aria-label="Pourquoi non">
     <p>Pourquoi non ?</p>
     <div class="actions" id="reason-buttons">
@@ -211,7 +221,7 @@
     </div>
   </div>
   <p id="state"></p>
-  <p class="keys"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama.
+  <p class="keys"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>T</kbd> le tirage, s'il y en a un ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra · un tirage seul (sans caméra) : <kbd>T</kbd> le tirage posé, <kbd>A</kbd> la même vue d'aujourd'hui, <kbd>U</kbd> la photo ancienne, puis <kbd>Entrée</kbd> oui, <kbd>P</kbd> près, <kbd>X</kbd> non.
     La photo est posée sur la vue d'aujourd'hui prise du panorama placé par COLMAP le plus proche de sa caméra quand il l'est nettement plus que ceux qui ont servi à la placer (sinon de l'un d'eux), cadrée comme sa caméra : glissez pour passer de l'une à l'autre. Les plaques disent à combien de mètres de la caméra se tient le panorama ; l'autre plaque (ou V) montre la vue de l'autre. Le panorama ne se tient pas où se tenait le photographe (voir le plan) : les façades proches se décalent d'autant. L redessine les contours là où la vue d'aujourd'hui voit ce qu'ils montrent, d'après les murs ajustés entre panoramas (sinon BD TOPO) : jugez alors sur les façades encore debout ; un arbre, un réverbère, un bâtiment démoli depuis prennent la distance du mur derrière eux et restent décalés. Oui : les façades, les arêtes et les fuyantes se continuent d'une image à l'autre, la caméra au bon endroit à un mètre près (à quelques mètres du panorama, les façades proches se décalent un peu, les lointaines non). P : les bons bâtiments, mais la caméra à déplacer ou à tourner ; elle sera corrigée plus tard. Un « non » ou un P la retire ; les photos situées à partir d'elle le seront de nouveau sans elle.</p>
   </section>
 </main>
@@ -231,10 +241,19 @@ function sceneOf(p, source = fromSource) {
     .then((scene) => { if (!scene) delete scenes[key]; return scene; }));  // asked again later
 }
 const todayPart = () => (view === 'pairs' ? 'today' : view);  // the frame /frame/<id>/<part>
+// a print proposed with no camera here: its own item, three views of it, answered apart
+const isPrint = (p) => p?.kind === 'print';
+const proposal = (p) => (p?.print?.kind === 'proposal' ? p.print : null);
+const PRINT_VIEWS = { print: 'print', bare: 'bare', plate: 'old' };
 const $ = (id) => document.getElementById(id);
 const metres = (m) => `${m.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`;
 const frameOf = (p, part, source = fromSource) => `/frame/${encodeURIComponent(p.id)}/${part}${part === 'old' ? '' : viewQuery(source)}`;
 const LABEL = { yes: 'oui', near: 'bons bâtiments, caméra à corriger', no: 'non' };
+const PRINT_LABEL = { yes: 'oui, c\'est ici', near: 'près : bon endroit, mal posé', no: 'non' };
+const ANSWER_TEXT = {  // the verdict buttons, for a camera or for a print
+  camera: { yes: 'Oui, bien placée (Entrée)', near: 'Bons bâtiments, caméra à corriger (P)', no: 'Non… (X)' },
+  print: { yes: 'Oui, c\'est ici (Entrée)', near: 'Près : bon endroit, mal posé (P)', no: 'Non… (X)' },
+};
 // why a placement is wrong: the server's reasons (/api/reasons), in its order (their keys),
 // each said here
 const SAID = {
@@ -247,7 +266,7 @@ function showReasons(reasons) {
   REASONS = reasons;
   reasons.forEach((reason, n) => {
     const b = Object.assign(document.createElement('button'), { textContent: `${SAID[reason] ?? reason} (${n + 1})` });
-    b.addEventListener('click', () => judge('no', reason));
+    b.addEventListener('click', () => saidNo(reason));
     $('reason-buttons').insertBefore(b, $('no-plain'));
   });
 }
@@ -269,7 +288,7 @@ function ready() {
 // the next photo's pictures, as they would be shown now, asked for while this one is judged
 function ahead() {
   const next = photos[at + 1];
-  const parts = ['old', todayPart()];
+  const parts = isPrint(next) ? ['old', 'print'] : ['old', ['print', 'bare', 'old'].includes(view) ? 'today' : todayPart()];
   if (!next || prefetched === `${next.id} ${parts}`) return;
   prefetched = `${next.id} ${parts}`;
   for (const part of parts) new Image().src = frameOf(next, part, false);  // it opens on its own
@@ -288,9 +307,10 @@ function drag(e) {
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
 function showToday() {
-  const BUTTON = { outlines: 'outlines', parallax: 'parallax', pairing: 'pairs' };
+  const BUTTON = { outlines: 'outlines', parallax: 'parallax', pairing: 'pairs', print: 'print', bare: 'bare', plate: 'old' };
   for (const [id, shows] of Object.entries(BUTTON)) $(id).setAttribute('aria-pressed', String(view === shows));
   $('pictures').classList.toggle('pairs', view === 'pairs');
+  $('frame').classList.toggle('alone', ['print', 'bare', 'old'].includes(view));
   $('right-label').textContent = { outlines: 'contours de la photo sur aujourd\'hui →', parallax: 'contours, où la vue d\'aujourd\'hui les voit →' }[view] ?? 'aujourd\'hui →';
   const p = photos[at];
   if (p) {
@@ -300,8 +320,15 @@ function showToday() {
   whenShown(p, sayWalls);
   ahead();
 }
-// a view's button or key shows it; again, today alone
-function show(next) { view = view === next ? 'today' : next; showToday(); }
+// a view's button or key shows it; again, today alone (a print item: its print)
+function show(next) {
+  const p = photos[at];
+  if (isPrint(p)) { if (['print', 'bare', 'old'].includes(next)) { view = next; showToday(); } return; }
+  if (next === 'print' && !p?.print) return;
+  if (['bare', 'old'].includes(next)) return;
+  view = view === next ? 'today' : next;
+  showToday();
+}
 // what is drawn once a photo's scene comes, if it is still the one shown
 const whenShown = (p, draw) => { if (p) sceneOf(p).then((scene) => { if (photos[at] === p) draw(scene); }); };
 // what a photo's scene draws: none until it comes
@@ -324,6 +351,7 @@ function toggleSource() {
 $('outlines').addEventListener('click', () => show('outlines'));
 $('parallax').addEventListener('click', () => show('parallax'));
 $('pairing').addEventListener('click', () => show('pairs'));
+for (const [id, shows] of Object.entries(PRINT_VIEWS)) $(id).addEventListener('click', () => show(shows));
 function sayWalls(scene) {
   $('walls').textContent = view !== 'parallax' || !scene ? ''
     : scene.walls === 'fitted' ? 'Contours corrigés d\'après les murs du panorama de la vue (ajustés avec ses voisins, ou dessinés à la main, comme sur la page pour placer) là où il en a, sinon BD TOPO.'
@@ -333,6 +361,7 @@ const NO_PAIRS = {
   'enchaînée': 'Placée par enchaînement : pas de points d\'aujourd\'hui à apparier.',
   'proposée': 'Caméra proposée autrefois (« presque », abandonné le 11/11) : pas de points gardés.',
   'perdus': 'Les points de cette caméra ne sont plus gardés (refaite depuis) : rien à apparier.',
+  'tirage': 'Un tirage proposé : pas de paires montrées.',
 };
 
 // the pairs: the photo and today's view side by side, each pair's two ends numbered alike
@@ -573,7 +602,7 @@ async function load() {
   open(0);
 }
 function progress() {
-  const done = photos.filter((p) => p.verdict).length;
+  const done = photos.filter((p) => p.verdict || (isPrint(p) && p.answer)).length;
   $('progress').textContent = `${done} jugées sur ${photos.length}`;
 }
 function open(n) {
@@ -582,24 +611,43 @@ function open(n) {
   progress();
   closeReasons();
   if (!p) { $('meta').textContent = 'Aucune photo située.'; $('frame').classList.remove('loading'); return; }
+  const printItem = isPrint(p);
+  for (const id of ['outlines', 'parallax', 'pairing']) $(id).hidden = printItem;
+  for (const id of ['bare', 'plate']) $(id).hidden = !printItem;
+  $('print').hidden = !printItem && !p.print;
+  $('print-answers').hidden = !proposal(p);
+  for (const [answer, text] of Object.entries(ANSWER_TEXT[printItem ? 'print' : 'camera'])) $(answer).textContent = text;
   if (!$('old').src.endsWith(frameOf(p, 'old'))) {
     $('frame').classList.add('loading');
     $('loading').textContent = 'Images en cours de dessin…';
     $('old').src = frameOf(p, 'old');
     fromSource = false;  // each photo opens on the panorama next to its camera
+    if (printItem) view = 'print';  // a print item opens on its print
+    else if (['print', 'bare', 'old'].includes(view)) view = 'today';  // a camera, on its view
     showToday();
     redraw(p);
+  }
+  if (printItem) {
+    $('meta').textContent = `${at + 1} / ${photos.length} · ${p.id} · ${p.title || ''}`;
+    $('why').textContent = `Tirage proposé${p.near ? ' (caméra dite « près »)' : ''} : ${p.agree} paires d'accord dans le panorama ${p.panorama.slice(0, 8)}, à ${metres(p.moved_m)} de sa légende. Pas de caméra : est-ce bien ici ?`;
+    $('state').textContent = p.answer ? `Déjà répondu : ${PRINT_LABEL[p.answer]}${p.why ? ` (${labelOf(p.why)})` : ''}` : '';
+    shownAt = performance.now();
+    return;
   }
   const from = p.round === 0 ? 'contre les panoramas d\'aujourd\'hui' : `au tour ${p.round}, depuis ${p.from.join(', ')}`;
   const by = p.by ? ` par ${p.by}` + (p.check ? ` (${p.check} : à vérifier de près)` : '') : '';
   $('meta').textContent = `${at + 1} / ${photos.length} · ${p.id} · ${p.title || ''}`;
   $('why').textContent = `Située ${from}${by} : ${p.agree} points d'accord, à ${p.moved_m} m de sa légende.`
     + (p.doubt ? ` En désaccord avec les autres photos : ${p.doubt}.` : '');
-  $('state').textContent = p.verdict ? `Déjà jugée : ${LABEL[p.verdict]}${p.reason ? ` (${labelOf(p.reason)})` : ''}` : '';
+  $('state').textContent = (p.verdict ? `Déjà jugée : ${LABEL[p.verdict]}${p.reason ? ` (${labelOf(p.reason)})` : ''}` : '')
+    + (proposal(p)?.answer ? ` Tirage : ${p.print.answer === 'yes' ? 'pris' : 'pas pris'}.` : '');
   shownAt = performance.now();
 }
-function openReasons() { $('reasons').classList.add('open'); $('reason-buttons').querySelector('button').focus(); }
-function closeReasons() { $('reasons').classList.remove('open'); }
+// the reasons say why no to the camera, or to the print proposed beside it (R)
+let reasonsFor = 'verdict';
+function openReasons(about = 'verdict') { reasonsFor = about; $('reasons').classList.add('open'); $('reason-buttons').querySelector('button').focus(); }
+function closeReasons() { $('reasons').classList.remove('open'); reasonsFor = 'verdict'; }
+const saidNo = (reason = null) => (reasonsFor === 'print' ? answerPrint('no', reason) : judge('no', reason));
 const reasonsOpen = () => $('reasons').classList.contains('open');
 
 /** A write sent (a verdict, a mark); refused, the page says why. Whether it was kept. */
@@ -608,8 +656,28 @@ async function post(path, body) {
   if (!response.ok) $('state').textContent = `Refusé : ${await response.text()}`;
   return response.ok;
 }
+// the view on the screen when a print is answered (see confirming.VIEWS)
+const viewShown = () => ($('frame').classList.contains('today') && view !== 'pairs' ? 'today' : view);
+// a print answered: a print item's (then the next photo), or the one proposed beside a camera
+// (the camera's verdict apart: the photo stays shown)
+async function answerPrint(answer, reason = null) {
+  const p = photos[at];
+  if (!p || saving || !(isPrint(p) || proposal(p))) return;
+  saving = true;
+  try {
+    const body = { photo_id: p.id, answer, reason, seconds: (performance.now() - shownAt) / 1000, view: viewShown() };
+    if (!(await post('/api/print', body))) return;
+    if (isPrint(p)) { p.answer = answer; p.why = reason; open(at + 1); return; }
+    p.print.answer = answer;
+    closeReasons();
+    $('state').textContent = `Tirage ${answer === 'yes' ? 'pris' : 'pas pris'}${reason ? ` (${labelOf(reason)})` : ''}.`;
+  } finally {
+    saving = false;
+  }
+}
 async function judge(verdict, reason = null) {
   const p = photos[at];
+  if (isPrint(p)) { await answerPrint(verdict, reason); return; }
   if (!p || saving) return;
   saving = true;
   try {
@@ -623,11 +691,16 @@ async function judge(verdict, reason = null) {
 }
 $('yes').addEventListener('click', () => judge('yes'));
 $('near').addEventListener('click', () => judge('near'));
-$('no').addEventListener('click', openReasons);
-$('no-plain').addEventListener('click', () => judge('no'));
+$('no').addEventListener('click', () => openReasons());
+$('no-plain').addEventListener('click', () => saidNo());
+$('take').addEventListener('click', () => answerPrint('yes'));
+$('leave').addEventListener('click', () => openReasons('print'));
 $('skip').addEventListener('click', () => open(at + 1));  // nothing written: a verdict given stays
 const KEYS = {
-  Enter: () => judge('yes'), p: () => judge('near'), x: openReasons, s: () => open(at + 1),
+  Enter: () => judge('yes'), p: () => judge('near'), x: () => openReasons(), s: () => open(at + 1),
+  t: () => show('print'), a: () => show('bare'), u: () => show('old'),
+  g: () => { if (proposal(photos[at])) answerPrint('yes'); },
+  r: () => { if (proposal(photos[at])) openReasons('print'); },
   o: () => show('outlines'), l: () => show('parallax'), k: () => show('pairs'), v: toggleSource,
   n: () => stepPair(1), N: () => stepPair(-1), f: markChosen,
   ArrowRight: () => open(at + 1), ArrowLeft: () => open(at - 1),
@@ -642,8 +715,8 @@ document.addEventListener('keydown', (e) => {
     $('frame').classList.add('today');
   } else if (reasonsOpen()) {  // the reasons first: 1–5 one of them, X none, Escape back
     const reason = REASONS[Number(key) - 1];
-    if (reason) judge('no', reason);
-    else if (key === 'x') judge('no');
+    if (reason) saidNo(reason);
+    else if (key === 'x') saidNo();
     else if (key === 'Escape') closeReasons();
     else return;  // Enter presses the button in focus
   } else if (KEYS[key]) KEYS[key]();
