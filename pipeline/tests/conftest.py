@@ -26,6 +26,7 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
     for name, value in list(vars(cli).items()):
         if isinstance(value, Path | tuple) and (moved := away(value)) != value:
             monkeypatch.setattr(cli, name, moved)
+    cli._printed_now.cache_clear()  # for one run: each test its own
 
 
 @pytest.fixture

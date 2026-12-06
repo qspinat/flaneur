@@ -522,18 +522,63 @@ def composite(
         @ _CENTRES_TO_CORNERS
     )
     warped = cv2.warpPerspective(photo_bgr, h, (vw, vh), borderMode=cv2.BORDER_REPLICATE)
-    x0, y0, x1, y1 = plate
     u, v = ((np.arange(n, dtype=np.float32) + 0.5) / n for n in (pw, ph))
+    ramp = _fading(u[None, :], v[:, None], plate, label)  # on the photo, its pixels' centres
+    alpha = cv2.warpPerspective(ramp, h, (vw, vh), flags=cv2.INTER_LINEAR, borderValue=0)
+    return _blend(warped, alpha, view_bgr)
+
+
+def composite_behind(
+    view_bgr: np.ndarray,
+    photo_bgr: np.ndarray,
+    r: Registration,
+    view: ViewOf,
+    axes: np.ndarray,
+    plate: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
+    label: tuple[float, float, float, float] | None = None,
+) -> np.ndarray:
+    """The view (square) with the photo laid in as composite lays it, drawn pixel by pixel as
+    the walk's shader does: each view pixel's direction taken back to the photo, where it is
+    ahead of it; the photo drawn even when part of it is behind the view (composite then
+    draws nothing), at the cost of a sample per pixel."""
+    (ph, pw), (vh, vw) = photo_bgr.shape[:2], view_bgr.shape[:2]
+    world = match.view_directions(match.pixels_of((vh, vw)), view.heading, view.fov, vw, view.pitch)
+    q = (world @ axes.T) @ np.linalg.inv(r.matrix).T  # own = axes @ world
+    with np.errstate(divide="ignore", invalid="ignore"):
+        u, v = q[:, 0] / q[:, 2], q[:, 1] / q[:, 2]
+    x0, y0, x1, y1 = plate
+    ok = (q[:, 2] > 0) & (u >= x0) & (u <= x1) & (v >= y0) & (v <= y1)
+    with np.errstate(invalid="ignore"):
+        alpha = np.where(ok, _fading(u, v, plate, label), 0).astype(np.float32)
+    mx = np.where(ok, u * pw - 0.5, -1).astype(np.float32).reshape(vh, vw)
+    my = np.where(ok, v * ph - 0.5, -1).astype(np.float32).reshape(vh, vw)
+    warped = cv2.remap(photo_bgr, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    return _blend(warped, alpha.reshape(vh, vw), view_bgr)
+
+
+def _fading(
+    u: np.ndarray,
+    v: np.ndarray,
+    plate: tuple[float, float, float, float],
+    label: tuple[float, float, float, float] | None,
+) -> np.ndarray:
+    """A photo's alpha at its points (`u`, `v`: shares of it, broadcast together): its `plate`
+    alone, fading in from each of the plate's sides over SOFT_EDGE of that side's length
+    (linear), its `label` never."""
+    x0, y0, x1, y1 = plate
     across = np.minimum(u - x0, x1 - u) / (x1 - x0)
     down = np.minimum(v - y0, y1 - v) / (y1 - y0)
-    ramp = np.minimum(across[None, :], down[:, None])
-    ramp = np.clip(ramp / np.float32(SOFT_EDGE), 0, 1)  # on the photo, its pixels' centres
+    ramp = np.clip(np.minimum(across, down) / np.float32(SOFT_EDGE), 0, 1)
     if label is not None:
         lx0, ly0, lx1, ly1 = label
-        on = ((u >= lx0) & (u <= lx1))[None, :] & ((v >= ly0) & (v <= ly1))[:, None]
-        ramp[on] = 0
-    alpha = cv2.warpPerspective(ramp, h, (vw, vh), flags=cv2.INTER_LINEAR, borderValue=0)
-    alpha = alpha.reshape(vh, vw, *([1] * (view_bgr.ndim - 2)))
+        on = (u >= lx0) & (u <= lx1) & (v >= ly0) & (v <= ly1)
+        ramp[np.broadcast_to(on, ramp.shape)] = 0
+    return ramp
+
+
+def _blend(warped: np.ndarray, alpha: np.ndarray, view_bgr: np.ndarray) -> np.ndarray:
+    """The photo `warped` into a view laid over it by its `alpha` (one per view pixel)."""
+    alpha = alpha.reshape(*alpha.shape[:2], *([1] * (view_bgr.ndim - 2)))
     laid = warped.astype(np.float32) * alpha + view_bgr.astype(np.float32) * (1 - alpha)
     return np.clip(np.rint(laid), 0, 255).astype(view_bgr.dtype)
 

@@ -478,7 +478,8 @@ def test_prints_are_matched_then_fitted_each_night_after_porter():
 def test_the_code_a_print_is_made_by_covers_every_helper_it_calls():
     fitting, matching = cli._used(*cli.PRINT_FITTING), cli._used(*cli.DIRECT_MATCHING)
 
-    assert {"_plate_cuts", "_plate_of", "_read_pair", "_own", "_direct_agreeing"} <= set(fitting)
+    assert {"_plate_cuts", "_plate_of", "_fit_on_plate", "_read_pair", "_own"} <= set(fitting)
+    assert "_direct_agreeing" in fitting
     assert {"_matched_directly", "_own", "_features"} <= set(matching)
     assert "fit_prints" not in fitting and "_shown_in_3d" not in fitting  # what it reads aside
 
@@ -518,7 +519,7 @@ def test_a_photo_that_fails_keeps_its_print_and_none_is_written_when_all_fail(
     cli.match_prints()
     plate_of = cli._plate_of
 
-    def unread(photo):
+    def unread(photo_id, cut_by):
         raise OSError("illisible")
 
     monkeypatch.setattr(cli, "_plate_of", unread)
@@ -751,3 +752,20 @@ def test_the_placing_page_opens_though_the_prints_cannot_be_read(tmp_path, monke
     cli.PRINTS.write_text("{")  # written wrong
 
     assert cli._placing_prints(None) == {} and capsys.readouterr().err
+
+
+def test_a_photo_placed_by_a_print_said_yes_to_keeps_it_at_home_its_copies_fitted(
+    tmp_path, monkeypatch
+):
+    home, copy = _sphere(tmp_path, "h"), _sphere(tmp_path, "c", azimuth=20.0, at=(3.0, 4.0))
+    at_home, there = _registration(home), _registration(copy, heading=100.0)
+    seen = {cli.LOMAG: {"h": _views(home, at_home, _uv()), "c": _views(copy, there, _uv())}}
+    shown = {PHOTO: {**_row(at_home), "source": "print"}}
+    _world(tmp_path, monkeypatch, [home, copy], shown, {PHOTO: [registration.to_json(there)]}, seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    at, carried = _printed("h"), _printed("c")
+    assert at["registration"] is None and "proposed" not in at and at["why"] == "tirage dit oui"
+    assert _off(carried, there) <= 0.1

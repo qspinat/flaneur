@@ -1,6 +1,7 @@
 """An old photo registered onto a panorama, worked on in a view cut from it."""
 
 import dataclasses
+import hashlib
 from pathlib import Path
 
 import cv2
@@ -518,3 +519,40 @@ def test_a_turned_camera_that_misses_the_agreeing_pairs_is_refused():
         registration.turned_through(
             photo, view, (800, 1000), 640, "p", registration.ViewOf(0.0), np.eye(3)
         )
+
+
+def _pinned_case() -> tuple:
+    """A photo laid by a registration in a view other than its own, a plate and a label."""
+    rng = np.random.default_rng(7)
+    view = rng.integers(0, 255, (120, 120, 3), np.uint8)
+    photo = rng.integers(0, 255, (60, 80, 3), np.uint8)
+    axes = match.camera_axes(198.0, -8.4, 6.9)
+    right, ahead, up = match.camera_axes(140.0, 6.0, -2.0)
+    lens = np.column_stack([right, -up, ahead]) @ np.array(
+        [[1.0, 0, -40], [0, 1.0, -30], [0, 0, 70.0]]
+    )
+    r = registration.of("a", axes @ lens @ np.diag([80, 60, 1.0]), ViewOf(140.0), axes)
+    return (
+        view,
+        photo,
+        r,
+        ViewOf(150.0, 0.0, 70.0),
+        axes,
+        (0.05, 0.1, 0.95, 0.9),
+        (0.1, 0.7, 0.4, 0.9),
+    )
+
+
+def test_the_composite_draws_as_it_always_has():  # the hand's print proposed is measured on it
+    laid = registration.composite(*_pinned_case())
+
+    assert hashlib.sha1(laid.tobytes()).hexdigest() == "455e71889aa37c3edb6b2057f61fdfe6f396aaa6"
+
+
+def test_drawn_pixel_by_pixel_a_photo_all_ahead_is_laid_as_the_composite_lays_it():
+    case = _pinned_case()
+
+    whole, by_pixel = registration.composite(*case), registration.composite_behind(*case)
+
+    differs = np.abs(whole.astype(int) - by_pixel.astype(int)).max(axis=2) > 12
+    assert differs.mean() < 0.02

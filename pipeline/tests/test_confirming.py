@@ -162,3 +162,181 @@ def test_a_marks_file_written_wrong_leaves_the_pairs_shown_unmarked(tmp_path, as
     ((status, shown),) = ask(server, ("GET", "/scene/pm:1"))
 
     assert status == 200 and json.loads(shown)["pairs"][0]["wrong"] is False
+
+
+# --- the prints proposed: answered apart from the cameras ------------------------------------
+
+
+PRINT = {"made": "m1", "key": ["p1", 0.1], "panorama": "p1"}
+
+
+def test_an_answer_to_a_print_is_appended_with_what_the_print_was_made_from(tmp_path):
+    path = tmp_path / "print_answers.jsonl"
+
+    confirming.record_print(path, "pm:1", PRINT, "no", 4.26, "bare", "other_street")
+
+    row = json.loads(path.read_text())
+    assert {k: row[k] for k in row if k != "at"} == {
+        "photo_id": "pm:1",
+        "made": "m1",
+        "print": ["p1", 0.1],
+        "panorama": "p1",
+        "answer": "no",
+        "why": "other_street",
+        "seconds": 4.3,
+        "view": "bare",
+    }
+
+
+@pytest.mark.parametrize(
+    ("answer", "view", "why"),
+    [("maybe", "print", None), ("yes", "elsewhere", None), ("yes", "print", "mirrored")],
+)
+def test_an_answer_to_a_print_written_wrong_is_refused(tmp_path, answer, view, why):
+    with pytest.raises(ValueError):
+        confirming.record_print(tmp_path / "a.jsonl", "pm:1", PRINT, answer, 1, view, why)
+
+
+def test_the_last_answer_on_a_photo_s_print_holds(tmp_path):
+    path = tmp_path / "print_answers.jsonl"
+    confirming.record_print(path, "pm:1", PRINT, "yes", 1, "print")
+    confirming.record_print(path, "pm:1", PRINT, "no", 1, "print")
+
+    assert confirming.answered(path)["pm:1"]["answer"] == "no"
+
+
+def _print_item(photo_id: str, agree: int, near: bool = False) -> dict:
+    return {"id": photo_id, "kind": "print", "agree": agree, "near": near, **PRINT}
+
+
+def test_the_queue_puts_prints_after_cameras_to_judge_and_answered_ones_last():
+    placed = [
+        {"id": "a", "round": 0, "inputs": "1"},
+        {"id": "b", "round": 0, "inputs": "1"},
+    ]
+    prints = [
+        _print_item("p", 60),
+        _print_item("q", 300),
+        _print_item("r", 55, near=True),
+        _print_item("s", 400),
+        _print_item("a", 90),  # a camera item already: never twice
+    ]
+    answers = {
+        "s": {"answer": "yes", "made": "m1", "print": ["p1", 0.1]},
+        "q": {"answer": "no", "made": "old", "print": ["p1", 0.1]},
+        "p": {"answer": "no", "made": "m1", "print": ["p0", 0.3]},  # another panorama's print
+    }
+
+    queue = confirming.queue(placed, {"a": {"verdict": "yes"}}, prints, answers)
+
+    assert [(p["id"], p.get("kind", "camera")) for p in queue] == [
+        ("b", "camera"),
+        ("r", "print"),  # near first
+        ("q", "print"),  # its answer was for a print made from other inputs
+        ("p", "print"),  # its answer was for another print
+        ("a", "camera"),
+        ("s", "print"),
+    ]
+    assert queue[-1]["answer"] == "yes" and queue[2]["answer"] is None
+
+
+def test_a_camera_s_proposal_comes_back_with_its_answer():
+    placed = [{"id": "a", "round": 0, "inputs": "1", "print": {"kind": "proposal", **PRINT}}]
+
+    said = {"a": {"answer": "no", "made": "m1", "print": ["p1", 0.1]}}
+
+    (item,) = confirming.queue(placed, {}, [], said)
+
+    assert item["print"]["answer"] == "no"
+
+
+def _served(tmp_path, ask, *requests):
+    placed = [
+        {"id": "c", "round": 0, "inputs": "1", "print": {"kind": "proposal", **PRINT}},
+        {"id": "h", "round": 0, "inputs": "1", "print": {"kind": "home"}},
+    ]
+    paths = {k: tmp_path / f"{k}.jsonl" for k in ("anchors", "marks", "prints")}
+    server = confirming.serve(
+        placed,
+        paths["anchors"],
+        paths["marks"],
+        dict,
+        lambda photo_id, part, source=False: b"jpeg",
+        lambda *a, **k: None,
+        0,
+        prints=[_print_item("p", 80)],
+        print_path=paths["prints"],
+    )
+    return ask(server, *requests), paths
+
+
+def test_a_print_item_s_answer_is_a_print_answer_never_a_camera_verdict(tmp_path, ask):
+    answer = {"photo_id": "p", "answer": "yes", "seconds": 2, "view": "print"}
+    ((ok, _), (refused, _), (queued, body)), paths = _served(
+        tmp_path,
+        ask,
+        ("POST", "/api/print", answer),
+        ("POST", "/api/verdict", {"photo_id": "p", "verdict": "yes", "seconds": 2}),
+        ("GET", "/api/queue"),
+    )
+
+    assert (ok, refused, queued) == (200, 400, 200)
+    row = json.loads(paths["prints"].read_text())
+    assert (row["photo_id"], row["made"], row["print"], row["view"]) == (
+        "p",
+        "m1",
+        ["p1", 0.1],
+        "print",
+    )
+    assert not paths["anchors"].exists()
+    assert {p["id"]: p.get("answer") for p in json.loads(body)}["p"] == "yes"
+
+
+def test_a_camera_s_proposal_is_answered_apart_from_its_camera_a_home_print_is_not(tmp_path, ask):
+    take = {"photo_id": "c", "answer": "yes", "seconds": 1, "view": "print"}
+    ((taken, _), (home, _), (camera, _)), paths = _served(
+        tmp_path,
+        ask,
+        ("POST", "/api/print", take),
+        ("POST", "/api/print", {**take, "photo_id": "h"}),  # in the walk already: shown only
+        ("POST", "/api/verdict", {"photo_id": "c", "verdict": "near", "seconds": 1}),
+    )
+
+    assert (taken, home, camera) == (200, 400, 200)
+    assert [json.loads(r)["photo_id"] for r in paths["prints"].read_text().splitlines()] == ["c"]
+    assert [json.loads(r)["verdict"] for r in paths["anchors"].read_text().splitlines()] == ["near"]
+
+
+def test_the_page_served_answers_prints_with_their_own_keys(tmp_path, ask):
+    ((status, page),), _ = _served(tmp_path, ask, ("GET", "/"))
+
+    html = page.decode()
+    assert status == 200 and "/api/print" in html
+    for element in ("take", "leave", "print", "bare", "plate", "print-help", "legend-print"):
+        assert f'id="{element}"' in html
+    judge = html[html.index("function judge(") : html.index("function judge(") + 400]
+    assert "backToCamera()" in judge  # a camera is never judged on its print's view
+    assert "x: () => backToCamera() ||" in html
+    keys = html[html.index("const KEYS = {") : html.index("};", html.index("const KEYS = {"))]
+    assert all(f" {key}: " in keys for key in ("t", "a", "u", "g", "r"))
+
+
+def test_an_answer_holds_for_the_print_it_was_given_to():
+    said = {"answer": "no", "made": "m1", "print": ["p1", 0.1]}
+
+    assert confirming.holds(said, PRINT)
+    assert not confirming.holds({**said, "made": "m0"}, PRINT)
+    assert not confirming.holds({**said, "print": ["p2", 0.1]}, PRINT)  # another print
+    assert not confirming.holds({"answer": "no"}, PRINT) and not confirming.holds(None, PRINT)
+
+
+def test_a_camera_verdict_keeps_the_view_it_was_given_on(tmp_path):
+    path = tmp_path / "anchors.jsonl"
+
+    confirming.record(path, "pm:1", "yes", "abc", 1, view="parallax")
+    confirming.record(path, "pm:1", "yes", "abc", 1)
+
+    first, second = (json.loads(r) for r in path.read_text().splitlines())
+    assert first["view"] == "parallax" and "view" not in second
+    with pytest.raises(ValueError):
+        confirming.record(path, "pm:1", "yes", "abc", 1, view="elsewhere")

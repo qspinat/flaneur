@@ -37,6 +37,7 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
     unchecked_area: false,
     proposed_marks: false,
     unsure_sources: false,
+    pin_approx: false,
   };
 }
 
@@ -140,6 +141,12 @@ describe('statusLabel', () => {
     expect(statusLabel({ ...base, status: 'checked' })).toBe('Placement vérifié.');
     expect(statusLabel({ ...base, status: 'near' })).toBe('Placement approché : le bon lieu, le cadrage à reprendre.');
     expect(statusLabel({ ...base, status: 'automatic' })).toBe('Placement automatique, pas encore vérifié.');
+  });
+
+  it('says when its photographer\'s place is only approached (a print\'s panorama), last', () => {
+    expect(statusLabel({ ...base, status: 'checked', pin_approx: true })).toBe(
+      'Placement vérifié. Lieu du photographe approché.',
+    );
   });
 
   it('adds what an automatic one is not sure of yet', () => {

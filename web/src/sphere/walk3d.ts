@@ -51,6 +51,7 @@ export interface OldPhoto extends Cutting {
   unchecked_area: boolean; // automatic: its matcher does not pass the check in its area yet
   proposed_marks: boolean; // automatic: it rests on landmarks only proposed
   unsure_sources: boolean; // automatic: found mostly from volunteers' panoramas nothing checks
+  pin_approx: boolean; // its photographer's place only approached: a print's panorama
 }
 
 export interface Scene {
@@ -215,5 +216,6 @@ export function statusLabel(photo: OldPhoto): string {
   if (photo.unchecked_area) notes.push('La méthode n\'est pas encore contrôlée dans ce quartier.');
   if (photo.proposed_marks) notes.push('Ses repères sont proposés, pas encore vérifiés.');
   if (photo.unsure_sources) notes.push('Trouvé surtout depuis des panoramas de bénévoles dont la position n\'est pas vérifiée.');
+  if (photo.pin_approx) notes.push('Lieu du photographe approché.');
   return notes.join(' ');
 }
