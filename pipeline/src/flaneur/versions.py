@@ -9,8 +9,8 @@ change there asks whether that step's results can change.
 
 The values are those the code's own hashes gave on 2026-12-07, when the keys stopped being
 hashes of the code's text: nothing kept went stale at the change. What the steps read that is
-data written in the code (the areas, the landmarks, LoMa's revision) and the tuned numbers of
-AGREEMENT, CHAIN and DIRECT are pinned below, and a test says which version to raise
+data written in the code (the areas, the landmarks, LoMa's revision) and the tuned numbers of the
+modules the versions cover (COVERS) are pinned, and a test says which version to raise
 when one changes."""
 
 MATCH = "8375b595089efd8d"  # match, buildings, landmarks: every camera found and checked
@@ -43,44 +43,28 @@ SURVEY = "1"  # survey, depth, poses, placing, cli's releve with _in_street_or_n
 LOMA_REVISION = "415caedde23a9ed479172ed174fe4ff7b4514d4b"  # LOMAG
 AREAS = "31dddfc214a136e8"  # pilot.AREAS: CHAIN
 LANDMARKS = "b7a0c9910ae6f2a7"  # landmarks.LANDMARKS: MATCH
-# the tuned numbers of AGREEMENT, CHAIN and DIRECT, as their versions were set with them
-AGREEMENT_NUMBERS = {  # raise AGREEMENT when one changes
-    "agreement.PULL": 0.01,
-    "agreement.SCALE_DEG": 0.5,
-    "agreement.MOST_TURNED_DEG": 10.0,
-    "depth.LEAST_MATCHES": 100,
-    "depth.WIDEST_DEG": 0.25,
-    "depth.ROBUST_DEG": (1.0, 0.1),
-    "depth.NEAR_M": (2.0, 15.0),
-    "panoramas.LINK_M": (2, 15),
-    "panoramas.SECTOR_DEG": 45,
-}
-CHAIN_NUMBERS = {  # raise CHAIN (and MATCH for match.CHECK_*) when one changes
-    "chaining.MERGE_PX": 1.5,
-    "chaining.PASSES": 5,
-    "match.CHECK_M": 1.0,
-    "match.CHECK_DEG": 2.0,
-    "chaining.CHECK_BLOCK_M": 150,
-    "chaining.CHECK_FOLDS": 5,
-    "chaining.CHECK_HALVINGS": 12,
-    "chaining.CHECK_FEWEST_RAYS": 8,
-    "chaining.DECOY_M": (30, 150),
-    "chaining.CHECK_LEAST": 10,
-    "chaining.CHECK_WRONG": 0.1,
-}
-DIRECT_NUMBERS = {  # raise DIRECT when one changes
-    "match.VIEW_SIDE": 640,
-    "match.VIEW_FOV": 75,
-    "match.VIEW_PITCH": 5,
-    "match.VIEW_HEADINGS": range(0, 360, 30),
-    "match.QUICK_KEYPOINTS": 512,
-    "match.QUICK_MIN": 8,
-    "match.BEST_VIEWS": 9,
-    "match.MIN_MATCHES": 15,
-    "match.PHOTO_SIDE": 800,
-    "match.KEYPOINTS": 2048,
-    "match.EPIPOLAR_PX": 1.5,
-    "prints.OUTLIER_DEG": 1.0,
-    "prints.AHEAD": 0.2,
-    "prints.DIRECT_LEAST": 6,
+# the modules each version covers: every number written at a module's top (its tuned values)
+# is pinned in tests/pinned_numbers.json, and the test names the versions to consider when one
+# moves, comes or goes (cli's own numbers are left to review: it feeds every step)
+COVERS = {
+    "match": ("MATCH", "DIRECT", "PRINTS", "PRINT_PROPOSALS", "CHAIN"),
+    "buildings": ("MATCH",),
+    "landmarks": ("MATCH",),
+    "facades": ("WALLS_FITTED",),
+    "segment": ("WALLS_FITTED",),
+    "depth": ("WALLS_FITTED", "AGREEMENT", "SURVEY"),
+    "bridging": ("REGISTERING", "PRINTS"),
+    "registration": ("REGISTERING", "PRINTS", "PRINT_PROPOSALS"),
+    "placed": ("REGISTERING",),
+    "prints": ("PRINTS", "PRINT_PROPOSALS", "DIRECT"),
+    "print_proposals": ("PRINT_PROPOSALS",),
+    "chain": ("CHAIN",),
+    "chaining": ("CHAIN",),
+    "lomag": ("LOMAG", "DIRECT", "CHAIN"),
+    "agreement": ("AGREEMENT",),
+    "level": ("LEVEL",),
+    "survey": ("SURVEY",),
+    "poses": ("SURVEY",),
+    "placing": ("SURVEY",),
+    "panoramas": ("AGREEMENT",),
 }

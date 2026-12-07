@@ -1,7 +1,9 @@
+import ast
 import hashlib
 import importlib
 import json
 from importlib import metadata
+from pathlib import Path
 
 from flaneur import landmarks, pilot, versions
 
@@ -35,18 +37,37 @@ def test_every_matcher_has_a_version_of_its_direct_matching():
     assert set(versions.DIRECT) == set(cli.MATCHERS)
 
 
-def test_the_tuned_numbers_are_those_the_versions_were_set_with():
-    pinned = {
-        "AGREEMENT": versions.AGREEMENT_NUMBERS,
-        "CHAIN": versions.CHAIN_NUMBERS,
-        "DIRECT": versions.DIRECT_NUMBERS,
-    }
-    moved = [
-        f"{name}: {value!r} → {now!r} (raise versions.{version})"
-        for version, numbers in pinned.items()
-        for name, value in numbers.items()
-        if (now := getattr(importlib.import_module(f"flaneur.{name.split('.')[0]}"),
-                           name.split(".")[1])) != value
-    ]  # fmt: skip
+PINNED = Path(__file__).with_name("pinned_numbers.json")
 
-    assert not moved
+
+def _numbers(module) -> dict[str, str]:
+    """The values written at a module's top under an upper-case name (numbers, ranges, texts,
+    tuples of them), as repr: its tuned numbers."""
+    names = []
+    for node in ast.parse(Path(module.__file__).read_text()).body:
+        targets = node.targets if isinstance(node, ast.Assign) else []
+        targets += [node.target] if isinstance(node, ast.AnnAssign) else []
+        for target in targets:
+            for name in target.elts if isinstance(target, ast.Tuple) else [target]:
+                if isinstance(name, ast.Name) and name.id.isupper():
+                    names.append(name.id)
+    kinds = (int, float, str, tuple, range, frozenset)
+    return {
+        k: repr(sorted(v)) if isinstance(v, frozenset) else repr(v)  # a set: in a steady order
+        for k in names
+        if isinstance(v := getattr(module, k), kinds)
+    }
+
+
+def test_the_numbers_of_the_steps_are_those_their_versions_were_set_with():
+    pinned = json.loads(PINNED.read_text())
+    said = []
+    for name, versions_named in versions.COVERS.items():
+        now, then = _numbers(importlib.import_module(f"flaneur.{name}")), pinned.get(name, {})
+        for key in sorted(now.keys() | then.keys()):
+            if now.get(key) != then.get(key):
+                said.append(
+                    f"{name}.{key}: {then.get(key)} → {now.get(key)} — if it can change results,"
+                    f" raise versions.{' / '.join(versions_named)}; then pin it ({PINNED.name})"
+                )
+    assert not said, "\n".join(said)
