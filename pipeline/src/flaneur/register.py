@@ -1,8 +1,10 @@
 """Panoramas set right on the map: a stored correction, kept for the panorama as it was
 recorded (see still), applied to it (see applied); and the small readers they share.
 
-(The roofline registration on today's buildings that once lived here was dropped: checked
-against landmarks' tops, its correction was the wrong one wherever it and COLMAP's differed.)"""
+(The roofline registration on today's buildings that once lived here, and gave the module its
+name, was dropped: checked against landmarks' tops, its correction was the wrong one wherever it
+and COLMAP's differed. The name stays: code whose source keys stored results reads
+`register.load`, `register.applied` by name.)"""
 
 import json
 from dataclasses import replace
@@ -23,12 +25,6 @@ def recorded(x: float, y: float, azimuth: float | None) -> list[float]:
     """A panorama's recorded position and heading, as kept beside a correction found for it
     (see still)."""
     return [round(x, 2), round(y, 2), round(azimuth or 0.0, 2)]
-
-
-def is_sphere(height: int, width: int) -> bool:
-    """Whether a picture is a whole 360° sphere (2:1); a few are cropped at the top or bottom,
-    and reading them as spheres would mean nothing."""
-    return width == 2 * height
 
 
 def median(values: list[float]) -> float:

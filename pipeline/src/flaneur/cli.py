@@ -317,7 +317,7 @@ def _carried(placed: dict[str, dict], now: dict[str, tuple]) -> dict[str, dict]:
     """The copies carried to the neighbouring panoramas (`flaneur porter`) still made from
     the answer that holds (`placed`), with every panorama it was carried from or tried on
     standing and leaning as it did (`now`: see _poised, poses.stands)."""
-    kept = json.loads(CARRIED.read_text()) if CARRIED.exists() else {}
+    kept = register.load(CARRIED)
     return {
         i: c
         for i, c in kept.items()
@@ -4447,7 +4447,7 @@ def carry_placed() -> None:
     counts = [len(c["copies"]) for c in carried.values()]
     typer.echo(
         f"{len(carried)} photos placées ({len(todo)} refaites) portées sur {sum(counts)} "
-        f"panoramas voisins ({np.median(counts) if counts else 0:.0f} par photo, médiane)"
+        f"panoramas voisins ({register.median(counts):.0f} par photo, médiane)"
     )
 
 
@@ -5759,7 +5759,7 @@ def agree_panoramas() -> None:
     turned = [float(np.linalg.norm(c)) for c in found.values()]
     typer.echo(
         f"liens mesurés : {len(links)} ; panoramas accordés : {len(found)} ; correction "
-        f"médiane {np.median(turned) if turned else 0.0:.2f}°"
+        f"médiane {register.median(turned):.2f}°"
     )
     names = [
         {s.id: _levelled_name(s) for s in _panoramas(turned, lambda x, y: 0.0)}
