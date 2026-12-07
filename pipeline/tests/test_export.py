@@ -175,6 +175,29 @@ def test_an_albert_kahn_photo_says_its_plate_and_label_the_others_none(tmp_path,
     assert "plate" not in other.for_site() and "label" not in other.for_site()
 
 
+def test_a_seeded_albert_kahn_photo_keeps_its_plate_and_label_as_the_walk_would(
+    tmp_path, monkeypatch
+):
+    cache = tmp_path / "cache" / "archive"
+    cache.mkdir(parents=True)
+    for k in ("albert_kahn_IF1", "pm_1"):
+        Image.new("RGB", (60, 80), (90, 90, 90)).save(cache / f"{k}.jpg")
+    found = plates.Plate((0.1, 0.0, 0.9, 0.95), (0.1, 0.8, 0.3, 0.9))
+    monkeypatch.setattr(export.plates, "albert_kahn", lambda image: found)
+    out = tmp_path / "seeded"
+    (out / "photos").mkdir(parents=True)
+
+    export.write_seeds([photo("albert_kahn:IF1"), photo("pm:1")], None, tmp_path / "cache", out)
+    shown = photo("albert_kahn:IF1")
+    export._write_one(shown, client=None, cache_dir=tmp_path / "cache", out_dir=tmp_path / "site")
+
+    kept = json.loads((out / export.SEED_FRAMINGS).read_text())
+    assert kept == {
+        "albert_kahn:IF1": {"plate": [0.1, 0.0, 0.9, 0.95], "label": [0.1, 0.8, 0.3, 0.9]}
+    }
+    assert tuple(kept["albert_kahn:IF1"]["plate"]) == shown.for_site()["plate"]
+
+
 def test_a_broken_image_in_the_cache_leaves_the_photo_out_and_is_dropped(tmp_path):
     broken = tmp_path / "cache" / "archive" / "a.jpg"
     broken.parent.mkdir(parents=True)

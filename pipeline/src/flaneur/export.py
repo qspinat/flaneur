@@ -29,6 +29,7 @@ from flaneur.gazetteer import angle, bearing, to_metres
 from flaneur.pilot import DOWNLOADS_AT_ONCE, cached_image, safe_name, save_image
 from flaneur.sources import cached_json, write_json
 
+SEED_FRAMINGS = "framings.json"  # beside the seeds' images: each Albert-Kahn one's plate, label
 ALBERT_KAHN = "albert_kahn:"  # its plates framed and labelled (see plates)
 DIRECTIONS = ("forward", "back", "left", "right")
 FORWARD_M = (8, 250)
@@ -431,18 +432,25 @@ def write_seeds(
     seeds: list[WalkPhoto], client: httpx.Client, cache_dir: Path, out_dir: Path
 ) -> int:
     """Write the images of photos only seeded, apart from the site's: the one size matching
-    reads, as cropped now, never published; the images of photos no longer seeds removed.
-    Returns how many are there."""
+    reads, as cropped now, never published, and (SEED_FRAMINGS) an Albert-Kahn one's plate and
+    label found as the walk finds them, so that it is framed alike seeded or shown; the images
+    of photos no longer seeds removed. Returns how many are there."""
+    framings: dict[str, dict] = {}
 
     def one(me: WalkPhoto) -> bool:
         try:
-            _save(_framed(me, client, cache_dir), PHOTO_SIDE, out_dir / image_name(me.id))
+            framed = _framed(me, client, cache_dir)
+            _save(framed, PHOTO_SIDE, out_dir / image_name(me.id))
         except (httpx.HTTPError, OSError):
             return False
+        if me.id.startswith(ALBERT_KAHN):
+            plate, label = astuple(plates.albert_kahn(framed))
+            framings[me.id] = {"plate": list(plate), **({"label": list(label)} if label else {})}
         return True
 
     with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
         there = sum(pool.map(one, seeds))
+    write_json(out_dir / SEED_FRAMINGS, dict(sorted(framings.items())))
     kept = {image_name(me.id) for me in seeds}
     for path in (out_dir / "photos").glob("*"):
         if f"photos/{path.name}" not in kept:

@@ -4819,10 +4819,12 @@ def _plate_cuts() -> dict[str, dict[str, int]]:
 
 
 def _framings() -> dict[str, tuple]:
-    """The walk's framing of each photo, as exported (walk.json): its plate and its label,
-    shares of its image (none: the whole image, no label)."""
+    """The walk's framing of each photo, as exported (walk.json; a photo only seeded, as kept
+    beside its image: framed alike either way): its plate and its label, shares of its image
+    (none: the whole image, no label)."""
     path = WEB_DATA / "walk.json"
-    photos = json.loads(path.read_text())["photos"] if path.exists() else []
+    seeded = [{"id": k, **f} for k, f in register.load(SEEDED / export.SEED_FRAMINGS).items()]
+    photos = seeded + (json.loads(path.read_text())["photos"] if path.exists() else [])
     return {
         p["id"]: tuple(tuple(p[k]) if p.get(k) else None for k in ("plate", "label"))
         for p in photos
