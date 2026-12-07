@@ -4,7 +4,9 @@ step, written beside its results; a result kept under another version is made ag
 Raise a step's version (any new value: say, append "+1") when a change can change what the step
 computes, its tuned numbers included; never for a change that cannot (a refactor, a comment, code
 moved or removed). Its results are then made again (a night), and what was said of them by
-hand is carried over only where it still applies. Each version names below what it covers: a
+hand is carried over only where it still applies. A branch that changes a module a step reads must raise
+one of that step's versions, or say why its results cannot change in a commit line
+"Versions: unchanged (why)": a test checks it against main. Each version names below what it covers: a
 change there asks whether that step's results can change.
 
 The values are those the code's own hashes gave on 2026-12-07, when the keys stopped being

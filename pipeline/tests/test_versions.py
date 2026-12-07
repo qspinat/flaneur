@@ -7,6 +7,8 @@ import types
 from importlib import metadata
 from pathlib import Path
 
+import pytest
+
 from flaneur import landmarks, pilot, versions
 
 
@@ -227,3 +229,40 @@ def test_the_numbers_of_the_steps_are_those_their_versions_were_set_with():
                     f" raise versions.{raise_}; then pin it ({PINNED.name})"
                 )
     assert not said, "\n".join(said)
+
+
+ACKNOWLEDGED = "Versions: unchanged"  # a commit line: the branch changes no step's results
+
+
+def _git(*args: str) -> str | None:
+    import subprocess
+
+    done = subprocess.run(["git", *args], cwd=PINNED.parent, capture_output=True, text=True)
+    return done.stdout if done.returncode == 0 else None
+
+
+def test_a_branch_changing_what_a_step_reads_raises_its_version_or_says_why_not():
+    base = _git("merge-base", "HEAD", "origin/main") or _git("merge-base", "HEAD", "main")
+    if not base:
+        pytest.skip("no main to compare with")
+    base = base.strip()
+    before = _git("show", f"{base}:pipeline/src/flaneur/versions.py")
+    if before is None:
+        pytest.skip("main has no versions yet")
+    if ACKNOWLEDGED in (_git("log", "--format=%B", f"{base}..HEAD") or ""):
+        return
+    then: dict = {}
+    exec(compile(before, "versions.py", "exec"), then)  # the versions as on main
+    raised = {k for k, v in vars(versions).items() if k.isupper() and then.get(k, object()) != v}
+    feeds = _feeding()
+    changed = (_git("diff", "--name-only", base) or "").split()  # what is not committed too
+    unraised = [
+        f"{name}: raise versions.{' / '.join(sorted(feeds[name]))}, or say '{ACKNOWLEDGED} (why)'"
+        f" in a commit"
+        for path in changed
+        if path.startswith("pipeline/src/flaneur/") and path.endswith(".py")
+        if (name := path.removeprefix("pipeline/src/").removesuffix(".py").replace("/", "."))
+        in feeds
+        and not feeds[name] & raised
+    ]
+    assert not unraised, "\n".join(unraised)
