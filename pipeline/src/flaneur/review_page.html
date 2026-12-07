@@ -78,9 +78,7 @@
     <span id="c-hint"><kbd>C</kbd> recadrer (glisser un rectangle, <kbd>C</kbd> garder,
       <kbd>Échap</kbd> annuler) · <kbd>R</kbd> photo entière</span>
     <span><kbd>A</kbd> photo aérienne 1949</span>
-    <span><kbd>G</kbd> <a id="streetview" target="_blank" rel="noopener">Google Street View</a>
-      à cet endroit</span>
-    <span><a id="panoramax" target="_blank" rel="noopener">Panoramax</a></span>
+    <span><kbd>G</kbd> <a id="panoramax" target="_blank" rel="noopener">Panoramax</a> à cet endroit</span>
   </div>
 </footer>
 <script src="zoom.js"></script>
@@ -191,12 +189,9 @@ function drawCone() {
   updateLinks();
 }
 
-/** Links to today's street-level views at the current position, facing the current way. */
+/** The link to today's street-level views (Panoramax) at the current position. */
 function updateLinks() {
-  const { lon, lat, heading } = current;
-  const facing = heading == null ? '' : `&heading=${Math.round(heading)}`;
-  document.getElementById('streetview').href =
-    `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lon}${facing}&pitch=0&fov=80`;
+  const { lon, lat } = current;
   document.getElementById('panoramax').href =
     `https://api.panoramax.xyz/#focus=map&map=19/${lat}/${lon}`;
 }
@@ -314,7 +309,7 @@ document.addEventListener('keydown', (event) => {
   }
   else if (event.key === 's' || event.key === 'S') decide('skip');
   else if (event.key === 'g' || event.key === 'G') {
-    window.open(document.getElementById('streetview').href, 'streetview');
+    window.open(document.getElementById('panoramax').href, 'panoramax');
   }
   else if (event.key === 'a' || event.key === 'A') {
     toggleAerial(map);
