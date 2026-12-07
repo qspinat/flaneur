@@ -524,7 +524,7 @@ class _Scenes:
         lock: threading.Lock,
         segments: Callable[[float, float], list[facades.Segment]],
         walls_path: Path,
-        matches: Path = paths.PAIR_MATCHES,
+        matches: Path | None = None,
         seen: Callable[[match.Panorama, np.ndarray], np.ndarray] | None = None,
         *,
         kept: Path | None = None,
@@ -534,7 +534,8 @@ class _Scenes:
         self.by_id = {p.id: p for p in spheres}
         self.now = placings.where(spheres)  # drawn walls follow their panorama
         self.spheres, self.fixed, self.views, self.lock = spheres, fixed, views, lock
-        self.segments, self.walls_path, self.matches = segments, walls_path, matches
+        self.segments, self.walls_path = segments, walls_path
+        self.matches = matches or paths.PAIR_MATCHES
         self.seen = seen
         self.kept = kept  # the walls fitted from the pairs on disk alone, kept there (see stamp)
         self.made = made  # the pairs' files on disk, listed once (none: looked at each time)
@@ -3097,14 +3098,12 @@ def match_sheet(per_page: int = 10) -> None:
         for photo_id, m in sorted(_situated().items())
         if (row := _sheet_row(photo_id, m, heights, views(photo_id, m), read)) is not None
     ]
-    for stale in (paths.PILOT).glob("match_sheet_*.jpg"):  # an earlier run's pages
+    for stale in paths.PILOT.glob("match_sheet_*.jpg"):  # an earlier run's pages
         stale.unlink()
     for page in range(0, len(rows), per_page):
         out = paths.PILOT / f"match_sheet_{page // per_page + 1}.jpg"
         cv2.imwrite(str(out), np.vstack(rows[page : page + per_page]), SHEET_JPEG)
-    typer.echo(
-        f"{len(rows)} photos situées ; planches dans {paths.DATA / 'pilot'}/match_sheet_*.jpg"
-    )
+    typer.echo(f"{len(rows)} photos situées ; planches dans {paths.PILOT}/match_sheet_*.jpg")
 
 
 def _anchoring(placements: dict[str, dict]) -> set[str]:
@@ -5298,12 +5297,13 @@ def agree_panoramas() -> None:
 
 
 @app.command("segmenter")
-def segment_panoramas(answers: Path = paths.PLACINGS, page: int = 8772) -> None:
+def segment_panoramas(answers: Path | None = None, page: int = 8772) -> None:
     """Segmente d'avance (bâti, végétation, ciel...) les panoramas que la page pour placer peut
     atteindre : ceux à moins de 40 m d'une photo, et leurs voisins à moins de 15 m. La page ne
     charge pas le modèle (plusieurs gigaoctets) : un panorama pas segmenté y a ses murs sans
     la segmentation. Reprend où il s'était arrêté ; refuse de tourner la page ouverte (sur le
     port `page`) : les deux ne tiennent pas en mémoire ensemble."""
+    answers = answers or paths.PLACINGS  # read when run: tests move it
     _page_closed(page)
     segmenter = segment.Segmenter(paths.VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
     reach = queueing.NEAR_M + depth.NEAR_M[1]
@@ -5317,13 +5317,14 @@ def segment_panoramas(answers: Path = paths.PLACINGS, page: int = 8772) -> None:
 
 
 @app.command("parallaxe")
-def compare_parallax(answers: Path = paths.PLACINGS) -> None:
+def compare_parallax(answers: Path | None = None) -> None:
     """Compare, sur les photos posées par points (leurs paires gardées), les deux recalages
     refaits : à plat (l'appareil au panorama) et en parallaxe (l'appareil où se tenait le
     photographe, cherché depuis là où son recalage était parti). Pour chacune, l'erreur médiane
     des paires avec profondeur, chacune refaite sans elle (part de la diagonale de la photo ;
     un recalage refusé compte comme le pire), et l'écart entre la place trouvée et le départ.
     Avec le modèle (les murs d'aujourd'hui, vus depuis les panoramas voisins)."""
+    answers = answers or paths.PLACINGS  # read when run: tests move it
     if not any(r.get("pairs") and r["registration"] for r in placings.holding(answers).values()):
         typer.echo("aucune réponse par points avec ses paires")
         return
@@ -5366,6 +5367,8 @@ def compare_parallax(answers: Path = paths.PLACINGS) -> None:
                 lambda other, at=panorama: made.pair_of(at, other),
                 fill=fill(walls),  # as the page: where no wall is met
             )
+        except ModelMissing:  # the step fails, not one photo
+            raise
         except Exception as error:  # the matcher, a fit refused: this photo, not the others
             typer.echo(f"{row['photo_id']} : laissée de côté ({error})")
             skipped += 1
@@ -5401,13 +5404,14 @@ def _framing(photo_id: str, exported: dict) -> dict:
 
 @app.command("placer")
 def place_photos(
-    port: int = 8772, open_browser: bool = True, live: bool = True, answers: Path = paths.PLACINGS
+    port: int = 8772, open_browser: bool = True, live: bool = True, answers: Path | None = None
 ) -> None:
     """Ouvre la page pour placer les photos (locale) : sur le plan, puis dans leur panorama (la
     proposition vérifiée, ou des points cliqués par paires), ou « trop loin ». `--no-live` :
     seulement les propositions déjà calculées (`flaneur proposer`) ou portées depuis une photo
     placée, sans charger le modèle ; `--answers` : un autre fichier de réponses (pour essayer
     la page)."""
+    answers = answers or paths.PLACINGS  # read when run: tests move it
     answering = _placing_answers(answers)
     with closing(db.connect(paths.DB_PATH)) as conn:  # where each photo is best known now
         walk = _walk(conn, answering[0])

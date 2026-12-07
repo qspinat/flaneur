@@ -27,8 +27,10 @@ DIRECT = {  # match's views, features, rays and numbers, prints.agreeing_rows an
     "lomag": "1fa333dd06ea071e",  # and LoMa-G (raise with LOMAG)
 }
 LOMAG = "fd8a962d"  # lomag.py and LoMa's revision (raise DIRECT["lomag"] and CHAIN with it)
-CHAIN = "5a346ad3"  # chain.py; cli's _Chaining and chain_check with their helpers, MERGE_PX,
-# CHAIN_PASSES, CHECK_* , DECOY_M, CHAIN_CHECK_*; the areas; LoMa-G
+CHAIN = "5a346ad3"  # chain.py, chaining.py (its numbers), cli's _Chaining and chain_check;
+# match.funnel, CHECK_M and CHECK_DEG (they raise CHAIN and MATCH: match-check uses them too);
+# the areas;
+# LoMa-G
 AGREEMENT = "9bda6ab3"  # agreement (links measured, averaged, its PULL, SCALE_DEG,
 # MOST_TURNED_DEG), depth.set_right and its terms, panoramas.LINK_M and SECTOR_DEG: accorder
 LEVEL = "74c71935"  # level: each panorama's tilt

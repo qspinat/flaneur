@@ -47,8 +47,9 @@ MODELS_OFFLINE = "FLANEUR_MODELS_OFFLINE"  # set (the night's steps): no model i
 
 
 class ModelMissing(RuntimeError):
-    """A model's file missing while models are offline: refused, never downloaded. It fails
-    the whole step, never one panorama or photo (a model missing for one is for all)."""
+    """A model's file missing while models are offline (refused, never downloaded), or a
+    pinned file refused (ModelRefused). It fails the whole step, never one panorama or photo
+    (a model missing for one is for all)."""
 
     def __init__(self, missing: object):
         super().__init__(f"modèle absent, hors ligne ({MODELS_OFFLINE}) : {missing}")

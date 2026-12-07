@@ -15,7 +15,7 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
     test's own folder: no test writes (or reads) the real ones."""
     import sys
 
-    from flaneur import cli, paths
+    from flaneur import paths
 
     roots = {paths.DATA: tmp_path / "data", paths.WEB_DATA: tmp_path / "site"}
 
@@ -43,7 +43,11 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
             for key, value in list(vars(module).items()):
                 if (moved := away(value)) is not value:
                     monkeypatch.setattr(module, key, moved)
-    cli._printed_now.cache_clear()  # for one run: each test its own
+    for name, module in list(sys.modules.items()):  # caches kept for one run: each test its own
+        if name == "flaneur" or name.startswith("flaneur."):
+            for value in list(vars(module).values()):
+                if callable(getattr(value, "cache_clear", None)):
+                    value.cache_clear()
 
 
 @pytest.fixture
