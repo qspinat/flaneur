@@ -1033,10 +1033,10 @@ def _setup() -> str:
     return hashlib.sha1(f"{where!r}{versions.MATCH}".encode()).hexdigest()[:16]
 
 
-def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], code: str) -> str:
+def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], version: str) -> str:
     """What one photo's match is found from besides the photo itself: the panoramas within
     SCENE_REACH_M of it (`near`: where each stands, faces and leans), its place (`here`: where its
-    camera may stand) and matching's version (`code`, see versions). A panorama added out of their
+    camera may stand) and matching's `version` (see versions). A panorama added out of their
     reach, or moved there, leaves it be: photos and areas are added step by step."""
     seen = [
         (
@@ -1050,13 +1050,13 @@ def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], code: s
         for p in near
     ]
     place = (round(here[0], 1), round(here[1], 1))
-    return hashlib.sha1(f"{seen!r}{place!r}{code}".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{seen!r}{place!r}{version}".encode()).hexdigest()[:16]
 
 
 def _scenes(walk: Iterable[export.WalkPhoto], near_by: list[match.Panorama]) -> dict[str, str]:
     """Each photo's scene (see _scene_of), among the panoramas `near_by` as matching has them."""
-    code, reached = versions.MATCH, _reach(near_by, SCENE_REACH_M, None)
-    return {me.id: _scene_of(reached(here := _place_of(me)), here, code) for me in walk}
+    reached = _reach(near_by, SCENE_REACH_M, None)
+    return {me.id: _scene_of(reached(here := _place_of(me)), here, versions.MATCH) for me in walk}
 
 
 @functools.cache  # for one run, as _image

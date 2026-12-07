@@ -12,7 +12,6 @@ leaning otherwise, on a slanting facade or a ramp, set aside), which are undone,
 left measured again from the views then cut. A picture whose views do not give one lean
 surely enough leans as the pictures taken near it in the same run, if they do (borrowed)."""
 
-import hashlib
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -20,7 +19,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flaneur import match, register
+from flaneur import match, register, versions
 from flaneur.panoramax import Picture
 from flaneur.sources import write_json
 
@@ -115,8 +114,9 @@ def _lean(view: np.ndarray) -> float | None:
 
 
 def setup() -> str:
-    """How tilts are now measured: those measured otherwise are measured again."""
-    return hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:8]
+    """How tilts are now measured (versions.LEVEL): those measured otherwise are measured
+    again."""
+    return versions.LEVEL
 
 
 def kept(path: Path) -> dict[str, list[float] | None]:

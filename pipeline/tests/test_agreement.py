@@ -8,7 +8,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 from shapely.geometry import Point
 
-from flaneur import agreement, depth, match, panoramas
+from flaneur import agreement, depth, match
 from flaneur.gazetteer import to_degrees
 from flaneur.panoramax import Picture
 
@@ -195,22 +195,13 @@ def test_a_panorama_no_longer_known_is_not_judged():
     assert agreement.holds(_kept(p, s), [p])
 
 
-@pytest.mark.parametrize(
-    "module, term, value",
-    [(panoramas, "LINK_M", (2, 20)), (agreement, "PULL", 0.02), (depth, "WIDEST_DEG", 0.3)],
-)
-def test_corrections_go_stale_once_computed_otherwise(monkeypatch, module, term, value):
-    monkeypatch.setattr(agreement, "setup", agreement.setup.__wrapped__)  # read afresh
+def test_corrections_go_stale_once_their_version_is_raised(monkeypatch):
     p = _picture()
     kept = _kept(p)
 
-    monkeypatch.setattr(module, term, value)
+    monkeypatch.setattr(agreement.versions, "AGREEMENT", "raised")
 
     assert not agreement.holds(kept, [p])
-
-
-def test_how_corrections_are_computed_is_read_once_a_run():
-    assert agreement.setup.cache_info().maxsize is None  # functools.cache
 
 
 def test_corrections_are_read_as_they_were_kept(tmp_path):

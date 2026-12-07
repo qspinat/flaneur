@@ -8,9 +8,6 @@ are set right as the walls' are (depth.set_right): a neighbour standing under 2 
 out, which E8a's refit kept (measured: 4 of its 5,361 links; their turns are the same
 otherwise)."""
 
-import functools
-import hashlib
-import inspect
 from collections.abc import Callable, Set
 from dataclasses import replace
 from pathlib import Path
@@ -21,7 +18,7 @@ from scipy import sparse
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
-from flaneur import depth, match, panoramas, placing, poses, register
+from flaneur import depth, match, panoramas, placing, poses, register, versions
 from flaneur.panoramax import Picture
 from flaneur.sources import write_json
 
@@ -173,16 +170,11 @@ def holds(kept: Agreement, pictures: list[Picture]) -> bool:
     )
 
 
-@functools.cache  # the code does not change while a command runs
 def setup() -> str:
-    """How corrections are now computed: the code they come from (how a pair is set right, a
-    link measured, the walk's links gathered and averaged), its terms, and those the walk's
-    links are drawn by (panoramas.links); corrections computed otherwise no longer hold (see
-    holds). Which pairs are on disk is not: `flaneur accorder` reads them again when run."""
-    code = [inspect.getsource(f) for f in (depth.set_right, measured, links, averaged)]
-    terms = (PULL, SCALE_DEG, MOST_TURNED_DEG, depth.LEAST_MATCHES, depth.WIDEST_DEG)
-    terms += (depth.ROBUST_DEG, depth.NEAR_M, panoramas.LINK_M, panoramas.SECTOR_DEG)
-    return hashlib.sha1(repr((code, terms)).encode()).hexdigest()[:8]
+    """How corrections are now computed (versions.AGREEMENT); corrections computed otherwise no
+    longer hold (see holds). Which pairs are on disk is not: `flaneur accorder` reads them
+    again when run."""
+    return versions.AGREEMENT
 
 
 def save(path: Path, kept: Agreement) -> None:
