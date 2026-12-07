@@ -25,6 +25,7 @@ from flaneur import (
     depth,
     facades,
     match,
+    nightly,
     panoramas,
     paths,
     placing,
@@ -2488,7 +2489,7 @@ def _ran(outcomes: dict | None = None, clock=None):
 def test_the_night_runs_its_steps_in_order_and_goes_on_after_one_fails():
     ran, run = _ran({("murs", "--masques"): 1})
 
-    cli._run_night(None, run=run, clock=lambda: 0.0)
+    nightly.run_night(cli.NIGHT_STEPS, None, run=run, clock=lambda: 0.0)
 
     assert [step for step, _ in ran] == [*_args(cli.NIGHT_STEPS), ("mettre-a-jour",)]
     assert ran[0][1] is None  # no hour: no timeout
@@ -2499,7 +2500,7 @@ def test_no_night_step_loading_a_model_starts_after_the_hour():
     stopped = subprocess.TimeoutExpired("murs", 1.0)
     ran, run = _ran({cli.NIGHT_STEPS[2].args: stopped}, clock)
 
-    cli._run_night(2.5 * 3600.0, run=run, clock=lambda: clock[0])
+    nightly.run_night(cli.NIGHT_STEPS, 2.5 * 3600.0, run=run, clock=lambda: clock[0])
 
     steps = [step for step, _ in ran]
     # stopped at the hour; then the prints fitted and proposed (no model), and the light
@@ -2512,21 +2513,17 @@ def test_no_night_step_loading_a_model_starts_after_the_hour():
     assert ran[2][1] == pytest.approx(0.5 * 3600.0)  # the third may run until the hour only
 
 
-def test_after_the_hour_only_the_steps_loading_no_model_run(monkeypatch):
+def test_after_the_hour_only_the_steps_loading_no_model_run():
     clock = [0.0]
-    monkeypatch.setattr(
-        cli,
-        "NIGHT_STEPS",
-        (
-            cli.NightStep(("a",), model=True),
-            cli.NightStep(("b",), model=False),
-            cli.NightStep(("c",), model=True),  # the hour passed: not started
-            cli.NightStep(("d",), model=False),
-        ),
+    night = (
+        nightly.NightStep(("a",), model=True),
+        nightly.NightStep(("b",), model=False),
+        nightly.NightStep(("c",), model=True),  # the hour passed: not started
+        nightly.NightStep(("d",), model=False),
     )
     ran, run = _ran(clock=clock)
 
-    cli._run_night(1.5 * 3600.0, run=run, clock=lambda: clock[0])
+    nightly.run_night(night, 1.5 * 3600.0, run=run, clock=lambda: clock[0])
 
     assert ran == [
         (("a",), pytest.approx(1.5 * 3600.0)),  # a model: stopped at the hour
@@ -2546,12 +2543,12 @@ def test_every_night_step_runs_with_models_offline(monkeypatch):
     monkeypatch.setenv("FLANEUR_TEST_KEPT", "yes")
     ran, run = _ran()
 
-    cli._run_night(None, run=run, clock=lambda: 0.0)
+    nightly.run_night(cli.NIGHT_STEPS, None, run=run, clock=lambda: 0.0)
 
     assert len(run.envs) == len(ran) == len(cli.NIGHT_STEPS) + 1  # the light update too
     for env in run.envs:
         assert env["FLANEUR_TEST_KEPT"] == "yes"  # the rest of the environment kept
-        assert env[cli.MODELS_OFFLINE] == env["HF_HUB_OFFLINE"] == "1"
+        assert env[nightly.MODELS_OFFLINE] == env["HF_HUB_OFFLINE"] == "1"
         assert env["TRANSFORMERS_OFFLINE"] == "1"
 
 
@@ -2583,7 +2580,7 @@ def test_walls_seen_without_their_segmentation_model_fail(monkeypatch):
 def test_a_step_failing_on_a_model_missing_is_said_failed(capsys):
     ran, run = _ran({cli.NIGHT_STEPS[1].args: 1})  # the segmenter's exit code
 
-    cli._run_night(None, run=run, clock=lambda: 0.0)
+    nightly.run_night(cli.NIGHT_STEPS, None, run=run, clock=lambda: 0.0)
 
     assert "segmenter : échouée (1)" in capsys.readouterr().err
 
@@ -2620,7 +2617,7 @@ def test_following_updates_once_after_answers_settle():
         return max((n for at, n in writes.items() if at <= now[0]), default=0)
 
     with pytest.raises(_Stop):
-        cli._follow(
+        nightly.follow(
             lambda: updates.append(now[0]), [], sleep=sleep, clock=lambda: now[0], stamp=stamp
         )
 
@@ -2639,7 +2636,7 @@ def test_a_second_update_waits_for_the_first(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "export_walk", lambda: None)
     monkeypatch.setattr(cli, "_write_scene", lambda answering: None)
 
-    with cli._refreshing():  # the first, under way
+    with nightly.refreshing():  # the first, under way
         second = threading.Thread(target=cli._update_light)
         second.start()
         second.join(0.3)
@@ -3428,7 +3425,7 @@ def test_at_most_so_many_photos_only_with_write(monkeypatch):
 
 
 def test_the_night_proposes_landmarks_for_so_many_photos_at_most():
-    step = ("reperes-proposer", "--write", "--au-plus", str(cli.NIGHT_LANDMARKS))
+    step = ("reperes-proposer", "--write", "--au-plus", str(nightly.NIGHT_LANDMARKS))
 
     assert step in _args(cli.NIGHT_STEPS)
 

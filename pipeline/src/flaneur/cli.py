@@ -1,25 +1,22 @@
 """Ligne de commande du pipeline : `uv run flaneur <étape>`."""
 
-import fcntl
 import functools
 import hashlib
 import io
 import json
 import math
-import os
 import re
 import shutil
 import socket
 import subprocess
-import sys
 import threading
 import time
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence, Set
-from contextlib import closing, contextmanager
+from contextlib import closing
 from copy import copy as shallow
 from dataclasses import asdict, fields, replace
-from datetime import date, datetime, timedelta
+from datetime import date
 from enum import StrEnum
 from http.server import HTTPServer
 from pathlib import Path
@@ -56,6 +53,7 @@ from flaneur import (
     level,
     marking,
     match,
+    nightly,
     offline,
     outlines,
     panoramas,
@@ -91,7 +89,6 @@ from flaneur.panoramas import PANORAMA_HEIGHT_M
 from flaneur.panoramax import Picture
 from flaneur.read import read_all
 from flaneur.sources import (
-    MODELS_OFFLINE,
     ModelMissing,
     albert_kahn,
     median,
@@ -5462,7 +5459,7 @@ def _surveyed_from(spheres: list[match.Panorama], producer: dict[str, str | None
         + list(poses.poised(p.x, p.y, p.azimuth, p.roll, p.pitch))
         for p in spheres
     )
-    made = list(zip([f.name for f in pairs], _stamp(pairs), strict=True))
+    made = list(zip([f.name for f in pairs], nightly.stamp(pairs), strict=True))
     return _digest([where, made, _file_hash(paths.FIXES), versions.SURVEY])
 
 
@@ -5819,7 +5816,7 @@ def place_photos(
         return _offers(near_at(stamp), photos, by_id, fixed)
 
     def stamp() -> tuple:
-        return _stamp(
+        return nightly.stamp(
             [
                 paths.MATCHES,
                 paths.ANCHORS,
@@ -6103,138 +6100,19 @@ def _serve_page(start: Callable[[], HTTPServer], label: str, port: int, open_bro
         server.server_close()
 
 
-WATCH_S, QUIET_S = 5, 10  # answers looked at every WATCH_S; the update once QUIET_S calm
-
-
-NIGHT_LANDMARKS = 60  # photos looked at for landmarks a night: new references redo all (~7 h)
-
-
-class NightStep(NamedTuple):
-    """A step of the night: a flaneur command's arguments, and whether it loads a model (a
-    matcher, the segmenter): only those that load none start once the hour is past."""
-
-    args: tuple[str, ...]
-    model: bool
-
-
-NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in this order
-    # first: views, pairs and walls follow where the panoramas stand (pairs on disk only)
-    NightStep(("releve",), model=False),
-    NightStep(("segmenter",), model=True),
-    NightStep(("murs", "--masques"), model=True),
-    NightStep(("murs",), model=True),
-    NightStep(("reperes-proposer", "--write", "--au-plus", str(NIGHT_LANDMARKS)), model=True),
-    *(NightStep(("match-check", "--perimes", "--matcher", m), model=True) for m in MATCHERS),
-    NightStep(("match",), model=True),
-    # before chaining, which the hour cuts first: chained photos carried a night late
-    NightStep(("porter",), model=True),  # the matcher, for the copies' views
-    NightStep(("tirages-paires",), model=True),  # the photos matched where they are carried
-    # then fitted there, from the copies last carried (its key holds what they were made from)
-    NightStep(("tirages",), model=False),
-    NightStep(("propositions",), model=False),  # a print proposed for each photo not in 3D
-    NightStep(("chain",), model=True),  # both matchers, for the photos' features
-)
-
-
-@contextmanager
-def _refreshing() -> Iterator[None]:
-    """Held while a light update writes: a second one waits for it (REFRESH_LOCK)."""
-    paths.REFRESH_LOCK.parent.mkdir(parents=True, exist_ok=True)
-    with paths.REFRESH_LOCK.open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # let go when the file closes
-        yield
+NIGHT_STEPS = nightly.steps(MATCHERS)  # the matchers checked in the order match tries them
 
 
 def _update_light() -> None:
     """The walk exported, then the list of the photos placed and the 3D scene, judged on the
     images it wrote (a photo cropped since leaves the 3D until match places it again), one
     update at a time."""
-    with _refreshing():
+    with nightly.refreshing():
         export_walk()
         _images_written()  # the export's images: read again
         answering = _placing_answers()
         _placed_photos(write=True, answering=answering)
         _write_scene(answering)
-
-
-# what the night's steps run under: no model downloaded, by the pipeline nor Hugging Face's
-OFFLINE = {MODELS_OFFLINE: "1", "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
-
-
-def _offline() -> dict[str, str]:
-    """This process's environment, models offline (OFFLINE)."""
-    return {**os.environ, **OFFLINE}
-
-
-def _flaneur(*args: str) -> list[str]:
-    """A flaneur command, run in a process of its own."""
-    return [sys.executable, "-m", "flaneur", *args]
-
-
-def _until(hour: str | None) -> float | None:
-    """The next time it is `hour` ("HH:MM"), in epoch seconds; none: never."""
-    if hour is None:
-        return None
-    at = datetime.combine(date.today(), datetime.strptime(hour, "%H:%M").time())
-    return (at if at > datetime.now() else at + timedelta(days=1)).timestamp()
-
-
-def _run_night(
-    until: float | None, run: Callable = subprocess.run, clock: Callable[[], float] = time.time
-) -> None:
-    """The night's steps (NIGHT_STEPS) in order (all but chaining refresh what is stale only;
-    chaining is redone whole): one that fails is said and the next goes on; none loading a
-    model starts after `until` (epoch seconds), and the one running then is stopped (each
-    writes its files whole: one panorama or photo lost at most); those loading none run
-    whatever the hour. Then the light update: it is what shows the night's work. Every step
-    runs with models offline: one missing fails its step."""
-    for step in NIGHT_STEPS:
-        name = " ".join(step.args)
-        left = None if until is None or not step.model else until - clock()
-        if left is not None and left <= 0:
-            typer.echo(f"{name} : pas lancée, l'heure est passée")
-            continue
-        typer.echo(f"{name} : lancée {datetime.now():%H:%M}")
-        try:
-            failed = run(_flaneur(*step.args), timeout=left, env=_offline()).returncode
-        except subprocess.TimeoutExpired:
-            failed = "arrêtée à l'heure"
-        if failed:
-            typer.echo(f"{name} : échouée ({failed}), la suite continue", err=True)
-    run(_flaneur("mettre-a-jour"), timeout=None, env=_offline())
-
-
-def _stamp(paths: Iterable[Path]) -> tuple:
-    """When each file was last written, and how long it is (none: not there)."""
-
-    def of(path: Path) -> tuple[int, int] | None:
-        try:
-            found = path.stat()
-        except FileNotFoundError:
-            return None
-        return found.st_mtime_ns, found.st_size
-
-    return tuple(of(p) for p in paths)
-
-
-def _follow(
-    update: Callable[[], None],
-    paths: Sequence[Path],
-    sleep: Callable[[float], None] = time.sleep,
-    clock: Callable[[], float] = time.monotonic,
-    stamp: Callable[[Sequence[Path]], object] = _stamp,
-) -> None:
-    """Looks at `paths` every WATCH_S; once one changed and all were calm QUIET_S since, runs
-    `update` (once for many changes). Never ends."""
-    seen, changed = stamp(paths), None
-    while True:
-        sleep(WATCH_S)
-        now = stamp(paths)
-        if now != seen:
-            seen, changed = now, clock()
-        elif changed is not None and clock() - changed >= QUIET_S:
-            changed = None
-            update()
 
 
 @app.command("mettre-a-jour")
@@ -6260,11 +6138,12 @@ def update(
     if suivre and nuit:
         raise typer.BadParameter("--suivre ou --nuit : pas les deux")
     if nuit:
-        _run_night(_until(jusqua))
+        nightly.run_night(NIGHT_STEPS, nightly.until(jusqua))
     elif suivre:
         typer.echo(f"regarde {', '.join(p.name for p in paths.ANSWER_FILES)} (Ctrl-C pour arrêter)")
-        _follow(
-            lambda: subprocess.run(_flaneur("mettre-a-jour"), env=_offline()), paths.ANSWER_FILES
+        nightly.follow(
+            lambda: subprocess.run(nightly.command("mettre-a-jour"), env=nightly.offline_env()),
+            paths.ANSWER_FILES,
         )
     else:
         _update_light()

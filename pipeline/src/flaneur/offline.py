@@ -5,7 +5,7 @@ starts (cli.main): each route is patched at runtime, when its module is imported
 The routes: torch.hub's downloads, kornia's for LightGlue's weights (its own, not torch.hub's).
 DISK's model and LoMa-G's weights go through sources.pinned_file, which refuses too. Hugging
 Face's models are kept offline by HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE, set
-with the flag (cli.OFFLINE); the segmenter's failing to load then is a ModelMissing too."""
+with the flag (nightly.OFFLINE); the segmenter's failing to load then is a ModelMissing too."""
 
 import importlib.abc
 import importlib.machinery
