@@ -26,6 +26,7 @@ from flaneur import (
     facades,
     match,
     panoramas,
+    paths,
     placing,
     placings,
     poses,
@@ -72,7 +73,7 @@ def test_placements_judged_wrong_by_eye_are_set_aside_the_last_word_holding(tmp_
         {"photo_id": "c", "eye": "wrong"},  # no placement named: nothing set aside
     ]
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
-    monkeypatch.setattr(cli, "EYE_CHECKS", path)
+    monkeypatch.setattr(paths, "EYE_CHECKS", path)
 
     assert cli._set_aside() == {("a", "1"): "the tower falls left"}
 
@@ -81,7 +82,7 @@ def test_photos_placed_near_but_not_at_their_camera_are_no_anchors(tmp_path, mon
     path = tmp_path / "anchors.jsonl"
     for photo_id, verdict in [("a", "yes"), ("b", "no"), ("c", "near")]:
         confirming.record(path, photo_id, verdict, "1", 2)
-    monkeypatch.setattr(cli, "ANCHORS", path)
+    monkeypatch.setattr(paths, "ANCHORS", path)
 
     assert cli._turned_down() == {"b", "c"}
 
@@ -96,7 +97,7 @@ def test_photos_the_user_turned_down_stay_down_until_a_yes(tmp_path, monkeypatch
         ("d", "yes", "1"),
     ]:
         confirming.record(path, photo_id, verdict, inputs, 2)
-    monkeypatch.setattr(cli, "ANCHORS", path)
+    monkeypatch.setattr(paths, "ANCHORS", path)
 
     assert cli._turned_down() == {"a", "b"}
 
@@ -139,7 +140,7 @@ def test_a_chained_photo_keeps_its_points_apart_from_match_s(tmp_path, monkeypat
         monkeypatch.setattr(cli, name, value)
     monkeypatch.setattr(cli.cv2, "imread", lambda path: np.zeros((8, 8, 3), np.uint8))
     monkeypatch.setattr(cli.outlines, "contrast", lambda *args: 0.1)
-    monkeypatch.setattr(cli, "CHAINED_POINTS", tmp_path)
+    monkeypatch.setattr(paths, "CHAINED_POINTS", tmp_path)
 
     results, placed = cli._rounds(work, set())
     assert not any(tmp_path.iterdir())  # not while chaining: a pass may set it aside
@@ -151,7 +152,7 @@ def test_a_chained_photo_keeps_its_points_apart_from_match_s(tmp_path, monkeypat
 
 
 def test_a_photo_placed_without_anchors_keeps_nothing_of_its_own(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "CHAINED_POINTS", tmp_path)
+    monkeypatch.setattr(paths, "CHAINED_POINTS", tmp_path)
     points = match.Points(np.ones((1, 2)), np.ones((1, 3)), np.array([frozenset({"p"})], object))
 
     cli._keep_chained("b", "i", points)  # its inputs: those of a placement against today
@@ -160,7 +161,7 @@ def test_a_photo_placed_without_anchors_keeps_nothing_of_its_own(tmp_path, monke
 
 
 def test_a_chained_placements_points_are_read_where_the_chaining_kept_them(tmp_path, monkeypatch):
-    monkeypatch.setattr(cli, "CHAINED_POINTS", tmp_path)
+    monkeypatch.setattr(paths, "CHAINED_POINTS", tmp_path)
     m = replace(_situated_at_origin(), inputs="i:from-ab12cd34")
     points = match.Points(np.ones((1, 2)), np.ones((1, 3)), np.array([frozenset({"p"})], object))
     cli._keep_chained("pm:1", m.inputs, points)
@@ -223,8 +224,8 @@ def test_panoramas_stand_corrected_as_kept_unless_asked_as_colmap_left_them(
     at = poses.at(here.point.x, here.point.y, 40.0)
     verdicts = {"p1": poses.Verdict(poses.Correction(2.0, -1.0, 4.0), None, 900, at)}
     keep_verdicts(tmp_path / "poses.json", verdicts)
-    monkeypatch.setattr(cli, "POSES", tmp_path / "poses.json")
-    monkeypatch.setattr(cli, "FIXES", tmp_path / "fixes.json")  # none: as recorded
+    monkeypatch.setattr(paths, "POSES", tmp_path / "poses.json")
+    monkeypatch.setattr(paths, "FIXES", tmp_path / "fixes.json")  # none: as recorded
     monkeypatch.setattr(poses, "APPLIED", "all")
 
     (corrected,) = cli._placed([here])
@@ -238,8 +239,8 @@ def test_nothing_applied_reads_no_verdict(tmp_path, monkeypatch):
 
     here = Picture("p1", 2.3466, 48.852, 40.0, True, "2024-01-01", "", "")
     (tmp_path / "poses.json").write_text("not json")
-    monkeypatch.setattr(cli, "POSES", tmp_path / "poses.json")
-    monkeypatch.setattr(cli, "FIXES", tmp_path / "fixes.json")
+    monkeypatch.setattr(paths, "POSES", tmp_path / "poses.json")
+    monkeypatch.setattr(paths, "FIXES", tmp_path / "fixes.json")
     monkeypatch.setattr(poses, "APPLIED", "none")
 
     assert cli._placed([here]) == [here]
@@ -268,7 +269,7 @@ def test_panoramas_stand_agreed_unless_asked_otherwise(monkeypatch, applied, ask
 def _agreed(here: Picture, rotation: tuple[float, float, float], heading: float = 40.0) -> None:
     """`here` corrected by `rotation`, as accorder keeps it, solved with `here` facing so."""
     stood = {here.id: agreement.stance(replace(here, azimuth=heading))}
-    agreement.save(cli.AGREED, agreement.Agreement(agreement.setup(), {here.id: rotation}, stood))
+    agreement.save(paths.AGREED, agreement.Agreement(agreement.setup(), {here.id: rotation}, stood))
 
 
 def _said_once(monkeypatch) -> None:
@@ -290,8 +291,8 @@ def test_an_agreement_kept_otherwise_leaves_the_panoramas_unagreed(monkeypatch, 
     _said_once(monkeypatch)
     here = Picture("p1", 2.3466, 48.852, 40.0, True, "2024-01-01", "", "")
     older = {"setup": "1", "panoramas": {"p1": {"rotation": [0.0, 0.0, 1.0], "against": [40.0]}}}
-    cli.AGREED.parent.mkdir(parents=True, exist_ok=True)
-    cli.AGREED.write_text(json.dumps(older))
+    paths.AGREED.parent.mkdir(parents=True, exist_ok=True)
+    paths.AGREED.write_text(json.dumps(older))
     monkeypatch.setattr(agreement, "APPLIED", "all")
 
     assert cli._levelled([here]) == [here]
@@ -308,7 +309,7 @@ def test_corrections_applied_neither_all_nor_none_are_refused(monkeypatch):
 
 def test_answers_follow_their_panorama_turned_by_the_agreement_once(monkeypatch):
     here = Picture("p1", 2.3466, 48.852, 40.0, True, "2024-01-01", "", "")
-    with closing(db.connect(cli.DB_PATH)) as conn:
+    with closing(db.connect(paths.DB_PATH)) as conn:
         panoramas.save(conn, [here])
     rotation = (0.0, 0.0, -3.0)  # about the vertical: the heading 3° to the right
     _agreed(here, rotation)
@@ -318,7 +319,9 @@ def test_answers_follow_their_panorama_turned_by_the_agreement_once(monkeypatch)
     for photo, stood in [("pm:1", here), ("pm:2", turned)]:  # answered before, after
         at = poses.at(stood.point.x, stood.point.y, stood.azimuth)
         spot = {"lon": here.lon, "lat": here.lat + 1e-4, "heading": 10.0}
-        placings.record(cli.PLACINGS, photo, "fits", 5.0, **spot, registration=reg, panorama_at=at)
+        placings.record(
+            paths.PLACINGS, photo, "fits", 5.0, **spot, registration=reg, panorama_at=at
+        )
 
     places, _, _ = cli._placing_answers()
 
@@ -362,7 +365,7 @@ def test_copies_carried_from_panoramas_moved_since_are_made_again(tmp_path, monk
         "pm:3": {"made": made, "copies": [], "at": {"d": None}},  # its home at hand since
     }
     (tmp_path / "carried.json").write_text(json.dumps(kept))
-    monkeypatch.setattr(cli, "CARRIED", tmp_path / "carried.json")
+    monkeypatch.setattr(paths, "CARRIED", tmp_path / "carried.json")
     now = {"a": (0.0, 0.0, 0.0), "b": (5.0, 0.0, 0.0), "c": (9.0, 0.0, 4.0), "d": (1.0, 1.0, 0.0)}
 
     assert set(cli._carried({"pm:1": row, "pm:2": row, "pm:3": row}, now)) == {"pm:1"}
@@ -591,11 +594,11 @@ def _accorder_world(monkeypatch) -> tuple[list[Picture], object]:
 
     pictures = [picture("s", 0.0, 0.0, survey.PRODUCER), picture("v", 0.0, 5.0)]
     pictures.append(picture("w", 5.0, 0.0))
-    with closing(db.connect(cli.DB_PATH)) as conn:
+    with closing(db.connect(paths.DB_PATH)) as conn:
         panoramas.save(conn, pictures)
-    cli.PANORAMAS.mkdir(parents=True)
+    paths.PANORAMAS.mkdir(parents=True)
     for p in pictures:
-        (cli.PANORAMAS / f"{p.id}.jpg").touch()
+        (paths.PANORAMAS / f"{p.id}.jpg").touch()
     monkeypatch.setattr(cli, "_buildings", lambda area: [])
     monkeypatch.setattr(cli, "_heights", lambda features, area: lambda x, y: 2.5)
     spheres = cli._panoramas(pictures, lambda x, y: 2.5)
@@ -603,7 +606,7 @@ def _accorder_world(monkeypatch) -> tuple[list[Picture], object]:
     street = STREET + [s[0], s[1], 0.0]
     turn = Rotation.from_rotvec(np.radians([0.3, -0.6, 1.0])).as_matrix()  # v's off by this
     names = [cli._levelled_name(p) for p in spheres[:2]]
-    pair = cli.PAIR_MATCHES / f"{names[0]}__{names[1]}.npz"
+    pair = paths.PAIR_MATCHES / f"{names[0]}__{names[1]}.npz"
     pair.parent.mkdir(parents=True)
     np.savez(pair, a=_units(street - s), b=_units(street - v) @ turn)
     return pictures, pair
@@ -613,13 +616,13 @@ def test_accorder_turns_the_volunteers_by_the_pairs_on_disk_alone(monkeypatch):
     pictures, pair = _accorder_world(monkeypatch)
     # a correction already kept: read back, v would be turned off its pair's name
     stood = {p.id: agreement.stance(p) for p in pictures}
-    agreement.save(cli.AGREED, agreement.Agreement("old", {"v": (0.0, 0.0, 5.0)}, stood))
+    agreement.save(paths.AGREED, agreement.Agreement("old", {"v": (0.0, 0.0, 5.0)}, stood))
 
     result = CliRunner().invoke(app, ["accorder"])
 
     assert result.exit_code == 0, result.output
-    assert list(cli.PAIR_MATCHES.iterdir()) == [pair]  # no pair made
-    found = agreement.load(cli.AGREED)
+    assert list(paths.PAIR_MATCHES.iterdir()) == [pair]  # no pair made
+    found = agreement.load(paths.AGREED)
     assert found.turns.keys() == {"v"} and found.stood == {i: stood[i] for i in ("s", "v")}
     np.testing.assert_allclose(found.turns["v"], [0.3, -0.6, 1.0], atol=0.01)
     assert "liens mesurés : 1 ;" in result.output
@@ -818,12 +821,16 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
     cv2.imwrite(str(exported), np.zeros((8, 8, 3), np.uint8))
     heights = SimpleNamespace(street=lambda x, y: 0.0, origin_z=0.0)
 
+    monkeypatch.setattr(paths, "MATCHES", tmp_path / "matches.json")
+    monkeypatch.setattr(paths, "MATCH_TRACE", tmp_path / "trace.json")
+    monkeypatch.setattr(
+        paths, "ANCHORS", tmp_path / "anchors.jsonl"
+    )  # the user's verdicts: none unless a test says
+    monkeypatch.setattr(
+        paths, "MATCH_CHECK", tmp_path / "match_check.json"
+    )  # none passed unless a test says
+    monkeypatch.setattr(paths, "CHECKED_AREAS", tmp_path / "checked_areas.json")
     for name, value in {
-        "MATCHES": tmp_path / "matches.json",
-        "MATCH_TRACE": tmp_path / "trace.json",
-        "ANCHORS": tmp_path / "anchors.jsonl",  # the user's verdicts: none unless a test says
-        "MATCH_CHECK": tmp_path / "match_check.json",  # none passed unless a test says
-        "CHECKED_AREAS": tmp_path / "checked_areas.json",
         "_matching": lambda: (heights, [], lambda year: SimpleNamespace(blocks=None)),
         "_colmap_fixed": set,
         "_wall_scenes": lambda near_by, fixed: "scenes",
@@ -1033,7 +1040,7 @@ def test_a_proposed_camera_is_a_placement_once_said_yes_to(
     cv2.imwrite(str(photo), np.zeros((8, 8, 3), np.uint8))
     proposal = {"a": _proposal("s:i")}
     (tmp_path / "proposed.json").write_text(json.dumps(proposal))
-    monkeypatch.setattr(cli, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
     monkeypatch.setattr(cli, "_matches", dict)
     monkeypatch.setattr(cli, "_exported", lambda photo_id: photo)
     monkeypatch.setattr(cli, "_scenes_now", lambda: {"a": "s"})
@@ -1042,7 +1049,7 @@ def test_a_proposed_camera_is_a_placement_once_said_yes_to(
     camera = {"x": a["x"], "y": a["y"], "heading": a["heading"]}
     said = [{"photo_id": "a", "verdict": verdict, "inputs": a["inputs"], "camera": camera}]
     (tmp_path / "anchors.jsonl").write_text(json.dumps(said[0]) + "\n" if verdict else "")
-    monkeypatch.setattr(cli, "ANCHORS", tmp_path / "anchors.jsonl")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
 
     assert ("a" in cli._situated()) == placed
 
@@ -1051,7 +1058,7 @@ def test_a_yes_is_to_the_camera_proposed_not_to_the_next_one(tmp_path, monkeypat
     photo = tmp_path / "old.jpg"
     photo.write_bytes(b"x")
     first, later = {"a": _proposal("i", x=10.0)}, {"a": _proposal("i", x=50.0)}
-    monkeypatch.setattr(cli, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
     monkeypatch.setattr(cli, "_matches", dict)
     monkeypatch.setattr(cli, "_exported", lambda photo_id: photo)
     monkeypatch.setattr(cli, "_scenes_now", lambda: {"a": "s"})
@@ -1064,7 +1071,7 @@ def test_a_yes_is_to_the_camera_proposed_not_to_the_next_one(tmp_path, monkeypat
         "camera": {"x": a["x"], "y": a["y"], "heading": a["heading"]},
     }
     (tmp_path / "anchors.jsonl").write_text(json.dumps(yes) + "\n")
-    monkeypatch.setattr(cli, "ANCHORS", tmp_path / "anchors.jsonl")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
 
     (tmp_path / "proposed.json").write_text(json.dumps(first))
     assert "a" in cli._situated()  # the camera said yes to
@@ -1091,7 +1098,7 @@ def test_a_proposed_camera_judged_already_is_not_offered_again(monkeypatch, tmp_
 
     proposed = {"a": camera(1), "b": camera(2), "c": camera(3)}
     (tmp_path / "proposed.json").write_text(json.dumps(proposed))
-    monkeypatch.setattr(cli, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
     monkeypatch.setattr(cli, "_exported", lambda photo_id: tmp_path / "proposed.json")
     monkeypatch.setattr(cli, "_inputs", lambda scene, photo_id: "s:i")
     judged = _judged(
@@ -1106,8 +1113,8 @@ def test_a_proposed_camera_judged_already_is_not_offered_again(monkeypatch, tmp_
 def test_a_seeds_image_is_read_where_it_was_kept_and_never_published(monkeypatch, tmp_path):
     from flaneur import cli, export
 
-    monkeypatch.setattr(cli, "WEB_DATA", tmp_path / "site")
-    monkeypatch.setattr(cli, "SEEDED", tmp_path / "seeded")
+    monkeypatch.setattr(paths, "WEB_DATA", tmp_path / "site")
+    monkeypatch.setattr(paths, "SEEDED", tmp_path / "seeded")
     for folder, photo_id in (("site", "pm:shown"), ("seeded", "pm:seed")):
         path = tmp_path / folder / export.image_name(photo_id)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1120,8 +1127,8 @@ def test_a_seeds_image_is_read_where_it_was_kept_and_never_published(monkeypatch
 def test_a_photo_only_seeded_is_framed_as_kept_beside_its_image(monkeypatch, tmp_path):
     from flaneur import cli, export
 
-    monkeypatch.setattr(cli, "WEB_DATA", tmp_path / "site")
-    monkeypatch.setattr(cli, "SEEDED", tmp_path / "seeded")
+    monkeypatch.setattr(paths, "WEB_DATA", tmp_path / "site")
+    monkeypatch.setattr(paths, "SEEDED", tmp_path / "seeded")
     plate, label = [0.03, 0.02, 0.98, 0.99], [0.04, 0.88, 0.19, 0.97]
     seeded = tmp_path / "seeded" / export.SEED_FRAMINGS
     seeded.parent.mkdir(parents=True)
@@ -1166,7 +1173,7 @@ def test_a_photos_fingerprint_changes_with_what_its_match_is_found_from():
 
 def test_the_page_shows_only_the_word_that_holds_for_each_photo_as_placed(monkeypatch, tmp_path):
     _judged(tmp_path, _said("yes", "s:img"))
-    monkeypatch.setattr(cli, "ANCHORS", tmp_path / "anchors.jsonl")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
     here = _camera(x=0.3, heading=90.5)
 
     def placed(inputs, camera):
@@ -1268,8 +1275,8 @@ def _placed_now(monkeypatch, tmp_path, kept, *said, photo="img"):
     monkeypatch.setattr(cli, "_exported", lambda photo_id: image)
     monkeypatch.setattr(cli, "_scenes_now", lambda: {"a": "new"})
     monkeypatch.setattr(cli, "_photo_part", lambda photo_id: photo)
-    monkeypatch.setattr(cli, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
-    monkeypatch.setattr(cli, "ANCHORS", anchors)
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "ANCHORS", anchors)
     return set(cli._situated()), set(cli._confirmed())
 
 
@@ -1324,7 +1331,7 @@ def test_matching_never_redoes_a_photo_whose_proposed_camera_was_said_yes_to(tmp
     proposal = _kept(inputs="old:h:proposed-12345678", x=20.0)
     _match_world(tmp_path, monkeypatch, {"pm:1": dict(unplaced)}, lambda matcher: CAMERA)
     (tmp_path / "proposed.json").write_text(json.dumps({"pm:1": proposal}))
-    monkeypatch.setattr(cli, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
     yes = {**_said("yes", proposal["inputs"], x=20.0, y=2.0), "photo_id": "pm:1"}
     (tmp_path / "anchors.jsonl").write_text(json.dumps(yes) + "\n")
 
@@ -1358,9 +1365,9 @@ def test_an_area_without_decoys_is_left_unchecked_and_the_others_checked(tmp_pat
     near_by += [_panorama(10 + n, other.x + 230.0 * (n % 2), other.y + n) for n in range(4)]
     near_by += [_panorama(20, other.x + 115.0, other.y)]  # between: no decoy, not drawn
     heights = SimpleNamespace(streets=None, origin_z=0.0)
+    monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "check.json")
+    monkeypatch.setattr(paths, "CHECK_TRACE", tmp_path / "trace.json")
     for name, value in {
-        "MATCH_CHECK": tmp_path / "check.json",
-        "CHECK_TRACE": tmp_path / "trace.json",
         "_matching": lambda: (
             heights,
             near_by,
@@ -1441,9 +1448,9 @@ def test_match_writes_the_areas_checked(tmp_path, monkeypatch):
 def test_match_check_stale_only_checks_the_areas_whose_setup_changed(tmp_path, monkeypatch):
     checked = []
     heights = SimpleNamespace(streets=None, origin_z=0.0)
+    monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "check.json")
+    monkeypatch.setattr(paths, "CHECKED_AREAS", tmp_path / "checked_areas.json")
     for name, value in {
-        "MATCH_CHECK": tmp_path / "check.json",
-        "CHECKED_AREAS": tmp_path / "checked_areas.json",
         "_matching": lambda: (heights, [], lambda year: SimpleNamespace(blocks=None)),
         "_views": lambda matcher="disk": None,
         "_colmap_fixed": set,
@@ -1471,9 +1478,9 @@ def test_match_check_stale_loads_no_matcher_when_every_check_is_current(tmp_path
     def no_matcher(matcher="disk"):
         raise AssertionError("the matcher was loaded for nothing")
 
+    monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "check.json")
+    monkeypatch.setattr(paths, "CHECKED_AREAS", tmp_path / "checked_areas.json")
     for name, value in {
-        "MATCH_CHECK": tmp_path / "check.json",
-        "CHECKED_AREAS": tmp_path / "checked_areas.json",
         "_matching": lambda: (heights, [], lambda year: SimpleNamespace(blocks=None)),
         "_views": no_matcher,
         "_check_setup": lambda matcher, area, near_by: "now",
@@ -2005,7 +2012,7 @@ def test_match_s_walls_are_those_of_the_placing_page_and_the_confirmation_page(m
     shown = cli._ViewWalls(near_by, set(), None)
 
     assert scenes.segments is facades_shown and shown.scenes.segments is facades_shown
-    assert scenes.kept == shown.scenes.kept == cli.WALLS_FITTED
+    assert scenes.kept == shown.scenes.kept == paths.WALLS_FITTED
 
 
 def test_match_places_from_the_walls_fitted(tmp_path, monkeypatch):
@@ -2155,7 +2162,7 @@ def test_a_pair_listed_at_the_start_the_other_way_round_is_made(monkeypatch, tmp
 
 
 def test_a_registration_is_made_again_only_when_its_placement_changes(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "REGISTERED", tmp_path / "registered.json")
+    monkeypatch.setattr(paths, "REGISTERED", tmp_path / "registered.json")
     monkeypatch.setattr(cli, "_registering_world", lambda: ({}, set()))
     made = []
     monkeypatch.setattr(cli, "_register_one", lambda k, m, by_id, fixed: made.append(k) or None)
@@ -2169,7 +2176,7 @@ def test_a_registration_is_made_again_only_when_its_placement_changes(monkeypatc
 
 
 def test_a_registration_is_flat_alone_its_walls_never_read(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "REGISTERED", tmp_path / "registered.json")
+    monkeypatch.setattr(paths, "REGISTERED", tmp_path / "registered.json")
     monkeypatch.setattr(cli, "_registering_world", lambda: ({}, set()))
     flat = registration.Registration("q", (1.0,) * 9, registration.ViewOf(0.0))
     monkeypatch.setattr(cli, "_register_one", lambda k, m, by_id, fixed: flat)
@@ -2183,7 +2190,7 @@ def test_a_registration_is_flat_alone_its_walls_never_read(monkeypatch, tmp_path
     shown = cli._registrations({"pm:1": _kept()})
 
     assert shown == {"pm:1": registration.to_json(flat)}
-    assert set(json.loads(cli.REGISTERED.read_text())["pm:1"]) == {"made", "registration"}
+    assert set(json.loads(paths.REGISTERED.read_text())["pm:1"]) == {"made", "registration"}
 
 
 def test_the_placed_list_is_written_from_the_answers_verdicts_and_matches(monkeypatch, tmp_path):
@@ -2206,11 +2213,11 @@ def test_the_placed_list_is_written_from_the_answers_verdicts_and_matches(monkey
             for k, i in marked
         )
     )
+    monkeypatch.setattr(paths, "PLACED_PHOTOS", tmp_path / "placed.json")
+    monkeypatch.setattr(paths, "CHECKED_AREAS", tmp_path / "checked_areas.json")
+    monkeypatch.setattr(paths, "SIGHTS", tmp_path / "sights.jsonl")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
     for name, value in {
-        "PLACED_PHOTOS": tmp_path / "placed.json",
-        "CHECKED_AREAS": tmp_path / "checked_areas.json",
-        "SIGHTS": tmp_path / "sights.jsonl",
-        "ANCHORS": tmp_path / "anchors.jsonl",
         "_placing_answers": lambda: ({}, {"pa": answer}, set()),
         "_scenes_now": lambda: {k: "s" for k in ("pm:1", "pm:2", "pm:3", "pm:4", "pp")},
         "_matches": lambda: {
@@ -2281,9 +2288,9 @@ def test_a_match_placement_reaches_the_3d_walk_with_its_status(monkeypatch, tmp_
     (tmp_path / "panoramas").mkdir()
     (tmp_path / "panoramas" / "p1.jpg").touch()
     row = {"registration": REG, "inputs": "h", "flipped": False, "status": "near"}
+    monkeypatch.setattr(paths, "WEB_DATA", tmp_path)
+    monkeypatch.setattr(paths, "PANORAMAS", tmp_path / "panoramas")
     for name, value in {
-        "WEB_DATA": tmp_path,
-        "PANORAMAS": tmp_path / "panoramas",
         "_placing_answers": lambda: ({}, {}, set()),
         "_walk": lambda conn, places: [_photo("pm:1")],
         "_lined_up": lambda pictures: [_picture("p1", 2.3466)],
@@ -2316,8 +2323,8 @@ def test_porter_carries_a_placement_of_match_too(monkeypatch, tmp_path):
 
     row = {"registration": REG, "inputs": "h", "flipped": False, "status": "automatic"}
     home = match.Panorama("p1", 0.0, 0.0, 0.0, 0.0, tmp_path / "p1.jpg")
+    monkeypatch.setattr(paths, "CARRIED", tmp_path / "carried.json")
     for name, value in {
-        "CARRIED": tmp_path / "carried.json",
         "_shown_in_3d": lambda answering=None: {"pm:1": row},
         "_lined_up": lambda pictures: [],
         "_panoramas": lambda pictures, heights: [home],
@@ -2348,7 +2355,7 @@ def test_the_export_checks_a_hand_placement_against_the_image_it_writes(monkeypa
 def test_the_areas_message_tells_a_check_not_made_from_one_that_failed(
     monkeypatch, tmp_path, capsys
 ):
-    monkeypatch.setattr(cli, "MATCH_CHECK", tmp_path / "check.json")
+    monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "check.json")
     monkeypatch.setattr(cli, "_check_setup", lambda matcher, area, near_by: "now")
     failed = {a: {"passed": False, "setup": "now"} for a in ("cite", "saint-severin")}
     (tmp_path / "check.json").write_text(json.dumps(failed))  # DISK's: done, not passed
@@ -2428,7 +2435,7 @@ def test_a_panorama_that_cannot_be_segmented_leaves_the_others_segmented(monkeyp
 def test_the_light_update_lists_on_the_images_the_export_wrote(monkeypatch, tmp_path):
     image = tmp_path / "p.jpg"
     image.write_bytes(b"before the crop")
-    monkeypatch.setattr(cli, "REFRESH_LOCK", tmp_path / ".lock")
+    monkeypatch.setattr(paths, "REFRESH_LOCK", tmp_path / ".lock")
     monkeypatch.setattr(cli, "_exported", lambda photo_id: image)
     monkeypatch.setattr(cli, "_placing_answers", lambda: "answers")
     done = []
@@ -2625,7 +2632,7 @@ class _Stop(Exception):
 
 
 def test_a_second_update_waits_for_the_first(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "REFRESH_LOCK", tmp_path / ".lock")
+    monkeypatch.setattr(paths, "REFRESH_LOCK", tmp_path / ".lock")
     done = []
     monkeypatch.setattr(cli, "_placing_answers", lambda: None)
     monkeypatch.setattr(cli, "_placed_photos", lambda write, answering: done.append("list"))
@@ -2674,9 +2681,9 @@ def test_a_proposed_camera_and_a_confirmed_place_stay_once_marked(monkeypatch, t
     (tmp_path / "anchors.jsonl").write_text(json.dumps(yes) + "\n")
     exported = tmp_path / "pp.jpg"
     exported.touch()
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
     for name, value in {
-        "PROPOSED_CAMERAS": tmp_path / "proposed.json",
-        "ANCHORS": tmp_path / "anchors.jsonl",
         "_exported": lambda photo_id: exported,
         "_inputs": lambda scene, photo_id: f"s:{image}:ab12cd34",  # marked since
         "_scenes_now": lambda: {"pp": "s"},
@@ -2690,7 +2697,13 @@ def test_a_proposed_camera_and_a_confirmed_place_stay_once_marked(monkeypatch, t
 
 
 def test_no_test_reaches_the_pipeline_s_data(tmp_path):
-    written = [cli.CHECKED_AREAS, cli.PLACED_PHOTOS, cli.REGISTERED, cli.MATCHES, cli.WEB_DATA]
+    written = [
+        paths.CHECKED_AREAS,
+        paths.PLACED_PHOTOS,
+        paths.REGISTERED,
+        paths.MATCHES,
+        paths.WEB_DATA,
+    ]
 
     assert all(path.is_relative_to(tmp_path) for path in written)
 
@@ -2710,7 +2723,7 @@ def test_a_panorama_whose_walls_fail_leaves_the_others_made(capsys):
 
 
 def test_a_registration_is_made_again_when_its_version_is_raised(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "REGISTERED", tmp_path / "registered.json")
+    monkeypatch.setattr(paths, "REGISTERED", tmp_path / "registered.json")
     monkeypatch.setattr(cli, "_registering_world", lambda: ({}, set()))
     made = []
     monkeypatch.setattr(cli, "_register_one", lambda k, m, by_id, fixed: made.append(k) or None)
@@ -2736,11 +2749,11 @@ def test_proposed_marks_are_said_only_of_a_placement_made_with_them(monkeypatch,
             for k in ("with", "before")
         )
     )
+    monkeypatch.setattr(paths, "PLACED_PHOTOS", tmp_path / "placed.json")
+    monkeypatch.setattr(paths, "CHECKED_AREAS", tmp_path / "checked_areas.json")
+    monkeypatch.setattr(paths, "SIGHTS", tmp_path / "sights.jsonl")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
     for name, value in {
-        "PLACED_PHOTOS": tmp_path / "placed.json",
-        "CHECKED_AREAS": tmp_path / "checked_areas.json",
-        "SIGHTS": tmp_path / "sights.jsonl",
-        "ANCHORS": tmp_path / "anchors.jsonl",
         "_placing_answers": lambda: ({}, {}, set()),
         "_scenes_now": lambda: {"with": "s", "before": "s"},
         "_matches": lambda: {
@@ -2778,7 +2791,7 @@ def test_a_placement_kept_after_new_marks_is_registered_from_what_it_was_tried_f
 
 
 def test_a_registration_that_fails_leaves_the_others_and_is_tried_again(monkeypatch, tmp_path):
-    monkeypatch.setattr(cli, "REGISTERED", tmp_path / "registered.json")
+    monkeypatch.setattr(paths, "REGISTERED", tmp_path / "registered.json")
     monkeypatch.setattr(cli, "_registering_world", lambda: ({}, set()))
 
     def register(k, m, by_id, fixed):
@@ -2795,7 +2808,7 @@ def test_a_registration_that_fails_leaves_the_others_and_is_tried_again(monkeypa
 
 
 def test_no_test_watches_or_reads_the_pipeline_s_answers(tmp_path):
-    assert all(path.is_relative_to(tmp_path) for path in cli.ANSWER_FILES)
+    assert all(path.is_relative_to(tmp_path) for path in paths.ANSWER_FILES)
     assert cli._placing_answers.__defaults__[0] is None  # PLACINGS, read when called
 
 
@@ -2815,7 +2828,7 @@ def test_survey_corrections_are_read_once_applied_where_the_panorama_still_stand
         "moved": survey.SetRight(10.0, None, 1, 2),
     }
     judged = {**where, "moved": (0.0, 0.0, 0.0)}  # set right where it no longer stands
-    survey.save(cli.SURVEYED, found, judged)
+    survey.save(paths.SURVEYED, found, judged)
 
     monkeypatch.setattr(survey, "APPLIED", "none")
     off = cli._placed(pictures)
@@ -2852,27 +2865,27 @@ def surveyed(monkeypatch) -> tuple[list[Picture], object]:
     pair with s."""
     world = _accorder_world(monkeypatch)
     assert _releve(monkeypatch) == 1
-    assert survey.load(cli.SURVEYED).keys() == {"v"}
+    assert survey.load(paths.SURVEYED).keys() == {"v"}
     return world
 
 
 def test_releve_with_nothing_changed_keeps_the_file_as_it_was(monkeypatch, surveyed):
-    written = cli.SURVEYED.stat().st_mtime_ns
+    written = paths.SURVEYED.stat().st_mtime_ns
     monkeypatch.setattr(cli, "_street_facades", lambda features: pytest.fail("facades built"))
 
     assert _releve(monkeypatch) == 0
-    assert cli.SURVEYED.stat().st_mtime_ns == written
+    assert paths.SURVEYED.stat().st_mtime_ns == written
 
 
 def test_releve_runs_again_on_a_new_pair_under_the_names_colmap_left(monkeypatch, surveyed):
     s, _, w = cli._placing_world(corrected=False)[0]
     at_s, at_w = placing._at(s), placing._at(w)
     street = STREET + [at_s[0], at_s[1], 0.0]
-    pair = cli.PAIR_MATCHES / f"{cli._levelled_name(s)}__{cli._levelled_name(w)}.npz"
+    pair = paths.PAIR_MATCHES / f"{cli._levelled_name(s)}__{cli._levelled_name(w)}.npz"
     np.savez(pair, a=_units(street - at_s), b=_units(street - at_w))
 
     assert _releve(monkeypatch) == 1
-    assert survey.load(cli.SURVEYED).keys() == {"v", "w"}
+    assert survey.load(paths.SURVEYED).keys() == {"v", "w"}
 
 
 def test_releve_reads_no_pair_under_another_name(monkeypatch, surveyed):
@@ -2885,7 +2898,7 @@ def test_releve_reads_no_pair_under_another_name(monkeypatch, surveyed):
 
 def test_releve_runs_again_once_a_panorama_moved(monkeypatch, surveyed):
     (s, v, w), _ = surveyed
-    with closing(db.connect(cli.DB_PATH)) as conn:
+    with closing(db.connect(paths.DB_PATH)) as conn:
         panoramas.save(conn, [s, v, replace(w, lon=w.lon + 1e-5)])  # w 0.7 m east
 
     assert _releve(monkeypatch) == 1
@@ -2896,13 +2909,13 @@ def test_releve_forced_runs_again(monkeypatch, surveyed):
 
 
 def test_releve_runs_again_without_what_its_file_was_made_from(monkeypatch, surveyed):
-    cli.SURVEYED_FROM.unlink()
+    paths.SURVEYED_FROM.unlink()
 
     assert _releve(monkeypatch) == 1
 
 
 def test_releve_runs_again_once_its_file_was_written_otherwise(monkeypatch, surveyed):
-    cli.SURVEYED.write_text("{}")
+    paths.SURVEYED.write_text("{}")
 
     assert _releve(monkeypatch) == 1
 
@@ -2931,7 +2944,7 @@ def test_releve_runs_again_after_a_lidar_patch_the_network_kept_from_it(monkeypa
     monkeypatch.setattr(survey, "set_right", set_right)
 
     assert first.exit_code == 0, first.output
-    assert (read_json(cli.SURVEYED_FROM)["made"] is None) == bool(again)
+    assert (read_json(paths.SURVEYED_FROM)["made"] is None) == bool(again)
     assert _releve(monkeypatch) == again
 
 
@@ -2940,9 +2953,11 @@ def test_bd_topo_corrects_nothing_the_survey_answered(monkeypatch, keep_verdicts
 
     pictures = [_picture("v", 2.3450), _picture("bd", 2.3460)]
     where = cli._standing(pictures)
-    survey.save(cli.SURVEYED, {"v": survey.SetRight(0.5, None, 1, 2)}, where)  # found right
+    survey.save(paths.SURVEYED, {"v": survey.SetRight(0.5, None, 1, 2)}, where)  # found right
     turned = poses.Correction(0.0, 0.0, 8.0)
-    keep_verdicts(cli.POSES, {i: poses.Verdict(turned, turned, 400, where[i]) for i in ("v", "bd")})
+    keep_verdicts(
+        paths.POSES, {i: poses.Verdict(turned, turned, 400, where[i]) for i in ("v", "bd")}
+    )
     monkeypatch.setattr(survey, "APPLIED", "all")
     monkeypatch.setattr(poses, "APPLIED", "all")
 
@@ -3149,9 +3164,9 @@ def test_a_chained_placement_stays_while_of_the_photo_now_and_its_anchors_placed
             },
         },
     )
+    monkeypatch.setattr(paths, "CHAINS", tmp_path / "chains.json")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
     for name, value in {
-        "CHAINS": tmp_path / "chains.json",
-        "ANCHORS": tmp_path / "anchors.jsonl",
         "_scenes_now": lambda: {
             k: "s" for k in ("same", "cropped", "child", "grandchild", "kept-yes", "after", "alone")
         },
@@ -3179,9 +3194,9 @@ def test_only_chained_placements_said_yes_to_are_listed_the_others_proposed(tmp_
     photos = {k: row("i:from-ab12cd34") for k in ("yes", "near", "unjudged")}
     photos["cropped"] = row("j:from-ab12cd34")  # said yes, the photo cropped since
     cli.write_json(tmp_path / "chains.json", {"photos": photos})
+    monkeypatch.setattr(paths, "CHAINS", tmp_path / "chains.json")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
     for name, value in {
-        "CHAINS": tmp_path / "chains.json",
-        "ANCHORS": tmp_path / "anchors.jsonl",
         "_inputs": lambda scene, photo_id: "i",
         "_exported": lambda photo_id: exported,
     }.items():
@@ -3233,8 +3248,8 @@ def test_photos_said_near_on_the_image_as_it_is_come_first_with_or_without_pairs
     rows += [{"photo_id": k, "verdict": v, "inputs": placed[k]["inputs"]} for k, v in said.items()]
     (tmp_path / "anchors.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     (tmp_path / "proposed.json").write_text(json.dumps(proposed))
-    monkeypatch.setattr(cli, "ANCHORS", tmp_path / "anchors.jsonl")
-    monkeypatch.setattr(cli, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
+    monkeypatch.setattr(paths, "PROPOSED_CAMERAS", tmp_path / "proposed.json")
     monkeypatch.setattr(cli, "_matches", lambda: kept)
     photos = {k: {"image": "x", "inputs": "img"} for k in placed}
     photos["recropped"]["inputs"] = "img2"  # cropped again since match placed it
@@ -3317,8 +3332,8 @@ def test_points_marked_wrong_are_not_offered_on_the_placing_page(monkeypatch):
 
 
 def test_the_marks_on_a_placement_go_to_its_offer_only(tmp_path, monkeypatch):
-    cli.confirming.mark_pair(cli.WRONG_PAIRS, "pm:1", "c:img", [2.0, 2.0], True)
-    cli.confirming.mark_pair(cli.WRONG_PAIRS, "pm:1", "c:old", [1.0, 1.0], True)  # another's
+    cli.confirming.mark_pair(paths.WRONG_PAIRS, "pm:1", "c:img", [2.0, 2.0], True)
+    cli.confirming.mark_pair(paths.WRONG_PAIRS, "pm:1", "c:old", [1.0, 1.0], True)  # another's
     image = tmp_path / "photo.jpg"
     Image.new("RGB", (80, 60)).save(image)
     given = {}
@@ -3332,8 +3347,8 @@ def test_the_marks_on_a_placement_go_to_its_offer_only(tmp_path, monkeypatch):
 
 
 def test_a_marks_file_written_wrong_leaves_the_offers_whole(tmp_path, monkeypatch):
-    cli.WRONG_PAIRS.parent.mkdir(parents=True, exist_ok=True)
-    cli.WRONG_PAIRS.write_text("{not json\n")
+    paths.WRONG_PAIRS.parent.mkdir(parents=True, exist_ok=True)
+    paths.WRONG_PAIRS.write_text("{not json\n")
     image = tmp_path / "photo.jpg"
     Image.new("RGB", (80, 60)).save(image)
     monkeypatch.setattr(cli, "_offer_of", lambda *a: {"panorama": "p"})
@@ -3356,8 +3371,8 @@ def test_each_pair_shown_carries_its_point_as_kept(monkeypatch):
 def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:
     """`n` photos never looked at for landmarks, along one street (handed out of order), and
     the photos each run of `reperes-proposer` looks at."""
-    cli.REFERENCES.parent.mkdir(parents=True)
-    cli.REFERENCES.write_text("")
+    paths.REFERENCES.parent.mkdir(parents=True)
+    paths.REFERENCES.write_text("")
     walk = [
         SimpleNamespace(id=f"p{i:03}", lon=2.30 + i * 1e-4, lat=48.85, years=(1900,))
         for i in np.random.default_rng(0).permutation(n)
@@ -3368,7 +3383,7 @@ def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:
         cli.proposals, "References", lambda *a: SimpleNamespace(missing=set(), boxes={})
     )
     monkeypatch.setattr(cli.export, "photos", lambda *a: walk)
-    monkeypatch.setattr(cli, "_exported", lambda photo_id: cli.REFERENCES)  # there
+    monkeypatch.setattr(cli, "_exported", lambda photo_id: paths.REFERENCES)  # there
     monkeypatch.setattr(cli, "_image", lambda photo_id: "image")
     monkeypatch.setattr(cli.cv2, "imread", lambda path: None)
     monkeypatch.setattr(cli.proposals, "look", lambda image, place, *a: looked.append(place) or [])
@@ -3383,7 +3398,7 @@ def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_ord
     first = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
     assert first.exit_code == 0, first.output
     assert looked == in_order[:60]
-    assert len(read_json(cli.PROPOSED)) == 60  # written per photo
+    assert len(read_json(paths.PROPOSED)) == 60  # written per photo
 
     looked.clear()
     second = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
@@ -3395,7 +3410,7 @@ def test_photos_never_looked_at_for_landmarks_come_before_those_to_look_at_again
     walk, looked = _stale_landmarks(monkeypatch, 4)
     in_order = sorted(walk, key=cli._visit)
     seen = {in_order[0].id: "image old", in_order[2].id: "image old"}  # looked at before
-    cli.write_json(cli.PROPOSED, seen)
+    cli.write_json(paths.PROPOSED, seen)
 
     result = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "3"])
 

@@ -13,9 +13,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
     """Every path of the pipeline's commands into its data or the site's, moved into the
     test's own folder: no test writes (or reads) the real ones."""
-    from flaneur import cli
+    from flaneur import cli, paths
 
-    roots = {cli.DATA: tmp_path / "data", cli.WEB_DATA: tmp_path / "site"}
+    roots = {paths.DATA: tmp_path / "data", paths.WEB_DATA: tmp_path / "site"}
 
     def away(value):
         if isinstance(value, tuple):
@@ -26,9 +26,10 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
                     return instead / value.relative_to(root)
         return value
 
-    for name, value in list(vars(cli).items()):
-        if isinstance(value, Path | tuple) and (moved := away(value)) != value:
-            monkeypatch.setattr(cli, name, moved)
+    for module in (paths, cli):
+        for name, value in list(vars(module).items()):
+            if isinstance(value, Path | tuple) and (moved := away(value)) != value:
+                monkeypatch.setattr(module, name, moved)
     cli._printed_now.cache_clear()  # for one run: each test its own
 
 

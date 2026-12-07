@@ -9,7 +9,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flaneur import cli, db, match, panoramas, prints, registration
+from flaneur import cli, db, match, panoramas, paths, prints, registration
 
 # The 3D walk's opening view: Photo Sphere Viewer's defaultZoomLvl 30 (web/src/sphere/main3d.ts)
 # between its default widest 90° and narrowest 30°: 90 - 0.30 * (90 - 30).
@@ -56,12 +56,12 @@ def laid(view: np.ndarray, photos, axes, seen) -> tuple[np.ndarray, np.ndarray]:
 def pilot(out: Path):
     """The leaning panorama (as lined up), its axes and picture, and the red board."""
     out.mkdir(parents=True, exist_ok=True)
-    with closing(db.connect(cli.DB_PATH)) as conn:
+    with closing(db.connect(paths.DB_PATH)) as conn:
         pictures = cli._lined_up(panoramas.load(conn))
     p = next(q for q in pictures if q.id == LEANING)
     axes = match.camera_axes(p.azimuth or 0.0, p.pitch, p.roll)
-    equirect = cv2.imread(str(cli.PANORAMAS / f"{p.id}.jpg"))
-    shutil.copy(cli.PANORAMAS / f"{p.id}.jpg", out / "panorama.jpg")
+    equirect = cv2.imread(str(paths.PANORAMAS / f"{p.id}.jpg"))
+    shutil.copy(paths.PANORAMAS / f"{p.id}.jpg", out / "panorama.jpg")
     red = board()
     cv2.imwrite(str(out / "board.png"), red)
     return p, axes, equirect, red
