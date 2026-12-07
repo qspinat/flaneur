@@ -216,3 +216,13 @@ def test_a_file_named_like_a_draft_but_not_one_is_left_alone(tmp_path):
     write_atomic(path, lambda out: out.write(b"whole"))
 
     assert path.read_bytes() == b"whole" and other.exists()
+
+
+def test_a_pinned_file_refused_fails_the_whole_step_as_a_missing_model(tmp_path):
+    from flaneur.sources import ModelMissing, pinned_file
+
+    kept = tmp_path / "m.onnx"
+    kept.write_bytes(b"changed since")
+
+    with pytest.raises(ModelMissing, match="SHA-256"):  # caught by no one-panorama handler
+        pinned_file(kept, "0" * 64, lambda part: None)

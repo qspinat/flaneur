@@ -54,6 +54,14 @@ class ModelMissing(RuntimeError):
         super().__init__(f"modèle absent, hors ligne ({MODELS_OFFLINE}) : {missing}")
 
 
+class ModelRefused(ModelMissing):
+    """A pinned file (see pinned_file) other than its SHA-256 says: refused, and as a model
+    missing, it fails the whole step."""
+
+    def __init__(self, said: str):
+        RuntimeError.__init__(self, said)
+
+
 def models_offline() -> bool:
     """Whether models must not be downloaded (MODELS_OFFLINE set to 1, true or yes)."""
     return os.environ.get(MODELS_OFFLINE, "").strip().lower() in ("1", "true", "yes")
@@ -68,9 +76,10 @@ def pinned_file(
     path: Path, digest: str, download: Callable[[Path], None], source: str = ""
 ) -> Path:
     """`path`, fetched once by `download(part)` (from `source`, named if an error) and kept
-    only if its SHA-256 is `digest`; one kept that no longer has it is refused (to delete by
-    hand). Models offline (see models_offline), one missing is refused (ModelMissing): only
-    the night sets it, and what it pins there is a model (LoMa-G's weights)."""
+    only if its SHA-256 is `digest`; one fetched or kept other than that is refused (to delete
+    by hand), failing the whole step (ModelRefused). Models offline (see models_offline), one
+    missing is refused (ModelMissing): only the night sets it, where what is pinned is a model
+    (DISK's, LoMa-G's weights)."""
     if not path.exists():
         if models_offline():
             raise ModelMissing(path)
@@ -79,10 +88,10 @@ def pinned_file(
         download(part)
         if sha256(part) != digest:
             part.unlink()
-            raise RuntimeError(f"{source or path.name} : SHA-256 inattendu, non gardé")
+            raise ModelRefused(f"{source or path.name} : SHA-256 inattendu, non gardé")
         part.replace(path)
     elif sha256(path) != digest:
-        raise RuntimeError(f"{path} : SHA-256 inattendu, refusé (à effacer)")
+        raise ModelRefused(f"{path} : SHA-256 inattendu, refusé (à effacer)")
     return path
 
 

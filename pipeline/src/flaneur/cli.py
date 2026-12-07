@@ -481,9 +481,9 @@ def _not_agreed() -> None:
 def _placed(pictures: list[Picture], corrected: bool = True) -> list[Picture]:
     """The panoramas where they were taken: placed with each other (reconstruct), else moved
     as their run's nearest panoramas so placed (reconstruct.borrowed), else as recorded; then,
-    `corrected`, set right on the map by the corrections kept (poses.APPLIED of them: none
-    today). A panorama turned so has caches of its own (_levelled_name: its views are other
-    pixels), made when asked."""
+    `corrected`, set right on the survey (survey.APPLIED) and by the corrections kept
+    (poses.APPLIED: none today). A panorama turned so has caches of its own (_levelled_name:
+    its views are other pixels), made when asked."""
     fixes = read_json(FIXES)
     found = {i: tuple(fixes[i]["fix"]) for i in _fixed_by_colmap(pictures, fixes)}
     placed = fixing.applied(pictures, reconstruct.borrowed(found, pictures))
