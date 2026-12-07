@@ -109,7 +109,8 @@ def _steady(value):
     if value is ...:
         return "..."
     if isinstance(value, types.MethodType):  # bound: to what it holds (a projection, say)
-        return [value.__qualname__, _steady(value.__self__)]
+        held = value.__self__
+        return [value.__qualname__, _name(held) if isinstance(held, type) else _steady(held)]
     if hasattr(value, "definition") and isinstance(value.definition, str):  # a pyproj Transformer
         return value.definition
     if hasattr(value, "item") and hasattr(value, "dtype") and getattr(value, "ndim", 1) == 0:
@@ -123,7 +124,7 @@ def _steady(value):
     if hasattr(value, "tolist") and hasattr(value, "dtype"):  # an array: its type and shape too
         return [str(value.dtype), list(value.shape), value.tolist()]
     if isinstance(value, functools.partial):
-        return [_steady(value.func), _steady(value.args), _steady(value.keywords)]
+        return [_name(value.func), _steady(value.args), _steady(value.keywords)]
     if hasattr(value, "kind") and hasattr(value, "itemsize") and hasattr(value, "str"):
         return str(value)  # a numpy dtype
     if dataclasses.is_dataclass(value):
@@ -136,17 +137,29 @@ def _steady(value):
         return sorted((_steady(v) for v in value), key=repr)
     if isinstance(value, dict):
         return sorted(([_steady(k), _steady(v)] for k, v in value.items()), key=repr)
-    if callable(value):  # a ufunc, a cached function, a callable object: by its name
-        name = getattr(value, "__qualname__", None) or getattr(value, "__name__", None)
-        return f"{getattr(value, '__module__', '')}.{name or type(value).__qualname__}"
-    if hasattr(value, "__dict__"):  # a plain object: what it holds
+    if callable(value) and not _own_state(value):  # a ufunc, a cached function: by its name
+        return _name(value)
+    if hasattr(value, "__dict__"):  # an object, callable or not: what it holds
         return [type(value).__name__, _steady(vars(value))]
     raise Unknown(f"{type(value).__name__}: say how to pin it in _steady")
 
 
+def _name(value) -> str:
+    """A function's, a class's or a callable's full name."""
+    name = getattr(value, "__qualname__", None) or getattr(value, "__name__", None)
+    return f"{getattr(value, '__module__', '')}.{name or type(value).__qualname__}"
+
+
+def _own_state(value) -> bool:
+    """Whether a callable holds values of its own (a configured object), not only code."""
+    held = getattr(value, "__dict__", None)
+    return isinstance(held, dict) and type(value).__module__.split(".")[0] == "flaneur"
+
+
 def _numbers(module: types.ModuleType) -> dict[str, str]:
     """The values set at a module's top (inside top-level blocks too) under an upper-case name,
-    in a steady repr: its tuned numbers."""
+    in a steady repr; and the text of those set inside its functions and classes (`f.NAME`):
+    its tuned numbers. Not seen: numbers given as a parameter's default (left to review)."""
     names, local, todo = [], [], list(ast.parse(Path(module.__file__).read_text()).body)
     while todo:
         node = todo.pop()
@@ -154,10 +167,10 @@ def _numbers(module: types.ModuleType) -> dict[str, str]:
             local += [  # a number set inside: its value is out of reach, its text is pinned
                 (f"{node.name}.{n.id}", ast.unparse(a.value))
                 for a in ast.walk(node)
-                if isinstance(a, ast.Assign)
-                for t in a.targets
+                if isinstance(a, ast.Assign | ast.AnnAssign | ast.AugAssign) and a.value
+                for t in (a.targets if isinstance(a, ast.Assign) else [a.target])
                 for n in ast.walk(t)
-                if isinstance(n, ast.Name) and n.id.isupper()
+                if isinstance(n, ast.Name) and isinstance(n.ctx, ast.Store) and n.id.isupper()
             ]
             continue
         if isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign):
@@ -166,7 +179,10 @@ def _numbers(module: types.ModuleType) -> dict[str, str]:
                 n.id
                 for t in stored
                 for n in ast.walk(t)
-                if isinstance(n, ast.Name) and n.id.isupper() and hasattr(module, n.id)
+                if isinstance(n, ast.Name)
+                and isinstance(n.ctx, ast.Store)
+                and n.id.isupper()
+                and hasattr(module, n.id)
             ]
         else:  # if, try, with, for, match… at the top: their bodies too
             todo += [c for c in ast.iter_child_nodes(node) if isinstance(c, ast.stmt)]
@@ -183,7 +199,10 @@ def _numbers(module: types.ModuleType) -> dict[str, str]:
                 found[k] = repr(steady)
         except Exception as error:  # noqa: BLE001  # whatever it is, said by name
             found[k] = f"<unknown {type(error).__name__}: {error}>"
-    return found | {k: repr(text) for k, text in sorted(local)}
+    texts: dict[str, list[str]] = {}
+    for key, text in local:  # every value a name is set to, in order
+        texts.setdefault(key, []).append(text)
+    return found | {k: repr(v if len(v) > 1 else v[0]) for k, v in sorted(texts.items())}
 
 
 def test_the_numbers_of_the_steps_are_those_their_versions_were_set_with():
