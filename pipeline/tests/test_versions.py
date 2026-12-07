@@ -256,22 +256,30 @@ def _base() -> str | None:
             b == base or _git("merge-base", "--is-ancestor", b, base) is not None for b in bases
         ):
             return base
+    for ref in ("origin/main", "main"):  # diverged: the shared main first
+        if base := _git("merge-base", "HEAD", ref):
+            return base.strip()
     return None
 
 
-def _versions_at(text: str | None) -> dict:
-    """The versions written in `text` (a versions.py), by name."""
+def _versions_at(text: str | None) -> dict | None:
+    """The versions written in `text` (a versions.py), by name; None when it cannot be read."""
     found: dict = {}
     if text is not None:
-        exec(compile(text, "versions.py", "exec"), found)
+        try:
+            exec(compile(text, "versions.py", "exec"), found)
+        except Exception:  # noqa: BLE001  # a commit's versions.py left broken
+            return None
     return {k: v for k, v in found.items() if k.isupper()}
 
 
 def _changes(base: str) -> list[tuple[str, str, set[str], dict, dict]]:
     """Each change of the branch: what (a commit, or what is not committed), its message, the
-    files it changed (a merge as against its first parent), the versions before and after."""
-    log = _git("log", "--diff-merges=first-parent", "--format=%x00%H%x01%B%x02", "--name-only",
-               f"{base}..HEAD") or ""  # fmt: skip
+    files it changed, the versions before and after. Merges are not changes of their own (what
+    they bring was checked where it was made; one made inside a merge is not seen)."""
+    log = _git("log", "--no-merges", "--format=%x00%H%x01%B%x02", "--name-only", f"{base}..HEAD")
+    if log is None:
+        pytest.fail("git log of the branch failed: nothing could be checked")
     changes = []
     for entry in log.split("\x00")[1:]:
         commit, _, rest = entry.partition("\x01")
@@ -302,13 +310,19 @@ def test_a_change_to_what_a_step_reads_raises_its_version_or_says_why_not():
             pytest.fail(f"{m} is loaded from outside {REPO}: run the tests of its own checkout")
     unraised = []
     for what, message, changed, before, after in _changes(base):
-        if ACKNOWLEDGED.search(message):
-            continue  # this change said its results stay as they were
+        read = changed & files.keys()
+        if not read or ACKNOWLEDGED.search(message):
+            continue  # nothing a step reads, or said: its results stay as they were
+        if before is None or after is None:
+            unraised.append(f"{what}: its versions.py cannot be read, to tell what it raised")
+            continue
         raised = {k for k, v in after.items() if before.get(k, object()) != v}
-        unraised += [
-            f"{files[f]} ({what}): raise versions.{' / '.join(sorted(feeds[files[f]]))} in the"
-            f" same commit, or say 'Versions: unchanged (why)' in it"
-            for f in sorted(changed & files.keys())
-            if not feeds[files[f]] & raised
-        ]
+        for f in sorted(read):
+            named = feeds[files[f]]
+            renamed = not named <= after.keys()  # a version named otherwise then: any raise
+            if not (named & raised or (renamed and raised)):
+                unraised.append(
+                    f"{files[f]} ({what}): raise versions.{' / '.join(sorted(named))} in the"
+                    f" same commit, or say 'Versions: unchanged (why)' in it"
+                )
     assert not unraised, "\n".join(unraised)
