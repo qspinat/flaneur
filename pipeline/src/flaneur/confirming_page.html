@@ -48,13 +48,14 @@
   #frame.today #old, #frame.today #seam, #frame.alone #old, #frame.alone #seam { visibility: hidden; }
   #frame.alone { cursor: default; --around: 168px; }  /* no slider under a print's views */
   #frame.alone + #under { display: none; }
-  /* on a print's views, the old photo itself, pinned in a corner: compared without leaving the view */
-  #frame #thumb { position: absolute; top: 10px; right: 10px; max-width: 22%; max-height: 30%; cursor: pointer;
+  /* on a view of today alone (a print's, the photographer's), the old photo pinned in a corner; on the
+     old photo alone, today's street: both always in sight */
+  :is(#frame, #stood-box) #thumb { position: absolute; z-index: 3; top: 10px; right: 10px; max-width: 22%; max-height: 30%; cursor: pointer;
                   pointer-events: auto; box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--quiet); }
   /* a click puts it away for the session; this tab brings it back */
-  #thumb-show { position: absolute; top: 10px; right: 10px; min-height: 32px; padding: 4px 10px; cursor: pointer;
+  #thumb-show { position: absolute; z-index: 3; top: 10px; right: 10px; min-height: 32px; padding: 4px 10px; cursor: pointer;
                 font-size: 13px; background: var(--ground); color: var(--text); border: 1px solid var(--quiet); border-radius: 6px; }
-  #frame #thumb[hidden], #thumb-show[hidden] { display: none; }
+  :is(#frame, #stood-box) #thumb[hidden], #thumb-show[hidden] { display: none; }
   /* what a print item (no camera), a camera with a print, or one with a print proposed shows */
   body.print-item :is(#outlines, #parallax, #more-views, #pairing, #camera-help, #camera-more, #legend-camera) { display: none; }
   body:not(.print-item) :is(#plate, #print-help, #legend-print) { display: none; }
@@ -350,8 +351,8 @@
 <dialog id="help" aria-labelledby="help-title">
   <button id="help-close" class="quiet-button" aria-label="Fermer l'aide"><kbd>Échap</kbd> Fermer</button>
   <h2 id="help-title">Touches et aide</h2>
-  <p class="keys" id="print-help"><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui (ou <kbd>Espace</kbd> enfoncé) · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante. La photo ancienne reste en vignette dans un coin du tirage et de la vue d'aujourd'hui.</p>
-  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante (sauf sur la vue Photographe) · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>E</kbd> le photographe : où se tenait la caméra, dans le panorama d'aujourd'hui en 360° ; <kbd>E</kbd> de nouveau, le panorama suivant ; là, glisser ou <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> tournent la vue, la molette zoome, <kbd>Échap</kbd> en sort (les flèches changent alors de photo) ; <kbd>Entrée</kbd>, <kbd>P</kbd> et <kbd>X</kbd> y jugent la caméra · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Sur les vues d'un tirage proposé pas encore répondu, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage ; la caméra se juge sur ses propres vues.</p>
+  <p class="keys" id="print-help"><b>Un tirage proposé, sans caméra.</b> <kbd>Entrée</kbd> oui, c'est ici : la photo montre ce lieu et le tirage y est bien posé ; elle entre dans la balade · <kbd>P</kbd> près : le bon endroit, mais le tirage mal posé ; elle attend d'être placée à la main · <kbd>X</kbd> non : pas ce lieu, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>T</kbd> le tirage posé dans la vue d'aujourd'hui · <kbd>A</kbd> la même vue, sans lui (ou <kbd>Espace</kbd> enfoncé) · <kbd>U</kbd> la photo ancienne · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante. La photo ancienne reste en vignette dans un coin du tirage et de la vue d'aujourd'hui, la vue d'aujourd'hui dans un coin de la photo ancienne ; un clic la range, un autre la ramène.</p>
+  <p class="keys" id="camera-help"><kbd>Entrée</kbd> oui · <kbd>P</kbd> bons bâtiments, caméra à corriger · <kbd>X</kbd> non, puis <kbd>1</kbd>–<kbd>5</kbd> pourquoi · <kbd>S</kbd> passer · <kbd>←</kbd> <kbd>→</kbd> précédente, suivante (sauf sur la vue Photographe) · <kbd>Espace</kbd> enfoncé : aujourd'hui seul · <kbd>O</kbd> contours · <kbd>L</kbd> contours corrigés de la parallaxe · <kbd>K</kbd> paires côte à côte, <kbd>N</kbd> (<kbd>Maj</kbd>+<kbd>N</kbd>) la paire suivante (précédente) · <kbd>F</kbd> la paire choisie fausse (ou plus) · <kbd>V</kbd> la vue de l'autre panorama · <kbd>E</kbd> le photographe : où se tenait la caméra, dans le panorama d'aujourd'hui en 360° ; <kbd>E</kbd> de nouveau, le panorama suivant ; la photo ancienne en vignette dans un coin ; là, glisser ou <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> tournent la vue, la molette zoome, <kbd>Échap</kbd> en sort (les flèches changent alors de photo) ; <kbd>Entrée</kbd>, <kbd>P</kbd> et <kbd>X</kbd> y jugent la caméra · <kbd>T</kbd> le tirage, s'il y en a un, <kbd>A</kbd> la même vue sans lui (ou <kbd>Espace</kbd> enfoncé sur le tirage) ; sur un tirage proposé à côté de la caméra, <kbd>G</kbd> le prendre, <kbd>R</kbd> ne pas le prendre (puis pourquoi), sans rien dire de la caméra. Sur les vues d'un tirage proposé pas encore répondu, <kbd>Entrée</kbd> et <kbd>X</kbd> répondent au tirage ; la caméra se juge sur ses propres vues.</p>
   <p class="keys" id="camera-more">La photo est posée sur la vue d'aujourd'hui prise du panorama placé par COLMAP le plus proche de sa caméra quand il l'est nettement plus que ceux qui ont servi à la placer (sinon de l'un d'eux), cadrée comme sa caméra : glissez pour passer de l'une à l'autre. Les plaques disent à combien de mètres de la caméra se tient le panorama ; l'autre plaque (ou V) montre la vue de l'autre. Le panorama ne se tient pas où se tenait le photographe (voir le plan) : les façades proches se décalent d'autant. L redessine les contours là où la vue d'aujourd'hui voit ce qu'ils montrent, d'après les murs ajustés entre panoramas (sinon BD TOPO) : jugez alors sur les façades encore debout ; un arbre, un réverbère, un bâtiment démoli depuis prennent la distance du mur derrière eux et restent décalés. Oui : les façades, les arêtes et les fuyantes se continuent d'une image à l'autre, la caméra au bon endroit à un mètre près (à quelques mètres du panorama, les façades proches se décalent un peu, les lointaines non). P : les bons bâtiments, mais la caméra à déplacer ou à tourner ; elle sera corrigée plus tard. Un « non » ou un P la retire ; les photos situées à partir d'elle le seront de nouveau sans elle.</p>
   <p class="keys"><kbd>?</kbd> ou <kbd>Échap</kbd> ferme cette aide.</p>
 </dialog>
@@ -454,12 +455,18 @@ for (const el of [$('thumb'), $('thumb-show')]) {
   el.addEventListener('click', () => { thumbOff = !thumbOff; sayThumb(); });
 }
 let thumbOff = false;  // put away by a click, for the session
-// on a print's views but the old photo's own, the old photo in a corner (or the tab to bring it back)
+// the other picture in a corner (or the tab to bring it back), in whichever box shows: the old
+// photo on a view of today alone (a print's, the photographer's), today's street on the old photo's
 function sayThumb() {
-  const p = photos[at], shows = !!p && printView();
-  $('thumb').hidden = !shows || thumbOff;
-  $('thumb-show').hidden = !shows || !thumbOff;
-  const url = !$('thumb').hidden && frameOf(p, 'old');
+  const p = photos[at];
+  const other = !p ? null : view === 'old' ? 'bare' : printView() || view === STOOD ? 'old' : null;
+  $(view === STOOD ? 'stood-box' : 'frame').append($('thumb'), $('thumb-show'));
+  $('thumb').hidden = !other || thumbOff;
+  $('thumb-show').hidden = !other || !thumbOff;
+  const today = other === 'bare';
+  $('thumb').alt = today ? 'La vue d\'aujourd\'hui, en vignette' : 'La photo ancienne, en vignette';
+  $('thumb-show').textContent = today ? 'Montrer la vue d\'aujourd\'hui' : 'Montrer la photo ancienne';
+  const url = !$('thumb').hidden && frameOf(p, other);
   if (url && !$('thumb').src.endsWith(url)) $('thumb').src = url;
 }
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
