@@ -6286,6 +6286,9 @@ NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in t
     NightStep(("segmenter",), model=True),
     NightStep(("murs", "--masques"), model=True),
     NightStep(("murs",), model=True),
+    # the volunteers' panoramas agreed with their neighbours on the pairs just made: as kept
+    # while nothing moved (measured 07/12: the same file, 12 min), else at once, not by hand
+    NightStep(("accorder",), model=False),
     NightStep(("reperes-proposer", "--write", "--au-plus", str(NIGHT_LANDMARKS)), model=True),
     *(NightStep(("match-check", "--perimes", "--matcher", m), model=True) for m in MATCHERS),
     NightStep(("match",), model=True),
@@ -6414,10 +6417,11 @@ def update(
     """Remet à jour ce qui dépend des annotations. Par défaut le léger : la liste des photos
     placées, la balade, la scène en 3D (une mise à jour à la fois). `--suivre` : le léger
     refait dès que les pages ont enregistré une annotation (après 10 s de calme).
-    `--nuit` : les étapes lourdes dans l'ordre (segmenter, murs, repères proposés, contrôles
-    périmés, match, porter, tirages : chacune ne refait que ce qui est périmé ; puis l'enchaînement,
-    refait en entier), puis le léger ; une étape qui échoue n'arrête pas les suivantes ; après
-    `--jusqua`, seules celles sans modèle partent (relevé, tirages). Aucun modèle n'y est
+    `--nuit` : les étapes lourdes dans l'ordre (relevé, segmenter, murs, accord, repères proposés,
+    contrôles périmés, match, porter, tirages, propositions : chacune ne refait que ce qui est
+    périmé ; puis l'enchaînement, refait en entier), puis le léger ; une étape qui échoue n'arrête
+    pas les suivantes ; après `--jusqua`, seules celles sans modèle partent (relevé, accord,
+    tirages, propositions). Aucun modèle n'y est
     téléchargé : un modèle absent fait échouer son étape, en le nommant."""
     if suivre and nuit:
         raise typer.BadParameter("--suivre ou --nuit : pas les deux")
