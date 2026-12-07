@@ -8,13 +8,32 @@
   "OTHER_STREET_M": "300",
   "RENUMBERED_BY": "1890",
   "SAME_DOOR_M": "30",
-  "TODAY": "'ban'"
+  "TODAY": "'ban'",
+  "_FIELDS": "\"operator.itemgetter('source', 'street', 'housenumber', 'lon', 'lat')\"",
+  "_NUMBER": "\"re.compile('\\\\\\\\d+')\"",
+  "_TO_BAN": "\"operator.itemgetter('nom_voie', 'numero', 'lon', 'lat')\""
  },
  "flaneur.agreement": {
   "APPLIED": "'all'",
   "MOST_TURNED_DEG": "10.0",
   "PULL": "0.01",
   "SCALE_DEG": "0.5"
+ },
+ "flaneur.behind": {
+  "ABOVE": "0.0625",
+  "GROUND_M": "0.1",
+  "GROUND_REACH_M": "30.0",
+  "GROUND_RING": "0.13333333333333333",
+  "LEAST_ABOVE": "5",
+  "LEAST_GROUND": "50",
+  "LEAST_ON_LINE": "30",
+  "LINES": "2",
+  "LINE_M": "0.25",
+  "MOST_POINTS": "4000",
+  "OUTSIDE_DEG": "5.0",
+  "RING": "0.06666666666666667",
+  "STEEPEST": "0.15",
+  "TRIES": "200"
  },
  "flaneur.blocks": {
   "MOST_PAIRS": "500000",
@@ -31,6 +50,12 @@
   "PAGE": "1000",
   "SIMPLIFY_M": "0.3",
   "WFS_URL": "'https://data.geopf.fr/wfs/ows'"
+ },
+ "flaneur.carrying": {
+  "FADE_M": "[5.0, 20.0]",
+  "LEAST_STRENGTH": "0.1",
+  "MIN_AGREE_TODAY": "40",
+  "MIN_SHARED": "100"
  },
  "flaneur.chain": {
   "CHAIN_M": "80",
@@ -49,6 +74,14 @@
   "DECOY_M": "[30, 150]",
   "MERGE_PX": "1.5",
   "PASSES": "5"
+ },
+ "flaneur.confirming": {
+  "FRAMES": "['old', 'today', 'outlines', 'parallax', 'print', 'bare']",
+  "MODULE_TYPES": "[['.css', 'text/css'], ['.js', 'text/javascript']]",
+  "PAGE": "'confirming_page.html'",
+  "REASONS": "['reproduction', 'other_street', 'not_street', 'mirrored', 'other']",
+  "VERDICTS": "['yes', 'near', 'no']",
+  "VIEWS": "['print', 'bare', 'old', 'today', 'outlines', 'parallax', 'pairs', 'photographe']"
  },
  "flaneur.crop": {
   "ANALYSIS_SIDE": "400",
@@ -108,7 +141,7 @@
  "flaneur.db": {
   "COLUMNS": "['id', 'source', 'source_id', 'record_url', 'title', 'caption', 'photographer', 'date_text', 'year_start', 'year_end', 'image_url', 'license', 'credit', 'camera_lat', 'camera_lon', 'raw']",
   "COPY_COLUMNS": "['photo_id', 'negative']",
-  "DERIVED_TABLES": "[(\"'copies'\", ['photo_id', 'negative']), (\"'locations'\", ['photo_id', 'status', 'label', 'street_id', 'point', 'precision_m']), (\"'panoramas'\", ['id', 'lon', 'lat', 'azimuth', 'taken', 'sequence', 'rank', 'license', 'producer', 'sd_url']), (\"'placements'\", ['photo_id', 'is_street_view', 'match', 'match_panoramax_id', 'lon', 'lat', 'heading', 'confidence', 'reason']), (\"'streets'\", ['id', 'label', 'status', 'current_label', 'arrondissements', 'note', 'geometry'])]",
+  "DERIVED_TABLES": "[['copies', ['photo_id', 'negative']], ['locations', ['photo_id', 'status', 'label', 'street_id', 'point', 'precision_m']], ['panoramas', ['id', 'lon', 'lat', 'azimuth', 'taken', 'sequence', 'rank', 'license', 'producer', 'sd_url']], ['placements', ['photo_id', 'is_street_view', 'match', 'match_panoramax_id', 'lon', 'lat', 'heading', 'confidence', 'reason']], ['streets', ['id', 'label', 'status', 'current_label', 'arrondissements', 'note', 'geometry']]]",
   "LOCATION_COLUMNS": "['photo_id', 'status', 'label', 'street_id', 'point', 'precision_m']",
   "OPEN_LICENSES": "['CC0', 'CC-BY-4.0']",
   "OPEN_LICENSES_SQL": "\"('CC0', 'CC-BY-4.0')\"",
@@ -138,15 +171,27 @@
   "WIDEST_DEG": "0.25",
   "WIDE_DEG": "4.0"
  },
+ "flaneur.depthmaps": {
+  "FAR_M": "150.0",
+  "GROWN": "2",
+  "KEPT": "4",
+  "LEAST_CELLS": "25",
+  "LEAST_VIEWS": "3",
+  "LEVEL": "0",
+  "MODEL": "'Ruicheng/moge-2-vitl-normal'",
+  "NEAR_M": "30.0",
+  "SCALED_ON": "40"
+ },
  "flaneur.export": {
   "AHEAD_DEG": "25",
   "ALBERT_KAHN": "'albert_kahn:'",
+  "ARTICLE": "'re.compile(\"^(?:de la |de l\\'|des |du |de |d\\')\", re.IGNORECASE)'",
   "CHANGES_SAID": "['CC-BY-4.0']",
   "DIRECTIONS": "['forward', 'back', 'left', 'right']",
   "ERA_DEG": "30",
   "ERA_M": "20",
   "FORWARD_M": "[8, 250]",
-  "LICENSES": "[(\"'CC-BY-4.0'\", 'CC BY 4.0'), (\"'CC-BY-SA-4.0'\", 'CC BY-SA 4.0'), (\"'CC0'\", 'domaine public (CC0)'), (\"'etalab-2.0'\", 'Licence Ouverte 2.0')]",
+  "LICENSES": "[['CC-BY-4.0', 'CC BY 4.0'], ['CC-BY-SA-4.0', 'CC BY-SA 4.0'], ['CC0', 'domaine public (CC0)'], ['etalab-2.0', 'Licence Ouverte 2.0']]",
   "MOVED_M": "15",
   "PHOTO_SIDE": "1600",
   "SAME_WAY_DEG": "45",
@@ -207,13 +252,25 @@
   "WALL_SHARE": "0.03",
   "WIDEST_M": "1.0"
  },
+ "flaneur.fakes": {
+  "BLUR_PX": "[1.0, 2.5]",
+  "FADED": "[0.6, 0.85]",
+  "GRAIN": "8.0",
+  "SEPIA": "['float64', [3], [0.55, 0.78, 1.0]]"
+ },
+ "flaneur.fixing": {},
  "flaneur.gazetteer": {
-  "ABBREVIATED": "[(\"'av'\", 'avenue'), (\"'bd'\", 'boulevard'), (\"'st'\", 'saint'), (\"'ste'\", 'sainte')]",
-  "DATASETS": "[(\"'current'\", 'denominations-emprises-voies-actuelles'), (\"'obsolete'\", 'denominations-des-voies-caduques')]",
+  "ABBREVIATED": "[['av', 'avenue'], ['bd', 'boulevard'], ['st', 'saint'], ['ste', 'sainte']]",
+  "DATASETS": "[['current', 'denominations-emprises-voies-actuelles'], ['obsolete', 'denominations-des-voies-caduques']]",
+  "DESCRIBED": "\"re.compile('\\\\\\\\s+(?:(?:entre|depuis|pendant|lors|avec|devant|derrière)\\\\\\\\b|(?:le|la|les)\\\\\\\\s+\\\\\\\\d)', re.IGNORECASE)\"",
   "EXPORT_URL": "'https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/{}/exports/json'",
   "MAX_TRAILING_WORDS": "2",
   "MOST_WORDS": "7",
+  "NUMBER_BEFORE": "\"re.compile('(\\\\\\\\d+(?:\\\\\\\\s?(?:bis|ter))?)(?:\\\\\\\\s?[-–]\\\\\\\\s?\\\\\\\\d+)?\\\\\\\\s*,?\\\\\\\\s*$', re.IGNORECASE)\"",
   "PARTICLES": "['d', 'de', 'des', 'du', 'l', 'la', 'le', 'les']",
+  "REMOVED": "\"re.compile('^Supprimée?\\\\\\\\b')\"",
+  "SEE": "\"re.compile('\\\\\\\\bVoir\\\\\\\\s*:\\\\\\\\s*(?P<name>[^(.;]+?)\\\\\\\\s*\\\\\\\\((?P<type>[^)]+)\\\\\\\\)')\"",
+  "TARGET": "'re.compile(\"\\\\\\\\b(?:Actuellement|Dénommée?|Devenue?)\\\\\\\\s+(?:une\\\\\\\\s+)?(?P<part>partie\\\\\\\\s+(?:de\\\\\\\\s+la\\\\\\\\s+|du\\\\\\\\s+|des\\\\\\\\s+|de\\\\\\\\s+l\\'|de\\\\\\\\s+))?(?:la\\\\\\\\s+|le\\\\\\\\s+|l\\')?(?P<label>(?i:rue|ruelle|boulevard|avenue|place|quai|imp)'",
   "TITLE_TYPES": "['allee', 'avenue', 'barriere', 'boulevard', 'butte', 'carrefour', 'chaussee', 'chemin', 'cite', 'cour', 'cours', 'cul', 'esplanade', 'faubourg', 'galerie', 'impasse', 'jardin', 'marche', 'montee', 'parvis', 'passage', 'passerelle', 'place', 'pont', 'port', 'porte', 'poterne', 'promenade', 'quai', 'rond', 'route', 'rue', 'ruelle', 'sente', 'sentier', 'square', 'terrasse', 'villa', 'voie']",
   "_TYPE": "'(?i:rue|ruelle|boulevard|avenue|place|quai|impasse|passage|pont|carrefour|faubourg|cour|cité|square|villa|allée|chaussée|port|porte|barrière|parvis|rond-point|galerie|marché|cul-de-sac|sentier|chemin(?! de fer)|route|butte|montée|esplanade|jardin|bd\\\\b\\\\.?|av\\\\.)'"
  },
@@ -221,14 +278,17 @@
   "ADDRESS_M": "50",
   "CORNER_TOLERANCE_M": "15",
   "DOOR_FROM_STREET_M": "50",
+  "FROM": "'re.compile(\"\\\\\\\\b(?:vue?s?|prise?s?)\\\\\\\\s+(?:du|des|de\\\\\\\\s+la|de\\\\\\\\s+l[\\'’]|d[\\'’]|de)\\\\\\\\s*|\\\\\\\\bdepuis\\\\\\\\s\", re.IGNORECASE)'",
+  "NO_DOORS": "['Addresses', [['_doors', []]]]",
   "STATUS_RANK": "['corner', 'viewpoint_street', 'address', 'street', 'removed', 'ambiguous', 'not_found']",
+  "TOWARDS": "'re.compile(\"\\\\\\\\b(?:vers|en\\\\\\\\s+direction\\\\\\\\s+(?:du|des|de)|près\\\\\\\\s+(?:du|des|de))\\\\\\\\b|\\\\\\\\b(?:en\\\\\\\\s+direction|près)\\\\\\\\s+d[\\'’]\", re.IGNORECASE)'",
   "_READINGS": "'SELECT r.*, p.year_start AS year, p.title FROM readings r LEFT JOIN photos p ON p.id = r.photo_id'"
  },
  "flaneur.landmarks": {
   "ALWAYS": "[[None, None]]",
-  "BUILDINGS": "[(\"'notre-dame'\", ['notre-dame-tours', 'notre-dame-fleche'])]",
+  "BUILDINGS": "[['notre-dame', ['notre-dame-tours', 'notre-dame-fleche']]]",
   "EDGE": "0.05",
-  "LANDMARKS": "[(\"'arc-de-triomphe'\", None), (\"'colonne-de-juillet'\", None), (\"'colonne-vendome'\", None), (\"'hotel-de-ville'\", None), (\"'institut-coupole'\", None), (\"'invalides-dome'\", None), (\"'madeleine'\", None), (\"'notre-dame-fleche'\", None), (\"'notre-dame-tours'\", None), (\"'opera'\", None), (\"'pantheon-dome'\", None), (\"'porte-saint-denis'\", None), (\"'porte-saint-martin'\", None), (\"'sacre-coeur-dome'\", None), (\"'saint-augustin-dome'\", None), (\"'saint-etienne-du-mont-tour'\", None), (\"'saint-eustache'\", None), (\"'saint-germain-des-pres-tour'\", None), (\"'saint-germain-l-auxerrois-beffroi'\", None), (\"'saint-gervais-tour'\", None), (\"'saint-nicolas-des-champs-tour'\", None), (\"'saint-paul-saint-louis-dome'\", None), (\"'saint-severin-tour'\", None), (\"'saint-sulpice-tours'\", None), (\"'saint-vincent-de-paul-tours'\", None), (\"'sainte-chapelle-fleche'\", None), (\"'sainte-clotilde-fleches'\", None), (\"'sorbonne-dome'\", None), (\"'tour-clovis'\", None), (\"'tour-de-l-horloge'\", None), (\"'tour-eiffel'\", None), (\"'tour-saint-jacques'\", None), (\"'tribunal-de-commerce-dome'\", None), (\"'trinite-tour'\", None), (\"'val-de-grace-dome'\", None)]",
+  "LANDMARKS": "[['arc-de-triomphe', ['Landmark', [['at', [648292.7, 6863982.1]], ['name', 'Arc de Triomphe'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 108.4]]]], ['colonne-de-juillet', ['Landmark', [['at', [653708.6, 6861643.2]], ['name', 'Colonne de Juillet'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 82.5]]]], ['colonne-vendome', ['Landmark', [['at', [650809.4, 6863257.9]], ['name', 'Colonne Vendôme'], ['spread', 0.0], ['standing', [[None, 1871], [1875, None]]], ['top', 78.3]]]], ['hotel-de-ville', ['Landmark', [['at', [652459.6, 6862028.4]], ['name', 'Hôtel de Ville (campanile)'], ['spread', 0.0], ['standing', [[None, 1871], [1882, None]]], ['top', 92.1]]]], ['institut-coupole', ['Landmark', [['at', [651351.6, 6862116.6]], ['name', 'Institut de France (coupole)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 68.2]]]], ['invalides-dome', ['Landmark', [['at', [649557.6, 6861884.8]], ['name', 'Invalides (dôme)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 132.4]]]], ['madeleine', ['Landmark', [['at', [650435.4, 6863522.8]], ['name', 'La Madeleine (fronton)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 71.4]]]], ['notre-dame-fleche', ['Landmark', [['at', [652300.0, 6861625.0]], ['name', 'Notre-Dame (flèche)'], ['spread', 0.0], ['standing', [[1859, 2019], [2024, None]]], ['top', 129.8]]]], ['notre-dame-tours', ['Landmark', [['at', [652242.0, 6861664.0]], ['name', 'Notre-Dame (tours)'], ['spread', 18.6], ['standing', [[None, None]]], ['top', 105.4]]]], ['opera', ['Landmark', [['at', [650978.8, 6863771.6]], ['name', 'Opéra Garnier (faîte)'], ['spread', 0.0], ['standing', [[1867, None]]], ['top', 101.8]]]], ['pantheon-dome', ['Landmark', [['at', [652015.0, 6860880.5]], ['name', 'Panthéon (dôme)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 149.6]]]], ['porte-saint-denis', ['Landmark', [['at', [652525.9, 6863498.8]], ['name', 'Porte Saint-Denis'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 61.8]]]], ['porte-saint-martin', ['Landmark', [['at', [652727.8, 6863430.5]], ['name', 'Porte Saint-Martin'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 53.2]]]], ['sacre-coeur-dome', ['Landmark', [['at', [651824.4, 6865385.2]], ['name', 'Sacré-Cœur (dôme)'], ['spread', 0.0], ['standing', [[1891, None]]], ['top', 208.0]]]], ['saint-augustin-dome', ['Landmark', [['at', [650035.6, 6864256.4]], ['name', 'Saint-Augustin (dôme)'], ['spread', 0.0], ['standing', [[1871, None]]], ['top', 112.1]]]], ['saint-etienne-du-mont-tour', ['Landmark', [['at', [652134.5, 6860929.5]], ['name', 'Saint-Étienne-du-Mont (tour)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 111.6]]]], ['saint-eustache', ['Landmark', [['at', [651918.2, 6862814.4]], ['name', 'Saint-Eustache (façade)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 87.1]]]], ['saint-germain-des-pres-tour', ['Landmark', [['at', [651125.5, 6861766.0]], ['name', 'Saint-Germain-des-Prés (tour)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 91.9]]]], ['saint-germain-l-auxerrois-beffroi', ['Landmark', [['at', [651648.3, 6862399.8]], ['name', \"Beffroi de Saint-Germain-l'Auxerrois\"], ['spread', 0.0], ['standing', [[1863, None]]], ['top', 73.5]]]], ['saint-gervais-tour', ['Landmark', [['at', [652660.0, 6861915.0]], ['name', 'Saint-Gervais (tour)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 92.3]]]], ['saint-nicolas-des-champs-tour', ['Landmark', [['at', [652592.7, 6863023.4]], ['name', 'Saint-Nicolas-des-Champs (tour)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 69.6]]]], ['saint-paul-saint-louis-dome', ['Landmark', [['at', [653140.0, 6861799.2]], ['name', 'Saint-Paul-Saint-Louis (dôme)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 95.4]]]], ['saint-severin-tour', ['Landmark', [['at', [651973.0, 6861553.0]], ['name', 'Saint-Séverin (tour)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 80.1]]]], ['saint-sulpice-tours', ['Landmark', [['at', [651138.5, 6861417.8]], ['name', 'Saint-Sulpice (tours)'], ['spread', 20.0], ['standing', [[None, None]]], ['top', 105.2]]]], ['saint-vincent-de-paul-tours', ['Landmark', [['at', [652464.7, 6864497.4]], ['name', 'Saint-Vincent-de-Paul (tours)'], ['spread', 13.7], ['standing', [[None, None]]], ['top', 96.4]]]], ['sainte-chapelle-fleche', ['Landmark', [['at', [651944.0, 6861903.0]], ['name', 'Sainte-Chapelle (flèche)'], ['spread', 0.0], ['standing', [[1853, None]]], ['top', 94.9]]]], ['sainte-clotilde-fleches', ['Landmark', [['at', [650065.4, 6862280.2]], ['name', 'Sainte-Clotilde (flèches)'], ['spread', 8.7], ['standing', [[1857, None]]], ['top', 99.4]]]], ['sorbonne-dome', ['Landmark', [['at', [651801.5, 6861132.5]], ['name', 'Sorbonne (dôme de la chapelle)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 98.5]]]], ['tour-clovis', ['Landmark', [['at', [652146.7, 6860877.4]], ['name', 'Tour Clovis (lycée Henri-IV)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 101.3]]]], ['tour-de-l-horloge', ['Landmark', [['at', [652023.1, 6861996.8]], ['name', \"Tour de l'Horloge (Palais de justice)\"], ['spread', 0.0], ['standing', [[None, None]]], ['top', 70.9]]]], ['tour-eiffel', ['Landmark', [['at', [648238.0, 6862258.4]], ['name', 'Tour Eiffel'], ['spread', 0.0], ['standing', [[1889, None]]], ['top', 326.1]]]], ['tour-saint-jacques', ['Landmark', [['at', [652230.0, 6862192.5]], ['name', 'Tour Saint-Jacques'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 90.8]]]], ['tribunal-de-commerce-dome', ['Landmark', [['at', [652061.6, 6861942.0]], ['name', 'Tribunal de commerce (dôme)'], ['spread', 0.0], ['standing', [[1865, None]]], ['top', 80.8]]]], ['trinite-tour', ['Landmark', [['at', [650974.0, 6864306.2]], ['name', 'La Trinité (tour)'], ['spread', 0.0], ['standing', [[1867, None]]], ['top', 105.5]]]], ['val-de-grace-dome', ['Landmark', [['at', [651706.8, 6860257.7]], ['name', 'Val-de-Grâce (dôme)'], ['spread', 0.0], ['standing', [[None, None]]], ['top', 115.8]]]]]",
   "NONE_KEYS": "['checked', 'image', 'none', 'photo_id']",
   "SIDE": "1000",
   "SPIRES": "['notre-dame-fleche', 'sainte-chapelle-fleche']"
@@ -238,7 +298,7 @@
   "BORROW_M": "10",
   "BORROW_RANKS": "3",
   "FOV": "60.0",
-  "HEADINGS": "[0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]",
+  "HEADINGS": "['int64', [12], [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330]]",
   "MIDDLE": "0.2",
   "MIN_EDGES": "3",
   "MIN_VIEWS": "5",
@@ -257,7 +317,10 @@
  },
  "flaneur.lomag": {
   "DESCRIBED_SIDE": "784",
-  "WEIGHTS": "[(\"'dad.pth'\", '7d827844649faf5213ba97e7adb43e16b936dd3d11ab2d0fc0d602c67fae781f'), (\"'dinov2_vitl14_pretrain.pth'\", 'd5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428'), (\"'loma_G.pth'\", '9d925dc9861fb8e52489a1d2d2354780d5d38e34cbe0c6b10830d0ebe6055941')]"
+  "WEIGHTS": "[['dad.pth', '7d827844649faf5213ba97e7adb43e16b936dd3d11ab2d0fc0d602c67fae781f'], ['dinov2_vitl14_pretrain.pth', 'd5383ea8f4877b2472eb973e0fd72d557c7da5d3611bd527ceeb1d7162cbf428'], ['loma_G.pth', '9d925dc9861fb8e52489a1d2d2354780d5d38e34cbe0c6b10830d0ebe6055941']]"
+ },
+ "flaneur.marking": {
+  "PAGE": "'marking_page.html'"
  },
  "flaneur.match": {
   "AGREE_M": "1.0",
@@ -274,7 +337,7 @@
   "FOVS": "'range(30, 95, 5)'",
   "GROUND_ROUNDS": "10",
   "HIDDEN_M": "0.5",
-  "HORIZONS": "[0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7, 0.75]",
+  "HORIZONS": "['float64', [11], [0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6000000000000001, 0.65, 0.7, 0.75]]",
   "HORIZON_IN": "[0.1, 0.9]",
   "KEYPOINTS": "2048",
   "LANDMARK_M": "5.0",
@@ -284,7 +347,7 @@
   "MIN_MATCHES": "15",
   "MIN_REFINED": "10",
   "MIN_SOURCES": "2",
-  "MODELS": "[(\"'disk.onnx'\", ['https://github.com/fabio-sim/LightGlue-ONNX/releases/download/v1.0.0/disk.onnx', 'f02f18e254bd52d978981c715a4e7961f15afaa23290379b9b357f6745df12c4'])]",
+  "MODELS": "[['disk.onnx', ['https://github.com/fabio-sim/LightGlue-ONNX/releases/download/v1.0.0/disk.onnx', 'f02f18e254bd52d978981c715a4e7961f15afaa23290379b9b357f6745df12c4']]]",
   "MOST_MOVED_M": "50",
   "MOST_SPREAD_M": "0.4",
   "NEAR_M": "150",
@@ -317,6 +380,23 @@
   "ZOOM_SIDE": "640",
   "ZOOM_UPPER": "0.6"
  },
+ "flaneur.nightly": {
+  "NIGHT_LANDMARKS": "60",
+  "OFFLINE": "[['FLANEUR_MODELS_OFFLINE', '1'], ['HF_HUB_OFFLINE', '1'], ['TRANSFORMERS_OFFLINE', '1']]",
+  "QUIET_S": "10",
+  "WATCH_S": "5"
+ },
+ "flaneur.offline": {},
+ "flaneur.outlines": {
+  "COLUMN_STEP": "2",
+  "CORNERS_M": "60",
+  "CORNER_FROM_M": "3",
+  "CORNER_SAMPLES": "8",
+  "MOVES_M": "[-4.0, 4.0]",
+  "NEAR_PX": "2.5",
+  "TURNS_DEG": "[-12.0, -6.0, 6.0, 12.0]",
+  "UPRIGHT": "2.0"
+ },
  "flaneur.panoramas": {
   "DOUBTFUL_DEG": "30",
   "LINK_M": "[2, 15]",
@@ -327,14 +407,13 @@
   "TILE_LIMIT": "1000"
  },
  "flaneur.panoramax": {
+  "EMAIL": "\"re.compile('[\\\\\\\\w.+-]+@[\\\\\\\\w-]+(?:\\\\\\\\.[\\\\\\\\w-]+)+')\"",
   "ON_STREET_M": "8",
   "SEARCH_URL": "'https://api.panoramax.xyz/api/search'"
  },
- "flaneur.paths": {
-  "ANSWER_FILES": "[None, None, None, None, None]"
- },
  "flaneur.pilot": {
-  "AREAS": "[(\"'cite'\", None), (\"'saint-severin'\", None)]",
+  "AREA": "'POLYGON ((652252.3625982055 6861255.3535065, 651752.3625982055 6861255.3535065, 651752.3625982055 6861755.3535065, 652240.0080593074 6861755.3535065, 652240.0080593074 6862070.473887316, 652740.0080593074 6862070.473887316, 652740.0080593074 6861570.473887316, 652252.3625982055 6861570.473887316, 652252.3625982055 6861255.3535065))'",
+  "AREAS": "[['cite', 'POLYGON ((652740.0080593074 6861570.473887316, 652740.0080593074 6862070.473887316, 652240.0080593074 6862070.473887316, 652240.0080593074 6861570.473887316, 652740.0080593074 6861570.473887316))'], ['saint-severin', 'POLYGON ((652252.3625982055 6861255.3535065, 652252.3625982055 6861755.3535065, 651752.3625982055 6861755.3535065, 651752.3625982055 6861255.3535065, 652252.3625982055 6861255.3535065))']]",
   "AROUND_POINT_M": "40",
   "DOWNLOADS_AT_ONCE": "8",
   "HALF_SIDE_M": "250",
@@ -369,7 +448,7 @@
  },
  "flaneur.placing": {
   "BEHIND": "'les deux rayons se croisent derrière un des panoramas : pas le même détail'",
-  "COOL": "[255.0, 160.0, 40.0]",
+  "COOL": "['float32', [3], [255.0, 160.0, 40.0]]",
   "EPIPOLAR_M": "[1.0, 200.0]",
   "EPIPOLAR_SAMPLES": "1000",
   "FULL_WIDTH": "6144",
@@ -380,11 +459,12 @@
   "NEAR_M": "40",
   "NOT_MET": "\"les deux rayons ne se rencontrent pas : ils passent à {:.1f} m l'un de l'autre ({:g} m au plus) — pas le même détail, ou la position d'un des deux panoramas est fausse\"",
   "NOT_SET_RIGHT": "\"ce voisin ne s'accorde pas avec le panorama (leurs détails communs) : pas de second clic avec lui\"",
+  "PAGE": "'placing_page.html'",
   "RETRY_S": "60.0",
   "SHOWN": "1280",
   "TINT_M": "[2.0, 60.0]",
   "WALL_SAMPLES": "40",
-  "WARM": "[40.0, 120.0, 255.0]"
+  "WARM": "['float32', [3], [40.0, 120.0, 255.0]]"
  },
  "flaneur.placings": {
   "ANSWERS": "['fits', 'points', 'far', 'skip']",
@@ -393,6 +473,7 @@
  },
  "flaneur.plates": {
   "BAND": "0.06",
+  "LABEL": "'albert_kahn_label.png'",
   "LABEL_CORNER": "[0.35, 0.25]",
   "LABEL_LEAST_PX": "16",
   "LABEL_SCALES": "[0.8, 0.9, 1.0, 1.1, 1.25]",
@@ -421,7 +502,7 @@
  },
  "flaneur.prints": {
   "AHEAD": "0.2",
-  "CARRIED": "[(\"'own_new'\", 'carried_new_home'), (\"'own_old'\", 'carried_old_home')]",
+  "CARRIED": "[['own_new', 'carried_new_home'], ['own_old', 'carried_old_home']]",
   "DEDUPE": "0.002",
   "DIRECT_LEAST": "6",
   "EDGE_MAX": "0.2",
@@ -444,6 +525,24 @@
   "SIM_PULL": "3.0",
   "UNIFORM_STD": "3.0"
  },
+ "flaneur.proposals": {
+  "METHOD": "\"boxes cut from the references (a building's joined), column from their top\"",
+  "MIN_FOUND": "18",
+  "MOST": "6",
+  "NEAR": "0.03",
+  "PART_OF": "[['notre-dame-fleche', 'notre-dame'], ['notre-dame-tours', 'notre-dame']]",
+  "REFERENCE_KEYPOINTS": "1024",
+  "REFERENCE_SIDE": "1024",
+  "SEEN_M": "2500.0",
+  "SOURCE_KEYS": "['title', 'page', 'licence']",
+  "SURE": "0.7",
+  "TILE": "800",
+  "TOP_SHARE": "0.3333333333333333",
+  "UPPER": "0.6"
+ },
+ "flaneur.proposing": {
+  "SIDE": "640"
+ },
  "flaneur.queueing": {
   "ISOLATED_WITHIN_M": "15",
   "MIN_SHARED": "100",
@@ -451,23 +550,46 @@
  },
  "flaneur.read": {
   "ABBREVIATIONS": "'bd\\\\b\\\\.?|av\\\\.'",
-  "BUILDINGS": "[None, None]",
-  "KIND_RULES": "[['portrait', 'subject', None], ['aerial', 'title', None], ['interior', 'title', None], ['courtyard', 'title', None], ['interior', 'subject in a building', None], ['courtyard', 'subject', None], ['detail', 'subject', None]]",
-  "NORMALISE": "[[None, \"'\"], [None, '\\\\1ain\\\\2-']]",
+  "ARRONDISSEMENT": "\"re.compile('\\\\\\\\b(?:\\\\\\\\d{1,2}\\\\\\\\s?(?:er|e|ème|eme)(?:\\\\\\\\s*,\\\\\\\\s*|\\\\\\\\s+et\\\\\\\\s+))*\\\\\\\\d{1,2}\\\\\\\\s?(?:er|e|ème|eme)\\\\\\\\s+arrondissement')\"",
+  "BUILDINGS": "[\"re.compile('\\\\\\\\b(?:église|basilique|temple)\\\\\\\\s+.+?(?=\\\\\\\\s*[,()]|\\\\\\\\s+(?:et|rue|quai|place|boulevard|avenue)\\\\\\\\b|$)', re.IGNORECASE)\", 're.compile(\"\\\\\\\\b(?:h[ôo]tel|couvent|collège|abbaye)\\\\\\\\s+(?:de |du |des |d\\')\\\\\\\\S.*?(?=\\\\\\\\s*[,()]|\\\\\\\\s+(?:et|rue|quai|place|boulevard|avenue)\\\\\\\\b|$)\", re.IGNORECASE)']",
+  "COURTYARD": "\"re.compile('\\\\\\\\b(?:cour|jardin)\\\\\\\\b[^,]*,\\\\\\\\s*(?P<address>\\\\\\\\d+[^,]*?\\\\\\\\b(?:rue|quai|place|boulevard)\\\\\\\\b[^,]+)', re.IGNORECASE)\"",
+  "KIND_RULES": "[['portrait', 'subject', \"re.compile('^\\\\\\\\s*(portrait|carte de visite)\\\\\\\\b', re.IGNORECASE)\"], ['aerial', 'title', \"re.compile('vue a[ée]rienne', re.IGNORECASE)\"], ['interior', 'title', \"re.compile('\\\\\\\\bint[ée]rieurs?\\\\\\\\b(?!\\\\\\\\s+(?:de\\\\\\\\s+la\\\\\\\\s+cour|du\\\\\\\\s+passage|de\\\\\\\\s+la\\\\\\\\s+cité))', re.IGNORECASE)\"], ['courtyard', 'title', \"re.compile('\\\\\\\\b(?:sur cour|cour int[ée]rieure|vue sur cour|dans la cour|vieille cour)\\\\\\\\b', re.IGNORECASE)\"], ['interior', 'subject in a building', \"re.compile('\\\\\\\\b(?:nef|ch[œo]e?ur|d[ée]ambulatoire|bas-c[ôo]t[ée]s?|vitra(?:il|ux)|piliers?|chapiteaux?|stalles?|b[ée]nitier|retable|baptist[èe]re|base de colonne|vo[ûu]tes?|chapelle|autel|orgues?|tribune|jub[ée], re.IGNORECASE)\"], ['courtyard', 'subject', \"re.compile('\\\\\\\\b(?:jardin du presbyt[èe]re|charniers?|clo[îi]tres?|cimeti[èe]re)\\\\\\\\b|^\\\\\\\\s*(?:le )?jardin\\\\\\\\b', re.IGNORECASE)\"], ['detail', 'subject', \"re.compile('\\\\\\\\b(?:portail|niche|fronton|d[ée]cor sculpt[ée]|bas-relief|statue|mascaron|heurtoir|cariatides?|gargouilles?|grilles?)\\\\\\\\b|^\\\\\\\\s*(?:la )?porte\\\\\\\\b', re.IGNORECASE)\"]]",
+  "NORMALISE": "[[\"re.compile('[’ʼ]')\", \"'\"], [\"re.compile('\\\\\\\\b(S)(t|te)\\\\\\\\.\\\\\\\\s*(?=[A-ZÀ-Ý])')\", '\\\\1ain\\\\2-']]",
   "NOT_A_STREET_VIEW": "['aerial', 'courtyard', 'detail', 'interior', 'portrait']",
   "ORDINAL": "'\\\\d{1,2}\\\\s?(?:er|e|ème|eme)'",
   "PLACE_KINDS": "['courtyard', 'interior']",
-  "ROMAN": "[(\"'I'\", 1), (\"'L'\", 50), (\"'V'\", 5), (\"'X'\", 10)]",
+  "ROMAN": "[['I', 1], ['L', 50], ['V', 5], ['X', 10]]",
+  "ROMAN_ARRONDISSEMENT": "\"re.compile('\\\\\\\\b([IVXL]+)(?:er|e|ème)?\\\\\\\\s?arr\\\\\\\\.')\"",
+  "STREET": "\"re.compile('(?:(?P<number>\\\\\\\\d+(?:\\\\\\\\s?(?:bis|ter))?(?:\\\\\\\\s?[-–]\\\\\\\\s?\\\\\\\\d+)?)\\\\\\\\s+)?\\\\\\\\b(?P<type>(?i:rue|ruelle|boulevard|avenue|place|quai|impasse|passage|pont|carrefour|faubourg|cour|cité|square|villa|allée|chaussée|)\"",
   "STREET_TYPES": "'rue|ruelle|boulevard|avenue|place|quai|impasse|passage|pont|carrefour|faubourg|cour|cité|square|villa|allée|chaussée|port|porte|barrière|parvis|rond-point|galerie|marché|cul-de-sac|sentier|chemin(?! de fer)|route|butte|montée|esplanade|jardin'",
   "SUBJECT": "'subject'",
   "SUBJECT_IN_BUILDING": "'subject in a building'",
   "TITLE": "'title'",
+  "TOWARDS": "'re.compile(\"\\\\\\\\bvers (?:la |le |l\\'|les )?(?P<place>[^\\\\\\\\d,.;()][^,.;()]*?)(?=\\\\\\\\s+vers\\\\\\\\b|[,.;()]|$)\", re.IGNORECASE)'",
+  "VIEWPOINT": "'re.compile(\"vue prise (?:de|du|des|depuis|au|à|coin)\\\\\\\\s+(?:la\\\\\\\\s+|l\\'|le\\\\\\\\s+|les\\\\\\\\s+)?(?P<place>[^\\\\\\\\d,.;()][^,.;()]*?)(?=\\\\\\\\s+vers\\\\\\\\b|[,.;()]|$)\", re.IGNORECASE)'",
   "_NAME_END": "'(?=\\\\s*[,()]|\\\\s+(?:et|rue|quai|place|boulevard|avenue)\\\\b|$)'",
   "_PLACE": "'(?P<place>[^\\\\d,.;()][^,.;()]*?)(?=\\\\s+vers\\\\b|[,.;()]|$)'"
  },
+ "flaneur.reconstruct": {
+  "BORROW_M": "10.0",
+  "BORROW_RANKS": "5",
+  "FAR_OFF_M": "30",
+  "FIT_TRIES": "2000",
+  "INLIER_M": "6",
+  "MARGIN_SHARE": "0.2",
+  "MIN_AGREEING": "0.5",
+  "MOST": "500",
+  "MOST_WITH_MARGIN": "750",
+  "NO_POSES": "['Poses', [['centres', ['float64', [0, 3], []]], ['forwards', ['float64', [0, 3], []]], ['ids', []], ['ups', ['float64', [0, 3], []]]]]",
+  "OPTIONS": "'spatial global perspective-overlapping'",
+  "OVERLAP_M": "50",
+  "POSES": "['centres', 'forwards', 'ups']",
+  "SMALLEST_M": "60",
+  "TILE_M": "250"
+ },
  "flaneur.registration": {
   "CLICKED_OFF": "0.015625",
-  "CORNERS": "[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]",
+  "CORNERS": "['float32', [4, 2], [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]]",
   "LEAST_STANDING": "4",
   "MATCHED_PX": "3.0",
   "MIN_COVER": "0.25",
@@ -476,19 +598,21 @@
   "MIN_POINTS": "2",
   "MIN_SPREAD": "0.1",
   "MIN_STANDING": "6",
+  "ROBUST": "['fit', [], [['robust', True]]]",
   "SHIFTED_FROM": "4",
   "SOFT_EDGE": "0.02",
   "STANDING_FOCAL": "[0.2, 5.0]",
   "STANDING_OFF": "0.01",
   "TRIPOD_M": "1.5",
-  "_CENTRES_TO_CORNERS": "[[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]]",
-  "_CORNERS_1": "[[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]",
-  "_CORNERS_TO_CENTRES": "[[1.0, 0.0, -0.5], [0.0, 1.0, -0.5], [0.0, 0.0, 1.0]]"
+  "_CENTRES_TO_CORNERS": "['float64', [3, 3], [[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]]]",
+  "_CORNERS_1": "['float64', [4, 3], [[0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 1.0], [0.0, 1.0, 1.0]]]",
+  "_CORNERS_TO_CENTRES": "['float64', [3, 3], [[1.0, 0.0, -0.5], [0.0, 1.0, -0.5], [0.0, 0.0, 1.0]]]"
  },
  "flaneur.review": {
   "DECISIONS": "['confirm', 'fix', 'not_a_street_view', 'skip']",
   "ENTRANCE_DECISIONS": "['confirm', 'fix', 'skip']",
-  "PARIS": "[(\"'lat'\", [48.8, 48.95]), (\"'lon'\", [2.2, 2.5])]",
+  "PAGE": "'review_page.html'",
+  "PARIS": "[['lat', [48.8, 48.95]], ['lon', [2.2, 2.5]]]",
   "SAME_ENTRANCE": "0.5"
  },
  "flaneur.scene": {
@@ -507,11 +631,40 @@
   "STILL": "[<Part.BUILT: 1>, <Part.GROUND: 2>, <Part.STANDING: 3>]",
   "STRUCTURE": "['Building', 'Wall', 'Bridge', 'Tunnel']",
   "UNSEEN": "0",
-  "_AXES": "[[[1.0, -0.0, 0.0], [0.0, 0.08715574274765817, -0.9961946980917455], [0.0, 0.9961946980917455, 0.08715574274765817]], [[0.8660254037844387, -0.49999999999999994, 0.0], [0.043577871373829076, 0.07547908730517333, -0.9961946980917457], [0.4980973490458727, 0.862729915662821, 0.08715574274765817]], [[0.5000000000000001, -0.8660254037844386, 0.0], [0.07547908730517332, 0.04357787137382909, -0.9961946980917455], [0.8627299156628209, 0.4980973490458729, 0.08715574274765817]], [[6.123233995736766e-17, -1.0, 0.0], [0.08715574274765817, 5.336750069161486e-18, -0.9961946980917455], [0.9961946980917455, 6.099933241728101e-17, 0.08715574274765817]], [[-0.49999999999999983, -0.8660254037844387, 0.0], [0.07547908730517333, -0.04357787137382907, -0.9961946980917455], [0.862729915662821, -0.4980973490458726, 0.08715574274765817]], [[-0.8660254037844387, -0.49999999999999994, 0.0], [0.043577871373829076, -0.07547908730517333, -0.9961946980917457], [0.4980973490458727, -0.862729915662821, 0.08715574274765817]], [[-1.0, -1.2246467991473532e-16, 0.0], [1.0673500138322972e-17, -0.08715574274765817, -0.9961946980917455], [1.2199866483456202e-16, -0.9961946980917455, 0.08715574274765817]], [[-0.8660254037844386, 0.5000000000000001, 0.0], [-0.04357787137382909, -0.07547908730517332, -0.9961946980917455], [-0.4980973490458729, -0.8627299156628209, 0.08715574274765817]], [[-0.5000000000000004, 0.8660254037844384, 0.0], [-0.0754790873051733, -0.043577871373829125, -0.9961946980917455], [-0.8627299156628206, -0.4980973490458732, 0.08715574274765817]], [[-1.8369701987210297e-16, 1.0, 0.0], [-0.08715574274765817, -1.6010250207484456e-17, -0.9961946980917455], [-0.9961946980917455, -1.82997997251843e-16, 0.08715574274765817]], [[0.5000000000000001, 0.8660254037844386, 0.0], [-0.07547908730517332, 0.04357787137382909, -0.9961946980917455], [-0.8627299156628209, 0.4980973490458729, 0.08715574274765817]], [[0.8660254037844384, 0.5000000000000004, 0.0], [-0.043577871373829125, 0.0754790873051733, -0.9961946980917455], [-0.4980973490458732, 0.8627299156628206, 0.08715574274765817]]]",
-  "_PART": "[(\"'Banner'\", <Part.STANDING: 3>), (\"'Barrier'\", <Part.STANDING: 3>), (\"'Bench'\", <Part.STANDING: 3>), (\"'Bicycle'\", <Part.MOVING: 4>), (\"'Bicyclist'\", <Part.MOVING: 4>), (\"'Bike Lane'\", <Part.GROUND: 2>), (\"'Bike Rack'\", <Part.STANDING: 3>), (\"'Billboard'\", <Part.STANDING: 3>), (\"'Bird'\", <Part.MOVING: 4>), (\"'Boat'\", <Part.MOVING: 4>), (\"'Bridge'\", <Part.BUILT: 1>), (\"'Building'\", <Part.BUILT: 1>), (\"'Bus'\", <Part.MOVING: 4>), (\"'CCTV Camera'\", <Part.STANDING: 3>), (\"'Car Mount'\", <Part.MOVING: 4>), (\"'Car'\", <Part.MOVING: 4>), (\"'Caravan'\", <Part.MOVING: 4>), (\"'Catch Basin'\", <Part.GROUND: 2>), (\"'Crosswalk - Plain'\", <Part.GROUND: 2>), (\"'Curb Cut'\", <Part.GROUND: 2>), (\"'Curb'\", <Part.GROUND: 2>), (\"'Ego Vehicle'\", <Part.MOVING: 4>), (\"'Fence'\", <Part.STANDING: 3>), (\"'Fire Hydrant'\", <Part.STANDING: 3>), (\"'Ground Animal'\", <Part.MOVING: 4>), (\"'Guard Rail'\", <Part.STANDING: 3>), (\"'Junction Box'\", <Part.STANDING: 3>), (\"'Lane Marking - Crosswalk'\", <Part.GROUND: 2>), (\"'Lane Marking - General'\", <Part.GROUND: 2>), (\"'Mailbox'\", <Part.STANDING: 3>), (\"'Manhole'\", <Part.GROUND: 2>), (\"'Motorcycle'\", <Part.MOVING: 4>), (\"'Motorcyclist'\", <Part.MOVING: 4>), (\"'On Rails'\", <Part.MOVING: 4>), (\"'Other Rider'\", <Part.MOVING: 4>), (\"'Other Vehicle'\", <Part.MOVING: 4>), (\"'Parking'\", <Part.GROUND: 2>), (\"'Pedestrian Area'\", <Part.GROUND: 2>), (\"'Person'\", <Part.MOVING: 4>), (\"'Phone Booth'\", <Part.STANDING: 3>), (\"'Pole'\", <Part.STANDING: 3>), (\"'Pothole'\", <Part.GROUND: 2>), (\"'Rail Track'\", <Part.GROUND: 2>), (\"'Road'\", <Part.GROUND: 2>), (\"'Sand'\", <Part.GROUND: 2>), (\"'Service Lane'\", <Part.GROUND: 2>), (\"'Sidewalk'\", <Part.GROUND: 2>), (\"'Snow'\", <Part.GROUND: 2>), (\"'Street Light'\", <Part.STANDING: 3>), (\"'Terrain'\", <Part.GROUND: 2>), (\"'Traffic Light'\", <Part.STANDING: 3>), (\"'Traffic Sign (Back)'\", <Part.STANDING: 3>), (\"'Traffic Sign (Front)'\", <Part.STANDING: 3>), (\"'Traffic Sign Frame'\", <Part.STANDING: 3>), (\"'Trailer'\", <Part.MOVING: 4>), (\"'Trash Can'\", <Part.STANDING: 3>), (\"'Truck'\", <Part.MOVING: 4>), (\"'Tunnel'\", <Part.BUILT: 1>), (\"'Utility Pole'\", <Part.STANDING: 3>), (\"'Vegetation'\", <Part.STANDING: 3>), (\"'Wall'\", <Part.BUILT: 1>), (\"'Water'\", <Part.GROUND: 2>), (\"'Wheeled Slow'\", <Part.MOVING: 4>)]"
+  "_AXES": "['float64', [12, 3, 3], [[[1.0, -0.0, 0.0], [0.0, 0.08715574274765817, -0.9961946980917455], [0.0, 0.9961946980917455, 0.08715574274765817]], [[0.8660254037844387, -0.49999999999999994, 0.0], [0.043577871373829076, 0.07547908730517333, -0.9961946980917457], [0.4980973490458727, 0.862729915662821, 0.08715574274765817]], [[0.5000000000000001, -0.8660254037844386, 0.0], [0.07547908730517332, 0.04357787137382909, -0.9961946980917455], [0.8627299156628209, 0.4980973490458729, 0.08715574274765817]], [[6.123233995736766e-17, -1.0, 0.0], [0.08715574274765817, 5.336750069161486e-18, -0.9961946980917455], [0.9961946980917455, 6.099933241728101e-17, 0.08715574274765817]], [[-0.49999999999999983, -0.8660254037844387, 0.0], [0.07547908730517333, -0.04357787137382907, -0.9961946980917455], [0.862729915662821, -0.4980973490458726, 0.08715574274765817]], [[-0.8660254037844387, -0.49999999999999994, 0.0], [0.043577871373829076, -0.07547908730517333, -0.9961946980917457], [0.4980973490458727, -0.862729915662821, 0.08715574274765817]], [[-1.0, -1.2246467991473532e-16, 0.0], [1.0673500138322972e-17, -0.08715574274765817, -0.9961946980917455], [1.2199866483456202e-16, -0.9961946980917455, 0.08715574274765817]], [[-0.8660254037844386, 0.5000000000000001, 0.0], [-0.04357787137382909, -0.07547908730517332, -0.9961946980917455], [-0.4980973490458729, -0.8627299156628209, 0.08715574274765817]], [[-0.5000000000000004, 0.8660254037844384, 0.0], [-0.0754790873051733, -0.043577871373829125, -0.9961946980917455], [-0.8627299156628206, -0.4980973490458732, 0.08715574274765817]], [[-1.8369701987210297e-16, 1.0, 0.0], [-0.08715574274765817, -1.6010250207484456e-17, -0.9961946980917455], [-0.9961946980917455, -1.82997997251843e-16, 0.08715574274765817]], [[0.5000000000000001, 0.8660254037844386, 0.0], [-0.07547908730517332, 0.04357787137382909, -0.9961946980917455], [-0.8627299156628209, 0.4980973490458729, 0.08715574274765817]], [[0.8660254037844384, 0.5000000000000004, 0.0], [-0.043577871373829125, 0.0754790873051733, -0.9961946980917455], [-0.4980973490458732, 0.8627299156628206, 0.08715574274765817]]]]",
+  "_PART": "[['Banner', <Part.STANDING: 3>], ['Barrier', <Part.STANDING: 3>], ['Bench', <Part.STANDING: 3>], ['Bicycle', <Part.MOVING: 4>], ['Bicyclist', <Part.MOVING: 4>], ['Bike Lane', <Part.GROUND: 2>], ['Bike Rack', <Part.STANDING: 3>], ['Billboard', <Part.STANDING: 3>], ['Bird', <Part.MOVING: 4>], ['Boat', <Part.MOVING: 4>], ['Bridge', <Part.BUILT: 1>], ['Building', <Part.BUILT: 1>], ['Bus', <Part.MOVING: 4>], ['CCTV Camera', <Part.STANDING: 3>], ['Car Mount', <Part.MOVING: 4>], ['Car', <Part.MOVING: 4>], ['Caravan', <Part.MOVING: 4>], ['Catch Basin', <Part.GROUND: 2>], ['Crosswalk - Plain', <Part.GROUND: 2>], ['Curb Cut', <Part.GROUND: 2>], ['Curb', <Part.GROUND: 2>], ['Ego Vehicle', <Part.MOVING: 4>], ['Fence', <Part.STANDING: 3>], ['Fire Hydrant', <Part.STANDING: 3>], ['Ground Animal', <Part.MOVING: 4>], ['Guard Rail', <Part.STANDING: 3>], ['Junction Box', <Part.STANDING: 3>], ['Lane Marking - Crosswalk', <Part.GROUND: 2>], ['Lane Marking - General', <Part.GROUND: 2>], ['Mailbox', <Part.STANDING: 3>], ['Manhole', <Part.GROUND: 2>], ['Motorcycle', <Part.MOVING: 4>], ['Motorcyclist', <Part.MOVING: 4>], ['On Rails', <Part.MOVING: 4>], ['Other Rider', <Part.MOVING: 4>], ['Other Vehicle', <Part.MOVING: 4>], ['Parking', <Part.GROUND: 2>], ['Pedestrian Area', <Part.GROUND: 2>], ['Person', <Part.MOVING: 4>], ['Phone Booth', <Part.STANDING: 3>], ['Pole', <Part.STANDING: 3>], ['Pothole', <Part.GROUND: 2>], ['Rail Track', <Part.GROUND: 2>], ['Road', <Part.GROUND: 2>], ['Sand', <Part.GROUND: 2>], ['Service Lane', <Part.GROUND: 2>], ['Sidewalk', <Part.GROUND: 2>], ['Snow', <Part.GROUND: 2>], ['Street Light', <Part.STANDING: 3>], ['Terrain', <Part.GROUND: 2>], ['Traffic Light', <Part.STANDING: 3>], ['Traffic Sign (Back)', <Part.STANDING: 3>], ['Traffic Sign (Front)', <Part.STANDING: 3>], ['Traffic Sign Frame', <Part.STANDING: 3>], ['Trailer', <Part.MOVING: 4>], ['Trash Can', <Part.STANDING: 3>], ['Truck', <Part.MOVING: 4>], ['Tunnel', <Part.BUILT: 1>], ['Utility Pole', <Part.STANDING: 3>], ['Vegetation', <Part.STANDING: 3>], ['Wall', <Part.BUILT: 1>], ['Water', <Part.GROUND: 2>], ['Wheeled Slow', <Part.MOVING: 4>]]"
  },
  "flaneur.sources": {
   "MODELS_OFFLINE": "'FLANEUR_MODELS_OFFLINE'"
+ },
+ "flaneur.sources.albert_kahn": {
+  "CREDIT": "'Département des Hauts-de-Seine, musée départemental Albert-Kahn'",
+  "EXPORT_URL": "'https://opendata.hauts-de-seine.fr/api/explore/v2.1/catalog/datasets/archives-de-la-planete-paris/exports/json'",
+  "LICENCES": "[['Librement réutilisable (CC-00) - Domaine Public', 'CC0'], ['Librement réutilisable (CC-BY-4.0)', 'CC-BY-4.0']]",
+  "LICENCES_URL": "'https://opendata.hauts-de-seine.fr/api/explore/v2.1/catalog/datasets/archives-de-la-planete/exports/json?select=identifiant_fakir,licence_reutilisation_1,droits_cessibles'",
+  "YEAR": "\"re.compile('\\\\\\\\b(1[89]\\\\\\\\d\\\\\\\\d)\\\\\\\\b')\""
+ },
+ "flaneur.sources.paris_musees": {
+  "API_URL": "'https://apicollections.parismusees.paris.fr/graphql'",
+  "CARNAVALET": "'12'",
+  "COUNT_QUERY": "'{ nodeQuery(limit: 1, filter: {conditions: [\\n  {field: \"type\", value: \"oeuvre\"},\\n  {field: \"field_musee\", value: \"12\"},\\n  {field: \"field_visuels.entity.field_image_libre\", value: \"1\"},\\n  {field: \"field_oeuvre_types_objet.entity.name\", value: \"Photographie\"}\\n]}) { count } }'",
+  "CREDIT": "'Paris Musées / Musée Carnavalet, Histoire de Paris'",
+  "FILTER": "'{conditions: [\\n  {field: \"type\", value: \"oeuvre\"},\\n  {field: \"field_musee\", value: \"12\"},\\n  {field: \"field_visuels.entity.field_image_libre\", value: \"1\"},\\n  {field: \"field_oeuvre_types_objet.entity.name\", value: \"Photographie\"}\\n]}'",
+  "PAGE_QUERY": "'{ nodeQuery(offset: %d, limit: %d, sort: {field: \"nid\"}, filter: {conditions: [\\n  {field: \"type\", value: \"oeuvre\"},\\n  {field: \"field_musee\", value: \"12\"},\\n  {field: \"field_visuels.entity.field_image_libre\", value: \"1\"},\\n  {field: \"field_oeuvre_types_objet.entity.name\", value: \"Photographie\"}\\n]}) {\\n  entities { ... on NodeOeuvre {\\n    nid title absolutePath\\n    fieldDateProduction { startYear endYear century }\\n    fieldOeuvreAuteurs { entity { fieldAuteurAuteur { entity { entityLabel } } } }\\n    fieldOeuvreGeolocalisation { lat lng }\\n    fieldVisuels { entity { publicUrl fieldImageLibre fieldLegende } }\\n  } } } }'",
+  "PAGE_SIZE": "200"
+ },
+ "flaneur.stats": {
+  "STREET_WORDS": "\"re.compile('\\\\\\\\b(?:rue|ruelle|boulevard|avenue|place|quai|impasse|passage|pont|carrefour|faubourg|cour|cité|square|villa|allée|chaussée|port|porte|barrière|parvis|rond-point|galerie|marché|cul-de-sac|sentier|chem, re.IGNORECASE)\""
+ },
+ "flaneur.stood": {
+  "ARROW_M": "3.0",
+  "BEHIND_DEG": "60.0",
+  "DOWN_DEG": "[10.0, 30.0]",
+  "HEAD_DEG": "25.0",
+  "HEAD_M": "0.6",
+  "MOST": "10",
+  "RING_M": "0.5",
+  "RING_POINTS": "48"
  },
  "flaneur.survey": {
   "AGREE_DEG": "2.0",
@@ -521,22 +674,5 @@
   "MOST_SHIFT_M": "5.0",
   "PRODUCER": "'Immergis pour la Ville de Paris'",
   "SPREAD_DEG": "20.0"
- },
- "flaneur.versions": {
-  "AGREEMENT": "'9bda6ab3'",
-  "AREAS": "'31dddfc214a136e8'",
-  "CHAIN": "'5a346ad3'",
-  "COVERS": "[(\"'agreement'\", ['AGREEMENT']), (\"'bridging'\", ['REGISTERING', 'PRINTS']), (\"'buildings'\", ['MATCH']), (\"'chain'\", ['CHAIN']), (\"'chaining'\", ['CHAIN']), (\"'depth'\", ['WALLS_FITTED', 'AGREEMENT', 'SURVEY']), (\"'facades'\", ['WALLS_FITTED']), (\"'landmarks'\", ['MATCH']), (\"'level'\", ['LEVEL']), (\"'lomag'\", ['LOMAG', 'DIRECT', 'CHAIN']), (\"'match'\", ['MATCH', 'DIRECT', 'PRINTS', 'PRINT_PROPOSALS', 'CHAIN']), (\"'panoramas'\", ['AGREEMENT']), (\"'placed'\", ['REGISTERING']), (\"'placing'\", ['SURVEY']), (\"'poses'\", ['SURVEY']), (\"'print_proposals'\", ['PRINT_PROPOSALS']), (\"'prints'\", ['PRINTS', 'PRINT_PROPOSALS', 'DIRECT']), (\"'registration'\", ['REGISTERING', 'PRINTS', 'PRINT_PROPOSALS']), (\"'segment'\", ['WALLS_FITTED']), (\"'survey'\", ['SURVEY'])]",
-  "DIRECT": "[(\"'disk'\", '865bde8f444a07f9'), (\"'lomag'\", '1fa333dd06ea071e')]",
-  "LANDMARKS": "'b7a0c9910ae6f2a7'",
-  "LEVEL": "'74c71935'",
-  "LOMAG": "'fd8a962d'",
-  "LOMA_REVISION": "'415caedde23a9ed479172ed174fe4ff7b4514d4b'",
-  "MATCH": "'8375b595089efd8d'",
-  "PRINTS": "'f7b92c519835a586'",
-  "PRINT_PROPOSALS": "'743c646d3c36a504'",
-  "REGISTERING": "'567e86a29bb2fffc'",
-  "SURVEY": "'1'",
-  "WALLS_FITTED": "[1, '6531cfc60ced1252']"
  }
 }
