@@ -11,6 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
 
+import httpx
+import numpy as np
+
 
 def write_atomic(path: Path, write: Callable[[BinaryIO], None]) -> None:
     """Write a file whole, then name it: an interrupted write never leaves a truncated one, and
@@ -117,6 +120,20 @@ def rows(path: Path) -> list[dict]:
 
 def write_json(path: Path, data: Any) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False))
+
+
+def download(client: httpx.Client, url: str, path: Path) -> None:
+    """What `url` serves, written into `path` as it comes (followed through redirects)."""
+    with client.stream("GET", url, follow_redirects=True) as response:
+        response.raise_for_status()
+        with path.open("wb") as out:
+            for chunk in response.iter_bytes():
+                out.write(chunk)
+
+
+def median(values: list[float]) -> float:
+    """The median of `values`, 0 when there are none."""
+    return float(np.median(values)) if values else 0.0
 
 
 def read_json(path: Path) -> Any:

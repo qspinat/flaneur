@@ -19,9 +19,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flaneur import fixing, match, versions
+from flaneur import match, versions
 from flaneur.panoramax import Picture
-from flaneur.sources import read_json, write_json
+from flaneur.sources import median, read_json, write_json
 
 HEADINGS = np.arange(0, 360, 30)  # views all around (degrees from the picture's centre)
 FOV, SIDE = 60.0, 600  # finer than the picture: edges read to a tenth of a degree more
@@ -129,7 +129,8 @@ def measure(pictures: dict[str, Path], out: Path) -> dict[str, list[float] | Non
     kept in `out` as they come; those already there, measured the same way, are not
     measured again."""
     now = setup()
-    done = kept(out) if read_json(out).get("setup") == now else {}
+    was = read_json(out)
+    done = was.get("tilts", {}) if was.get("setup") == now else {}
     todo = [(i, path) for i, path in pictures.items() if i not in done]
     if todo:
         with ProcessPoolExecutor() as pool:
@@ -153,7 +154,7 @@ def summary(tilts: dict[str, list[float] | None]) -> dict[str, float]:
     return {
         "panoramas": len(tilts),
         "measured": len(leaning),
-        "median_deg": fixing.median(leaning),
+        "median_deg": median(leaning),
         "p90_deg": float(np.percentile(leaning, 90)) if leaning else 0.0,
     }
 

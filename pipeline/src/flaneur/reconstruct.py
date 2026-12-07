@@ -30,7 +30,7 @@ from PIL import Image
 from flaneur import fixing
 from flaneur.gazetteer import angle
 from flaneur.panoramax import Picture
-from flaneur.sources import write_json
+from flaneur.sources import median, write_json
 
 TILE_M = 250  # tiles on a fixed grid of Lambert-93 metres: a new panorama changes one tile
 OVERLAP_M = 50  # each tile is reconstructed with this margin, for the panoramas at its edge
@@ -344,6 +344,6 @@ def _median_fix(fixes: np.ndarray) -> tuple[float, float, float]:
 def summary(fixes: dict[str, dict]) -> dict[str, float]:
     return {
         "placed": len(fixes),
-        "median_shift_m": fixing.median([float(np.hypot(*f["fix"][:2])) for f in fixes.values()]),
-        "median_turn_deg": fixing.median([abs(f["fix"][2]) for f in fixes.values()]),
+        "median_shift_m": median([float(np.hypot(*f["fix"][:2])) for f in fixes.values()]),
+        "median_turn_deg": median([abs(f["fix"][2]) for f in fixes.values()]),
     }

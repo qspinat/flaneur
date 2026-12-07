@@ -24,7 +24,7 @@ import onnxruntime as ort
 
 from flaneur.blocks import MOST_PAIRS
 from flaneur.gazetteer import angle
-from flaneur.sources import pinned_file, write_atomic
+from flaneur.sources import download, pinned_file, write_atomic
 
 MODELS = {  # each with its SHA-256 (the copy every match was made with, downloaded 2026-10-30)
     "disk.onnx": (
@@ -78,16 +78,8 @@ def fetch_models(client: httpx.Client, folder: Path) -> Path:
     """The models, downloaded once into `folder`, each kept only with its SHA-256 (see
     pinned_file)."""
 
-    def download(url: str) -> Callable[[Path], None]:
-        def into(part: Path) -> None:
-            response = client.get(url, follow_redirects=True)
-            response.raise_for_status()
-            part.write_bytes(response.content)
-
-        return into
-
     for name, (url, digest) in MODELS.items():
-        pinned_file(folder / name, digest, download(url), url)
+        pinned_file(folder / name, digest, lambda part, url=url: download(client, url, part), url)
     return folder
 
 
@@ -1341,7 +1333,7 @@ def _sample(picture: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 HIDDEN_M = 0.5  # a spot is seen from a panorama if nothing stands this much before it
-SEES_M = 200  # the walls a camera can meet, for the views of today
+SEES_M = 200  # how far a ray is followed to meet the street (see to_street)
 FIRST_STEP_M = 0.5  # where a ray meets the street: looked for at 0.5, 1, 2, 4… m
 GROUND_ROUNDS = 10  # then narrowed down by halves this many times
 
@@ -1355,7 +1347,7 @@ def real_view(
     return _cut(picture, panorama.axes, directions, size)
 
 
-def _to_street(
+def to_street(
     eye: np.ndarray, ahead: np.ndarray, street_z: Callable[[np.ndarray, np.ndarray], np.ndarray]
 ) -> np.ndarray:
     """How far each ray from `eye` goes before it meets the street (inf: up, or never within

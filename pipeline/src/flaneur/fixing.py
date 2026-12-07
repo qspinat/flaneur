@@ -4,7 +4,6 @@ applied)."""
 
 from dataclasses import replace
 
-import numpy as np
 from shapely.geometry import Point
 
 from flaneur.gazetteer import to_degrees
@@ -15,10 +14,6 @@ def recorded(x: float, y: float, azimuth: float | None) -> list[float]:
     """A panorama's recorded position and heading, as kept beside a correction found for it
     (see still)."""
     return [round(x, 2), round(y, 2), round(azimuth or 0.0, 2)]
-
-
-def median(values: list[float]) -> float:
-    return float(np.median(values)) if values else 0.0
 
 
 def still(entry: dict | None, p: Picture) -> bool:

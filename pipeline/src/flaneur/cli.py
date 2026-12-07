@@ -93,6 +93,7 @@ from flaneur.sources import (
     MODELS_OFFLINE,
     ModelMissing,
     albert_kahn,
+    median,
     models_offline,
     paris_musees,
     read_json,
@@ -479,11 +480,10 @@ def _not_agreed() -> None:
 
 def _placed(pictures: list[Picture], corrected: bool = True) -> list[Picture]:
     """The panoramas where they were taken: placed with each other (reconstruct), else moved
-    as their run's nearest panoramas so placed (reconstruct.borrowed), else as recorded (not
-    by their own roofs and corners: dropped); then, `corrected`, set right on the map as
-    `flaneur recaler` found (poses.APPLIED of it) — which judges them as COLMAP left them. A
-    panorama turned so has caches of its own (_levelled_name: its views are other pixels): the
-    corrected world and recaler's each make theirs (masks, pairs) when asked."""
+    as their run's nearest panoramas so placed (reconstruct.borrowed), else as recorded; then,
+    `corrected`, set right on the map by the corrections kept (poses.APPLIED of them: none
+    today). A panorama turned so has caches of its own (_levelled_name: its views are other
+    pixels), made when asked."""
     fixes = read_json(FIXES)
     found = {i: tuple(fixes[i]["fix"]) for i in _fixed_by_colmap(pictures, fixes)}
     placed = fixing.applied(pictures, reconstruct.borrowed(found, pictures))
@@ -1568,7 +1568,7 @@ def _where_shown(
     left = np.flatnonzero(~np.isfinite(away))
     met, edge = bdtopo.hit(eye, directions[left])
     away[left[edge >= 0]] = np.linalg.norm(met[edge >= 0] - eye, axis=1)
-    to_street = match._to_street(eye, directions, street)
+    to_street = match.to_street(eye, directions, street)
     on_wall = np.isfinite(away) & (away <= to_street)
     away = np.minimum(away, to_street)
     away = np.where(np.isfinite(away), away, SKY_M)
@@ -3117,8 +3117,8 @@ def _check_area(
         if off is not None and (kind == "leurre" or not right(off))
     ]
     situated = [off for off in found["vue"] if off is not None]
-    metres = fixing.median([off.metres for off in situated])
-    degrees = fixing.median([off.degrees for off in situated])
+    metres = median([off.metres for off in situated])
+    degrees = median([off.degrees for off in situated])
     bands = sum(right(off) for off in found["bande"])
     wanting = _wanting(tries, len(situated), metres, degrees, len(wrong), attempts)
     passed = not wanting
@@ -4358,7 +4358,7 @@ def carry_placed() -> None:
     counts = [len(c["copies"]) for c in carried.values()]
     typer.echo(
         f"{len(carried)} photos placées ({len(todo)} refaites) portées sur {sum(counts)} "
-        f"panoramas voisins ({fixing.median(counts):.0f} par photo, médiane)"
+        f"panoramas voisins ({median(counts):.0f} par photo, médiane)"
     )
 
 
@@ -5618,7 +5618,7 @@ def agree_panoramas() -> None:
     turned = [float(np.linalg.norm(c)) for c in found.values()]
     typer.echo(
         f"liens mesurés : {len(links)} ; panoramas accordés : {len(found)} ; correction "
-        f"médiane {fixing.median(turned):.2f}°"
+        f"médiane {median(turned):.2f}°"
     )
     names = [
         {s.id: _levelled_name(s) for s in _panoramas(turned, lambda x, y: 0.0)}
@@ -5775,7 +5775,7 @@ def place_photos(
     else:
         spheres, segments = _spheres(), lambda x, y: []
     by_id = {p.id: p for p in spheres}
-    computed = json.loads(PROPOSALS.read_text()) if PROPOSALS.exists() else {}
+    computed = read_json(PROPOSALS)
     store = chain.Store(DATA / "raw", None)  # the photos' features: a matcher once one is loaded
     raw = DATA / "raw"
     images = {i: p["inputs"] for i, p in photos.items()}

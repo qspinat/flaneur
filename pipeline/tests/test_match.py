@@ -177,31 +177,6 @@ def test_each_detail_is_placed_once_where_its_rays_meet_or_on_its_walls():
     assert [sorted(s) for s in seen] == [[0, 1], [0], [0, 1]]
 
 
-def painted(blocks, panorama, wall: tuple[int, int, int]) -> np.ndarray:
-    """A 360° picture from the panorama (its centre facing north): walls in the colour `wall`,
-    the street (height 0) dark grey, the sky black."""
-    h, w = 256, 512
-    rows, columns = np.mgrid[0:h, 0:w]
-    bearing = np.radians((columns + 0.5) * 360 / w - 180)
-    elevation = (0.5 - (rows + 0.5) / h) * np.pi
-    rays = np.stack(
-        [
-            np.sin(bearing) * np.cos(elevation),
-            np.cos(bearing) * np.cos(elevation),
-            np.sin(elevation),
-        ],
-        axis=-1,
-    ).reshape(-1, 3)
-    origin = np.array([panorama.x, panorama.y, panorama.z])
-    points, edge = blocks.hit(origin, rays)
-    to_street = np.where(rays[:, 2] < 0, -origin[2] / np.minimum(rays[:, 2], -1e-9), np.inf)
-    to_wall = np.where(edge >= 0, np.linalg.norm(points - origin, axis=1), np.inf)
-    picture = np.zeros((h * w, 3), np.uint8)
-    picture[to_street < to_wall] = 60
-    picture[(edge >= 0) & (to_wall <= to_street)] = wall
-    return picture.reshape(h, w, 3)
-
-
 def test_a_detail_seen_from_two_panoramas_is_placed_where_their_rays_meet():
     window = np.array([4.0, 20.0, 7.0])
     origins = np.array([[0.0, 0.0, 2.5], [6.0, 1.0, 2.5]])
@@ -806,3 +781,14 @@ def test_a_model_downloaded_other_than_pinned_is_refused_and_not_kept(tmp_path, 
         match.fetch_models(client, tmp_path)
 
     assert not (tmp_path / "m.onnx").exists()
+
+
+def test_a_street_rising_ahead_is_met_where_it_rises_and_a_ray_up_never():
+    eye, down = np.array([0.0, 0.0, 1.6]), np.radians(2.5)
+    ahead = np.array([[0.0, np.cos(down), -np.sin(down)], [0.0, 1.0, 0.1]])
+    rising = lambda x, y: 0.08 * y  # noqa: E731  # steeper than the ray is low
+
+    met = match.to_street(eye, ahead / np.linalg.norm(ahead, axis=1)[:, None], rising)
+
+    assert met[0] == pytest.approx(1.6 / (np.sin(down) + 0.08 * np.cos(down)), abs=0.05)
+    assert np.isinf(met[1])
