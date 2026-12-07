@@ -126,7 +126,7 @@ def crossing(origins: list[np.ndarray], toward: list[np.ndarray]) -> np.ndarray 
 
 
 def fixes(found: dict[str, SetRight], applied: Applied) -> dict[str, tuple[float, float, float]]:
-    """The panoramas to move and turn, as register.applied takes them (east, north, change of
+    """The panoramas to move and turn, as fixing.applied takes them (east, north, change of
     compass heading: clockwise, the turn's opposite): those turned beyond LEAST_TURN_DEG;
     `applied` (see APPLIED) "turns": not moved, "none": none."""
     if applied == "none":

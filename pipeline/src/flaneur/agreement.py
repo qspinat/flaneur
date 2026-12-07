@@ -18,9 +18,9 @@ from scipy import sparse
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
-from flaneur import depth, match, panoramas, placing, poses, register, versions
+from flaneur import depth, match, panoramas, placing, poses, versions
 from flaneur.panoramax import Picture
-from flaneur.sources import write_json
+from flaneur.sources import read_json, write_json
 
 APPLIED: poses.Applied = "all"  # what cli._levelled takes of these: "all" or "none" (a turn is
 # all there is: no "turns"). "all" chosen 23/11 (E8a, held out by 10-fold cross-validation over
@@ -186,7 +186,7 @@ def save(path: Path, kept: Agreement) -> None:
 def load(path: Path) -> Agreement | None:
     """What `save` kept; none if nothing is. ValueError for what is not corrections kept so
     (unreadable, or kept otherwise before)."""
-    kept = register.load(path)
+    kept = read_json(path)
     if not kept:
         return None
     try:

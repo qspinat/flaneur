@@ -200,7 +200,7 @@ def to_apply(
     verdicts: dict[str, Verdict], placed: dict[str, tuple[float, float, float]], applied: Applied
 ) -> dict[str, tuple[float, float, float]]:
     """The fixes (east, north, change of heading: compass degrees, clockwise) that set panoramas
-    right, as register.applied takes them: the corrections by the RULE of now of those still
+    right, as fixing.applied takes them: the corrections by the RULE of now of those still
     `placed` (see at) where they were judged; `applied` (see APPLIED) "turns": the turn only,
     "none": none. A correction turns counter-clockwise on the plan: the heading by its
     opposite."""

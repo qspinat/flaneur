@@ -119,6 +119,11 @@ def write_json(path: Path, data: Any) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False))
 
 
+def read_json(path: Path) -> Any:
+    """A JSON file's content; none there: an empty mapping."""
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
 def cached_json(path: Path, fetch: Callable[[], Any]) -> Any:
     """Return the JSON stored at `path`, fetching and storing it first if it is missing."""
     if path.exists():

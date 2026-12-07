@@ -19,9 +19,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flaneur import match, register, versions
+from flaneur import fixing, match, versions
 from flaneur.panoramax import Picture
-from flaneur.sources import write_json
+from flaneur.sources import read_json, write_json
 
 HEADINGS = np.arange(0, 360, 30)  # views all around (degrees from the picture's centre)
 FOV, SIDE = 60.0, 600  # finer than the picture: edges read to a tenth of a degree more
@@ -121,7 +121,7 @@ def setup() -> str:
 
 def kept(path: Path) -> dict[str, list[float] | None]:
     """The tilts kept in `path` (see measure), by panorama id."""
-    return register.load(path).get("tilts", {})
+    return read_json(path).get("tilts", {})
 
 
 def measure(pictures: dict[str, Path], out: Path) -> dict[str, list[float] | None]:
@@ -129,7 +129,7 @@ def measure(pictures: dict[str, Path], out: Path) -> dict[str, list[float] | Non
     kept in `out` as they come; those already there, measured the same way, are not
     measured again."""
     now = setup()
-    done = kept(out) if register.load(out).get("setup") == now else {}
+    done = kept(out) if read_json(out).get("setup") == now else {}
     todo = [(i, path) for i, path in pictures.items() if i not in done]
     if todo:
         with ProcessPoolExecutor() as pool:
@@ -153,7 +153,7 @@ def summary(tilts: dict[str, list[float] | None]) -> dict[str, float]:
     return {
         "panoramas": len(tilts),
         "measured": len(leaning),
-        "median_deg": register.median(leaning),
+        "median_deg": fixing.median(leaning),
         "p90_deg": float(np.percentile(leaning, 90)) if leaning else 0.0,
     }
 
@@ -183,4 +183,4 @@ def borrowed(
 
 def current(path: Path) -> bool:
     """Whether the tilts kept in `path` were measured as tilts are now (or none are kept)."""
-    return not path.exists() or register.load(path).get("setup") == setup()
+    return not path.exists() or read_json(path).get("setup") == setup()

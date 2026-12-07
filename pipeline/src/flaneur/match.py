@@ -3,7 +3,7 @@
 The photo is matched against views cut from the panoramas near its placement (DISK keypoints,
 an ONNX export run by onnxruntime: LightGlue-ONNX, Apache-2.0; LightGlue matching, by kornia
 on PyTorch). A point matched in a panorama's view is cast onto today's buildings from where
-that panorama was taken (lined up by flaneur.register): a point in space. From those points
+that panorama was taken (lined up: see flaneur.fixing): a point in space. From those points
 and where they are in the old photo, its camera is solved: position, heading, width of view
 and horizon. Several panoramas seeing the same facades from different places make it hold;
 where the buildings are gone, little matches and the photo keeps its placement."""

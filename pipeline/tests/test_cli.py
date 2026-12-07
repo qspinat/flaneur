@@ -2930,7 +2930,7 @@ def test_releve_runs_again_after_a_lidar_patch_the_network_kept_from_it(monkeypa
     monkeypatch.setattr(survey, "set_right", set_right)
 
     assert first.exit_code == 0, first.output
-    assert (cli.register.load(cli.SURVEYED_FROM)["made"] is None) == bool(again)
+    assert (cli.read_json(cli.SURVEYED_FROM)["made"] is None) == bool(again)
     assert _releve(monkeypatch) == again
 
 
@@ -3382,7 +3382,7 @@ def test_landmarks_are_proposed_for_at_most_so_many_photos_the_first_in_walk_ord
     first = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])
     assert first.exit_code == 0, first.output
     assert looked == in_order[:60]
-    assert len(cli.register.load(cli.PROPOSED)) == 60  # written per photo
+    assert len(cli.read_json(cli.PROPOSED)) == 60  # written per photo
 
     looked.clear()
     second = CliRunner().invoke(app, ["reperes-proposer", "--write", "--au-plus", "60"])

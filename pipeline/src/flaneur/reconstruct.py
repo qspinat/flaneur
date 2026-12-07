@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from flaneur import register
+from flaneur import fixing
 from flaneur.gazetteer import angle
 from flaneur.panoramax import Picture
 from flaneur.sources import write_json
@@ -264,7 +264,7 @@ def _fix(p: Picture, x: float, y: float, heading: float) -> dict:
     turn = angle(p.azimuth or 0.0, heading)
     return {
         "fix": [round(x - p.point.x, 2), round(y - p.point.y, 2), round(turn, 2)],
-        "recorded": register.recorded(p.point.x, p.point.y, p.azimuth),
+        "recorded": fixing.recorded(p.point.x, p.point.y, p.azimuth),
     }
 
 
@@ -344,6 +344,6 @@ def _median_fix(fixes: np.ndarray) -> tuple[float, float, float]:
 def summary(fixes: dict[str, dict]) -> dict[str, float]:
     return {
         "placed": len(fixes),
-        "median_shift_m": register.median([float(np.hypot(*f["fix"][:2])) for f in fixes.values()]),
-        "median_turn_deg": register.median([abs(f["fix"][2]) for f in fixes.values()]),
+        "median_shift_m": fixing.median([float(np.hypot(*f["fix"][:2])) for f in fixes.values()]),
+        "median_turn_deg": fixing.median([abs(f["fix"][2]) for f in fixes.values()]),
     }
