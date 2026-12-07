@@ -134,6 +134,7 @@ TILTS = DATA / "pilot" / "panorama_tilts.json"  # how each one's camera leaned (
 AGREED = DATA / "pilot" / "panorama_agreed.json"  # each turned to agree with its neighbours
 # (accorder)
 PANORAMAS = DATA / "raw" / "panoramas"  # their pictures
+MODELS = DATA / "raw" / "models"  # the models' weights, fetched once
 
 SOURCES = {"paris_musees": paris_musees, "albert_kahn": albert_kahn}
 Source = StrEnum("Source", list(SOURCES))
@@ -1456,7 +1457,7 @@ MATCHERS = {  # tried in this order (see lomag); LoMa-G's descriptors are twice 
 def _lomag_matcher() -> match.Matcher:
     from flaneur import lomag  # torch: never with pycolmap
 
-    return lomag.LoMaGMatcher(DATA / "raw" / "models")
+    return lomag.LoMaGMatcher(MODELS)
 
 
 def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
@@ -1466,7 +1467,7 @@ def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
         found = _lomag_matcher()
     else:
         with httpx.Client(timeout=300) as client:
-            found = match.Matcher(match.fetch_models(client, DATA / "raw" / "models"))
+            found = match.Matcher(match.fetch_models(client, MODELS))
     matching = MATCHERS[matcher]
     return match.Views(found, matching.views, matching.kept if kept is None else kept)
 
@@ -5969,8 +5970,7 @@ def compare_parallax(answers: Path = PLACINGS) -> None:
     made = _Scenes(
         spheres, fixed, lambda: views, threading.Lock(), segments, WALLS, seen=_seeing(True, masks)
     )
-    # live, as on the page
-    depth_made = depthmaps.Depthmaps(threading.Lock(), folder=DATA / "raw" / "models")
+    depth_made = depthmaps.Depthmaps(MODELS, threading.Lock())  # live, as on the page
     fill = depthmaps.fills(
         lambda p: depth_made.maps(made.by_id[p]), lambda p: masks.parts(made.by_id[p])
     )
@@ -6196,7 +6196,7 @@ def place_photos(
         """A neighbour set right against a panorama (see _Scenes.pair_of); live only."""
         return walls_made.pair_of(panorama, neighbour) if live else None
 
-    depth_made = depthmaps.Depthmaps(matching, folder=DATA / "raw" / "models")  # at the first need
+    depth_made = depthmaps.Depthmaps(MODELS, matching)  # live: the model loaded at the first need
 
     def maps_of(panorama: str) -> np.ndarray | None:
         """A panorama's views' depth by the model (Depth Pro 2), made the first time it is asked."""

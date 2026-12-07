@@ -1,13 +1,14 @@
 """A model's depth of a panorama's views, scaled to today's walls where they say nothing."""
 
 import threading
+from pathlib import Path
 
 import cv2
 import numpy as np
 import pytest
 
 from flaneur import depthmaps, facades, match, segment
-from flaneur.sources import ModelMissing
+from flaneur.sources import MODELS_OFFLINE, ModelMissing
 
 SIDE = 32
 VIEWS = len(match.VIEW_HEADINGS)
@@ -97,7 +98,7 @@ def test_maps_are_made_live_once_along_each_ray_and_kept_in_memory(tmp_path):
         calls.append(view.shape)
         return np.full(view.shape[:2], 4.0)
 
-    maker = depthmaps.Depthmaps(threading.Lock(), estimate=estimate, side=SIDE)
+    maker = depthmaps.Depthmaps(Path("models"), threading.Lock(), estimate=estimate, side=SIDE)
     panorama = _panorama(tmp_path)
 
     first = maker.maps(panorama)
@@ -111,7 +112,9 @@ def test_maps_are_made_live_once_along_each_ray_and_kept_in_memory(tmp_path):
 
 
 def test_an_unreadable_picture_has_no_maps(tmp_path):
-    maker = depthmaps.Depthmaps(threading.Lock(), estimate=lambda v: np.ones(v.shape[:2]))
+    maker = depthmaps.Depthmaps(
+        Path("models"), threading.Lock(), estimate=lambda v: np.ones(v.shape[:2])
+    )
     missing = match.Panorama("gone", 0.0, 0.0, 0.0, 0.0, tmp_path / "gone.jpg")
 
     assert maker.maps(missing) is None
@@ -130,7 +133,7 @@ def test_depth_pro_2_is_given_a_plain_rgb_view_and_its_focal():
         given["rgb"] = rgb.copy()
         return torch.from_numpy(rgb).permute(2, 0, 1).float()
 
-    maker = depthmaps.Depthmaps(threading.Lock())
+    maker = depthmaps.Depthmaps(Path("models"), threading.Lock())
     maker.loaded = (Model(), transform)
     view = np.zeros((8, 8, 3), np.uint8)
     view[..., 0] = 255  # blue, as OpenCV holds it
@@ -145,8 +148,8 @@ def test_depth_pro_2_is_given_a_plain_rgb_view_and_its_focal():
 
 def test_depth_pro_2_s_weights_missing_offline_are_refused_by_name(tmp_path, monkeypatch):
     pytest.importorskip("torch")
-    monkeypatch.setenv("FLANEUR_MODELS_OFFLINE", "1")
-    maker = depthmaps.Depthmaps(threading.Lock(), folder=tmp_path)
+    monkeypatch.setenv(MODELS_OFFLINE, "1")
+    maker = depthmaps.Depthmaps(tmp_path, threading.Lock())
 
     with pytest.raises(ModelMissing, match="depthpro2-h"):
         maker._dp2(np.zeros((8, 8, 3), np.uint8))
@@ -216,7 +219,7 @@ def test_a_model_that_fails_leaves_the_walls_alone_and_is_not_asked_again(tmp_pa
         calls.append(1)
         raise RuntimeError("no memory left")
 
-    maker = depthmaps.Depthmaps(threading.Lock(), estimate=broken, side=SIDE)
+    maker = depthmaps.Depthmaps(Path("models"), threading.Lock(), estimate=broken, side=SIDE)
 
     assert maker.maps(_panorama(tmp_path)) is None
     assert maker.maps(_panorama(tmp_path)) is None

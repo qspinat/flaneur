@@ -38,8 +38,6 @@ dev = [
 ]
 
 [tool.uv]
-# a dependency's own sources (an index, a path) are not ours to follow; this project declares none
-no-sources = true
 # the platforms this pipeline runs on: dependencies left out below then drop from every lock
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 override-dependencies = [

@@ -14,6 +14,7 @@ Depth Pro 2 is Apple's: its code under Apple's sample-code licence, its weights 
 machine-learning research licence. They are fetched once, pinned by SHA-256, kept outside the
 repository with the other models and loaded as tensors only."""
 
+import dataclasses
 import functools
 import sys
 import threading
@@ -28,12 +29,9 @@ from flaneur import behind, facades, match, segment
 from flaneur.sources import pinned_file
 
 MODEL = "depthpro2-h"
-WEIGHTS_URL = "https://ml-site.cdn-apple.com/models/depth-pro-2/"
-WEIGHTS = {  # file name → SHA-256, of every file Depth Pro 2 loads
+# file name → SHA-256 of the one file loaded (no field-of-view head: each view's focal is known)
+WEIGHTS = {
     "depthpro2-h-eivtm5w7m5.pt": "ae39cfb7b08539f84db4a1e550761716adffb570d5c9ac3aa43a84a818340a2a",
-    "depthpro2-fov-ew55zg4kq7.pt": (
-        "37fd480f30883879bfed412716fc26e6f5fdd1dbc22fe7a3e37fa659a0a817c4"
-    ),
 }
 NEAR_M = 30.0  # a wall this near scales a view (farther, its own depth is less sure)
 FAR_M = 150.0  # scaled, farther than this: the sky (models put it hundreds of metres off)
@@ -199,10 +197,10 @@ class Depthmaps:
 
     def __init__(
         self,
+        folder: Path,
         lock: threading.Lock,
         estimate: Callable[[np.ndarray], np.ndarray] | None = None,
         side: int = match.VIEW_SIDE,
-        folder: Path | None = None,
     ):
         self.lock, self.side = lock, side
         self.folder = folder
@@ -252,25 +250,27 @@ class Depthmaps:
         import torch
 
         if self.loaded is None:
-            if self.folder is None:
-                raise RuntimeError("Depth Pro 2 : aucun dossier pour ses poids")
             if "pycolmap" in sys.modules:  # their OpenMP runtimes abort one process (see match)
                 raise RuntimeError("Depth Pro 2 et pycolmap ne se chargent pas ensemble")
-            for name, digest in WEIGHTS.items():  # pinned, kept with the other models
-                url = WEIGHTS_URL + name
-                pinned_file(
-                    self.folder / name,
-                    digest,
-                    lambda part, url=url: torch.hub.download_url_to_file(url, str(part)),
-                    url,
-                )
-            from depth_pro_2 import create_model_and_transforms
-            from depth_pro_2 import model as dp2
+            from depth_pro_2 import PRESETS, create_model_and_transforms
 
-            dp2.CHECKPOINT_DIR = self.folder  # its loader reads them there, never fetches
+            url = PRESETS[MODEL].checkpoint_uri
+            name = url.rsplit("/", 1)[-1]
+            if name not in WEIGHTS:
+                raise RuntimeError(f"poids non épinglés, refusés : {url}")
+            path = pinned_file(
+                self.folder / name,
+                WEIGHTS[name],
+                lambda part: torch.hub.download_url_to_file(url, str(part)),
+                url,
+            )
+            # the pinned file itself, never fetched again by the model
+            config = dataclasses.replace(
+                PRESETS[MODEL], checkpoint_uri=str(path), fov_checkpoint_uri=None
+            )
             device = "mps" if torch.backends.mps.is_available() else "cpu"
             # bfloat16 on the graphics chip (as trained), single precision on the CPU
-            self.loaded = create_model_and_transforms(MODEL, device=device)
+            self.loaded = create_model_and_transforms(config, device=device)
         model, transform = self.loaded
         with torch.inference_mode():
             found = model.infer(

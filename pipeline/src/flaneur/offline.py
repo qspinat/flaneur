@@ -3,10 +3,11 @@ model refuses instead, naming the file (sources.ModelMissing). Installed once wh
 starts (cli.main): each route is patched at runtime, when its module is imported, so the
 modules' source is left as it is (match.py and segment.py are part of cache keys).
 
-The routes: torch.hub's downloads (LoMa-G's weights go through sources.pinned_file, which
-refuses too), kornia's for LightGlue's weights (its own, not torch.hub's), match.fetch_models
-(DISK). Hugging Face's models are kept offline by HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE, set
-with the flag (cli.OFFLINE); the segmenter's failing to load then is a ModelMissing too."""
+The routes: torch.hub's downloads (LoMa-G's and Depth Pro 2's weights go through
+sources.pinned_file, which refuses too), kornia's for LightGlue's weights (its own, not
+torch.hub's), match.fetch_models (DISK). Hugging Face's models are kept offline by
+HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE, set with the flag (cli.OFFLINE); the segmenter's failing
+to load then is a ModelMissing too."""
 
 import importlib.abc
 import importlib.machinery

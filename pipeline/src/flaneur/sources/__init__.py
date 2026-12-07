@@ -67,7 +67,7 @@ def pinned_file(
     """`path`, fetched once by `download(part)` (from `source`, named if an error) and kept
     only if its SHA-256 is `digest`; one kept that no longer has it is refused (to delete by
     hand). Models offline (see models_offline), one missing is refused (ModelMissing): only
-    the night sets it, and what it pins there is a model (LoMa-G's weights)."""
+    the night sets it, and what it pins there is a model (LoMa-G's and Depth Pro 2's weights)."""
     if not path.exists():
         if models_offline():
             raise ModelMissing(path)
