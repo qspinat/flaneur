@@ -19,6 +19,7 @@ from flaneur import (
     agreement,
     bridging,
     chain,
+    chaining,
     cli,
     confirming,
     db,
@@ -61,7 +62,7 @@ def test_a_trace_tells_which_camera_turned_down_was_the_right_one():
     right, wrong = row["candidates"]
     assert right["right"] and right["off_m"] == pytest.approx(1.12, abs=0.01)
     assert not wrong["right"] and wrong["spread_m"] is None
-    assert cli._funnel([row, row, {"verdict": "située"}]) == "aucune caméra 2 ; située 1"
+    assert match.funnel([row, row, {"verdict": "située"}]) == "aucune caméra 2 ; située 1"
 
 
 def test_placements_judged_wrong_by_eye_are_set_aside_the_last_word_holding(tmp_path, monkeypatch):
@@ -76,7 +77,7 @@ def test_placements_judged_wrong_by_eye_are_set_aside_the_last_word_holding(tmp_
     path.write_text("".join(json.dumps(r) + "\n" for r in rows))
     monkeypatch.setattr(paths, "EYE_CHECKS", path)
 
-    assert cli._set_aside() == {("a", "1"): "the tower falls left"}
+    assert chaining.set_aside() == {("a", "1"): "the tower falls left"}
 
 
 def test_photos_placed_near_but_not_at_their_camera_are_no_anchors(tmp_path, monkeypatch):
@@ -104,7 +105,7 @@ def test_photos_the_user_turned_down_stay_down_until_a_yes(tmp_path, monkeypatch
 
 
 def test_a_photo_placed_again_without_any_anchor_is_its_placement_against_today():
-    assert cli._placed_from("abc", []) == "abc"  # a "no" to it still holds
+    assert chaining.placed_from("abc", []) == "abc"  # a "no" to it still holds
 
 
 def test_a_chained_photo_keeps_its_points_apart_from_match_s(tmp_path, monkeypatch):
@@ -122,7 +123,7 @@ def test_a_chained_photo_keeps_its_points_apart_from_match_s(tmp_path, monkeypat
         anchors=lambda me, placed: [anchor],
         observed=lambda me: "observed",
         place=lambda me, observed, anchors, trace: match.Found(camera, np.zeros((0, 6)), points),
-        scenes={"b": "scene"},
+        inputs=lambda photo_id: "i",
         by_id={"b": me},
         where={"b": SimpleNamespace(around=(0.0, 0.0))},
         heights=SimpleNamespace(street=lambda x, y: 0.0),
@@ -133,7 +134,6 @@ def test_a_chained_photo_keeps_its_points_apart_from_match_s(tmp_path, monkeypat
         store=SimpleNamespace(),  # match's DISK store: never written by chaining
     )
     for name, value in {
-        "_inputs": lambda scene, photo_id: "i",
         "_exported": lambda photo_id: "old.jpg",
         "_grey": lambda image: image,
         "_then_year": lambda me: 1900,
@@ -143,7 +143,7 @@ def test_a_chained_photo_keeps_its_points_apart_from_match_s(tmp_path, monkeypat
     monkeypatch.setattr(cli.outlines, "contrast", lambda *args: 0.1)
     monkeypatch.setattr(paths, "CHAINED_POINTS", tmp_path)
 
-    results, placed = cli._rounds(work, set())
+    results, placed = chaining.rounds(work, set())
     assert not any(tmp_path.iterdir())  # not while chaining: a pass may set it aside
     cli._for_pages(work, results, placed)
 
@@ -156,7 +156,7 @@ def test_a_photo_placed_without_anchors_keeps_nothing_of_its_own(tmp_path, monke
     monkeypatch.setattr(paths, "CHAINED_POINTS", tmp_path)
     points = match.Points(np.ones((1, 2)), np.ones((1, 3)), np.array([frozenset({"p"})], object))
 
-    cli._keep_chained("b", "i", points)  # its inputs: those of a placement against today
+    chaining.keep_chained("b", "i", points)  # its inputs: those of a placement against today
 
     assert not any(tmp_path.iterdir())
 
@@ -165,12 +165,12 @@ def test_a_chained_placements_points_are_read_where_the_chaining_kept_them(tmp_p
     monkeypatch.setattr(paths, "CHAINED_POINTS", tmp_path)
     m = replace(_situated_at_origin(), inputs="i:from-ab12cd34")
     points = match.Points(np.ones((1, 2)), np.ones((1, 3)), np.array([frozenset({"p"})], object))
-    cli._keep_chained("pm:1", m.inputs, points)
+    chaining.keep_chained("pm:1", m.inputs, points)
 
     store, inputs = cli._kept_store(m, {"matcher": cli.LOMAG})  # match's other try: aside
 
     assert store.points("pm:1", inputs).pixels.tolist() == [[1.0, 1.0]]
-    assert cli._unchained(inputs) == "i"  # its observation: the photo's own, as matched
+    assert chaining.unchained(inputs) == "i"  # its observation: the photo's own, as matched
 
 
 def test_a_photo_chained_without_anchors_shows_no_points_not_match_s(tmp_path, monkeypatch):
@@ -192,8 +192,8 @@ def test_the_photos_chained_from_one_are_found_through_every_round():
         "e": {"from": ["x"]},
     }
 
-    assert cli._chained_from(results, "a") == {"b", "c", "d"}
-    assert cli._chained_from(results, "c") == {"d"}
+    assert chaining.chained_from(results, "a") == {"b", "c", "d"}
+    assert chaining.chained_from(results, "c") == {"d"}
 
 
 def test_the_panoramas_are_not_used_when_their_tilts_were_measured_otherwise(monkeypatch):
@@ -824,12 +824,10 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
 
     monkeypatch.setattr(paths, "MATCHES", tmp_path / "matches.json")
     monkeypatch.setattr(paths, "MATCH_TRACE", tmp_path / "trace.json")
-    monkeypatch.setattr(
-        paths, "ANCHORS", tmp_path / "anchors.jsonl"
-    )  # the user's verdicts: none unless a test says
-    monkeypatch.setattr(
-        paths, "MATCH_CHECK", tmp_path / "match_check.json"
-    )  # none passed unless a test says
+    # the user's verdicts: none unless a test says
+    monkeypatch.setattr(paths, "ANCHORS", tmp_path / "anchors.jsonl")
+    # none passed unless a test says
+    monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "match_check.json")
     monkeypatch.setattr(paths, "CHECKED_AREAS", tmp_path / "checked_areas.json")
     for name, value in {
         "_matching": lambda: (heights, [], lambda year: SimpleNamespace(blocks=None)),
@@ -1235,8 +1233,8 @@ def test_a_verdict_kept_without_its_cameras_width_holds_for_its_inputs_only(tmp_
 def test_a_chained_placements_anchors_are_not_taken_for_the_landmarks_marked():
     anchor = SimpleNamespace(id="b", inputs="s:other")
 
-    assert cli._photo_of(cli._placed_from("s:img", [anchor])) == "img"
-    assert cli._photo_of(cli._placed_from("s:img:ab12cd34", [anchor])) == "img:ab12cd34"
+    assert cli._photo_of(chaining.placed_from("s:img", [anchor])) == "img"
+    assert cli._photo_of(chaining.placed_from("s:img:ab12cd34", [anchor])) == "img:ab12cd34"
 
 
 def test_the_last_word_on_a_camera_holds(tmp_path):
@@ -2993,7 +2991,7 @@ def test_a_photo_checked_keeps_only_rays_too_few_for_match_alone(monkeypatch):
     monkeypatch.setattr(cli.match, "place", placed)
     observed = match.Observed(np.zeros((800, 2)), (60, 80), _rays(800), 1)
 
-    cut = cli._degraded(observed, None, np.random.default_rng(0))
+    cut = chaining.degraded(observed, None, np.random.default_rng(0))
 
     assert 50 <= len(cut.rays.keys) < 100  # halved until match alone no longer places it
     assert set(cut.rays.keys) <= set(range(800))
@@ -3006,13 +3004,13 @@ def test_a_photo_match_still_places_from_a_few_rays_is_left_out_of_the_check(mon
     )
     observed = match.Observed(np.zeros((40, 2)), (60, 80), _rays(40), 1)
 
-    assert cli._degraded(observed, None, np.random.default_rng(0)) is None
+    assert chaining.degraded(observed, None, np.random.default_rng(0)) is None
 
 
 def test_photos_checked_together_stand_in_the_same_block():
-    assert cli._check_fold(652060.0, 6861010.0) == cli._check_fold(652190.0, 6861140.0)
-    folds = {cli._check_fold(652000.0 + 150 * i, 6861000.0) for i in range(40)}
-    assert folds == set(range(cli.CHECK_FOLDS))
+    assert chaining.check_fold(652060.0, 6861010.0) == chaining.check_fold(652190.0, 6861140.0)
+    folds = {chaining.check_fold(652000.0 + 150 * i, 6861000.0) for i in range(40)}
+    assert folds == set(range(chaining.CHECK_FOLDS))
 
 
 def test_the_check_hides_its_photos_and_sets_each_decoy_where_another_stands():
@@ -3026,7 +3024,7 @@ def test_the_check_hides_its_photos_and_sets_each_decoy_where_another_stands():
     work.negatives, work.cut, work._seen = {}, {}, {"a": "as matched"}
     me = lambda i: SimpleNamespace(id=i)  # noqa: E731
 
-    replay = cli._replay(work, {"h": "cut h"}, {"d": ("cut d", "h")})
+    replay = chaining.replay(work, {"h": "cut h"}, {"d": ("cut d", "h")})
 
     assert set(replay.round_zero) == {"a"} and set(work.round_zero) == {"h", "d", "a"}
     assert replay.observed(me("h")) == "cut h" and replay.observed(me("a")) == "as matched"
@@ -3046,15 +3044,15 @@ def test_the_check_passes_on_enough_answers_few_wrong_and_no_decoy_taken(
     rows += [{"kind": "vérité", "why": "sans réponse"}] * 30  # no answer: no evidence either way
     rows += [{"kind": "leurre", "wrong": i < fooled} for i in range(3)] + [{"kind": "leurre"}]
 
-    assert cli._check_passed(rows)[0] is passed
+    assert chaining.check_passed(rows)[0] is passed
 
 
 def test_a_lomag_keypoint_beside_a_disk_one_is_that_detail():
     disk = np.array([[0.0, 0.0], [10.0, 10.0]])
     lomag = np.array([[10.5, 10.0], [50.0, 50.0], [1.0, 1.0]])
 
-    assert cli._merged(disk, lomag, 3).tolist() == [1, 4, 0]
-    assert cli._merged(np.empty((0, 2)), lomag, 3).tolist() == [3, 4, 5]
+    assert chaining.merged(disk, lomag, 3).tolist() == [1, 4, 0]
+    assert chaining.merged(np.empty((0, 2)), lomag, 3).tolist() == [3, 4, 5]
 
 
 class _Kept:
@@ -3132,10 +3130,10 @@ def test_the_chaining_check_says_for_each_area_whether_it_passes():
     back = {"kind": "vérité", "off": [0.2, 0.1], "wrong": False}
     rows = [back | {"area": "cite"}] * 10 + [back | {"area": "saint-severin"}] * 3
 
-    by_area = cli._by_area(rows)
+    by_area = chaining.by_area(rows)
 
-    assert cli._check_passed(by_area["cite"]).passed
-    assert not cli._check_passed(by_area["saint-severin"]).passed
+    assert chaining.check_passed(by_area["cite"]).passed
+    assert not chaining.check_passed(by_area["saint-severin"]).passed
 
 
 def test_a_chained_placement_stays_while_of_the_photo_now_and_its_anchors_placed(

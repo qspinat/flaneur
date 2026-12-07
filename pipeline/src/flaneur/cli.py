@@ -14,7 +14,6 @@ import time
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence, Set
 from contextlib import closing
-from copy import copy as shallow
 from dataclasses import asdict, fields, replace
 from datetime import date
 from enum import StrEnum
@@ -39,6 +38,7 @@ from flaneur import (
     buildings,
     carrying,
     chain,
+    chaining,
     confirming,
     db,
     dedup,
@@ -956,10 +956,8 @@ MATCH_PANORAMAS = 16  # ranked by a quick first pass, the best views matched in 
 # it is compared with, and those its focusing pass may take (its camera's reach, then its own)
 SCENE_REACH_M = max(MATCH_RADIUS_M, match.MOST_MOVED_M + match.FOCUS_NEAR_M)
 EARLIEST_YEAR = 1850  # an undated photo: only the buildings standing by then rule a camera out
-# The gate before matching real photos: views of panoramas, taken for old photos, found
-# within this of their true camera (median).
-CHECK_M = 1.0
-CHECK_DEG = 2.0
+# the gate before matching real photos: views of panoramas, taken for old photos, found within
+# match.CHECK_M and match.CHECK_DEG of their true camera (median),
 CHECK_SHARE = 0.7  # and at least this share of them situated
 CHECK_LEAST = 10  # views, for an area's check to pass: fewer tell nothing
 CHECK_KEPT = (0.25, 0.35)  # the share of the true view a band keeps
@@ -1943,9 +1941,8 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
         if camera is not None or matcher == at.to_try[me.id][-1]:  # done with these walls
             at.found[me.id] = {**at.found[me.id], "fitted_from": at.fitted_from[me.id]}
         write_json(paths.MATCHES, at.found)
-        write_json(
-            paths.MATCH_TRACE, at.traces
-        )  # each one's last run: a stop loses the one in hand
+        # each one's last run: a stop loses the one in hand
+        write_json(paths.MATCH_TRACE, at.traces)
 
 
 def _checked_in(near_by: list[match.Panorama]) -> dict[str, list[str]]:
@@ -2062,7 +2059,7 @@ def match_photos(
             from flaneur import lomag
 
             lomag.released()  # the views' cache holds the matcher in a cycle: only gc frees it
-    typer.echo(f"où ces photos s'arrêtent : {_funnel(at.run.values())}")
+    typer.echo(f"où ces photos s'arrêtent : {match.funnel(at.run.values())}")
     ids = {me.id for me in walk}
     typer.echo(
         f"{sum(1 for k in _situated() if k in ids)} photos situées sur {len(walk)} ; "
@@ -2171,7 +2168,7 @@ def _found_as_now(
     if judged.said_yes(photo_id, kept) and _image_of(kept["inputs"]) == _image_of(inputs):
         return True
     placed_from = _placed_inputs(inputs, kept.get("matcher"))
-    return _marks_aside(_unchained(kept["inputs"])) == _marks_aside(placed_from)
+    return _marks_aside(chaining.unchained(kept["inputs"])) == _marks_aside(placed_from)
 
 
 def _still_shown(photo_id: str, kept: dict | None, inputs: str, judged: "_Judged") -> bool:
@@ -2294,71 +2291,10 @@ class _Judged:
         )
 
 
-MERGE_PX = 1.5  # a photo's LoMa-G keypoint this near one of its DISK keypoints: that detail
-
-
 def _chain_setup() -> str:
     """What chaining and its check now depend on: what matching does (see _setup), and
     chaining's version (versions.CHAIN: its code and numbers, the areas, LoMa-G's)."""
     return f"{_setup()}:{versions.CHAIN}"
-
-
-def _rays_at(rays: match.Rays, rows: np.ndarray) -> match.Rays:
-    return match.Rays(*(getattr(rays, f.name)[rows] for f in fields(match.Rays)))
-
-
-def _merged(disk: np.ndarray, lomag: np.ndarray, offset: int) -> np.ndarray:
-    """The rows of a photo's details its LoMa-G keypoints are: a DISK keypoint's within
-    MERGE_PX (the same detail), else their own, after `offset`."""
-    own = offset + np.arange(len(lomag))
-    if not len(disk) or not len(lomag):
-        return own
-    pixels, nearest = cKDTree(disk).query(lomag)
-    return np.where(pixels <= MERGE_PX, nearest, own)
-
-
-class _LoadedWhenNeeded:
-    """A matcher made only when first asked for features or pairs (its model is loaded then):
-    those kept are read without it. `precision`: the made matcher's (lomag.LoMaGMatcher's
-    for LOMAG), which names the folder its pairs are kept in."""
-
-    def __init__(self, precision: str, make: Callable[[], match.Matcher]) -> None:
-        self.precision, self._matcher = precision, functools.cache(make)
-
-    def features(self, bgr: np.ndarray) -> match.Features:
-        return self._matcher().features(bgr)
-
-    def match(self, a: match.Features, b: match.Features) -> tuple[np.ndarray, np.ndarray]:
-        return self._matcher().match(a, b)
-
-
-CHAINED = ":from-"  # a chained placement's inputs: then its anchors' (see _placed_from)
-
-
-def _is_chained(inputs: str) -> bool:
-    return CHAINED in inputs
-
-
-def _keep_chained(photo_id: str, inputs: str, points: match.Points) -> None:
-    """Keeps a chained photo's points apart from match's (one file a photo each: a placement
-    set aside by eye keeps its own), for the pages (see _kept_store); one placed without
-    anchors is a placement against today: nothing kept."""
-    if _is_chained(inputs):
-        chain.Store(paths.CHAINED_POINTS, None).save_points(photo_id, inputs, points)
-
-
-def _unchained(inputs: str) -> str:
-    """What the photo of a placement was observed from: its inputs, a chained one's anchors off."""
-    return inputs.split(CHAINED, 1)[0]
-
-
-def _placed_from(inputs: str, parents: list[chain.Anchor]) -> str:
-    """What a chained photo was placed from: its own inputs, and its anchors' (a verdict on
-    it holds while they do); without any, what it was placed from against today."""
-    if not parents:
-        return inputs
-    from_ = repr(sorted((a.id, a.inputs) for a in parents))
-    return f"{inputs}{CHAINED}{hashlib.sha1(from_.encode()).hexdigest()[:8]}"
 
 
 class _Chaining:
@@ -2379,10 +2315,10 @@ class _Chaining:
         self.then = then
         self.store = chain.Store(paths.DATA / "raw", _views().matcher)
         self.lomag_store = chain.Store(
-            MATCHERS[LOMAG].photos, _LoadedWhenNeeded(LOMAG, _lomag_matcher)
+            MATCHERS[LOMAG].photos, chaining.LoadedWhenNeeded(LOMAG, _lomag_matcher)
         )
         self.by_id = {me.id: me for me in self.walk}
-        self.refused = set(_set_aside())  # judged wrong by eye: not placed so again
+        self.refused = set(chaining.set_aside())  # judged wrong by eye: not placed so again
         self.turned_down = _turned_down()  # by the user: not chained at all
         self.situated, matches = _situated(), _matches()
         # proposed and said yes to: no points kept, neither anchors nor chained
@@ -2390,13 +2326,14 @@ class _Chaining:
         self.by_lomag = {  # those paired through LoMa-G
             k for k in self.situated if (matches.get(k) or {}).get("matcher") == LOMAG
         } - self.elsewhere
-        self.cut: dict[str, match.Observed] = {}  # observations made for the check (_replay)
+        # observations made for the check (chaining.replay)
+        self.cut: dict[str, match.Observed] = {}
         self._seen: dict[str, match.Observed | None] = {}  # each photo's, read once
         self._lomag_keypoints: dict[str, np.ndarray] = {}
         self._disk_keypoints: dict[str, int] = {}  # how many: an anchor's LoMa-G rows' start
         self._rows_of: dict[str, np.ndarray] = {}
         self.round_zero: dict[str, chain.Anchor] = {}
-        aside = _set_aside()  # by eye: neither an anchor nor a truth to check against
+        aside = chaining.set_aside()  # by eye: neither an anchor nor a truth to check against
         for photo_id, m in self.situated.items():
             if (
                 photo_id in self.by_id
@@ -2420,13 +2357,17 @@ class _Chaining:
                 and _chained_wins(self.judged, k, c, today)
             ):
                 if (
-                    _is_chained(c["inputs"])
+                    chaining.is_chained(c["inputs"])
                     and (points := store.points(k, c["inputs"])) is not None
                 ):
                     m = _situation(c)
                     view = m.view(self.heights.street(m.x, m.y))
                     self.round_zero[k] = self.anchor(k, view, points, c["inputs"])
                     self.kept_chained[k] = row
+
+    def inputs(self, photo_id: str) -> str:
+        """What a photo is placed from now: its own match's panoramas (see _inputs)."""
+        return _inputs(self.scenes[photo_id], photo_id)
 
     def features(self, photo_id: str) -> match.Features:
         return _features(self.store, photo_id)
@@ -2470,7 +2411,7 @@ class _Chaining:
         if me.id in self.cut:
             return self.cut[me.id]
         if me.id not in self._seen:
-            now = _inputs(self.scenes[me.id], me.id)
+            now = self.inputs(me.id)
             observed = self.store.observed(me.id, now)
             if observed is not None:
                 pixels = np.concatenate([observed.pixels, self.lomag_keypoints(me.id)])
@@ -2484,22 +2425,22 @@ class _Chaining:
     def _lomag_observed(self, photo_id: str, inputs: str) -> match.Observed | None:
         """A photo's observation by LoMa-G with its details as chaining has them (its DISK
         keypoints, then its LoMa-G ones): the rays on its LoMa-G keypoints, on their rows
-        (see _merged); those on the bands zoomed on its landmarks left out."""
+        (see chaining.merged); those on the bands zoomed on its landmarks left out."""
         seen = self.lomag_store.observed(photo_id, inputs)
         if seen is None:
             return None
         disk, lomag = self.features(photo_id).keypoints, self.lomag_keypoints(photo_id)
-        rays = _rays_at(seen.rays, np.flatnonzero(seen.rays.keys < len(lomag)))
+        rays = chaining.rays_at(seen.rays, np.flatnonzero(seen.rays.keys < len(lomag)))
         rays = replace(rays, keys=self.rows_of(photo_id, len(disk) + len(lomag))[rays.keys])
         return replace(seen, pixels=np.concatenate([disk, lomag]), rays=rays)
 
     def rows_of(self, photo_id: str, details: int) -> np.ndarray:
         """The rows of a photo's `details` its LoMa-G keypoints are: they come last (see
-        observed), those beside its DISK keypoints are theirs (see _merged)."""
+        observed), those beside its DISK keypoints are theirs (see chaining.merged)."""
         if photo_id not in self._rows_of:
             mine = self.lomag_keypoints(photo_id)
             disk = self.features(photo_id).keypoints
-            self._rows_of[photo_id] = _merged(disk, mine, details - len(mine))
+            self._rows_of[photo_id] = chaining.merged(disk, mine, details - len(mine))
         return self._rows_of[photo_id]
 
     def paired(
@@ -2536,21 +2477,6 @@ class _Chaining:
         return match.place(observed, self.where[me.id], trace, rays, known)
 
 
-CHAIN_PASSES = 5  # rounds run again without the chained photo most in doubt, at most this often
-
-
-def _set_aside() -> dict[tuple[str, str], str]:
-    """The placements judged wrong by eye while the user was away (EYE_CHECKS, not the
-    user's verdicts: rows of `photo_id`, `inputs`, `eye` right, doubtful or wrong, `why`):
-    the photo and what it was placed from, and why. The last word on each placement holds."""
-    last = {}
-    if paths.EYE_CHECKS.exists():
-        for line in paths.EYE_CHECKS.read_text().splitlines():
-            if line.strip() and "inputs" in (row := json.loads(line)):
-                last[row["photo_id"], row["inputs"]] = row
-    return {k: row.get("why", "") for k, row in last.items() if row.get("eye") == "wrong"}
-
-
 @app.command("chain")
 def chain_photos() -> None:
     """Situe, tour après tour, les photos que les panoramas seuls n'ont pas situées, à partir
@@ -2562,7 +2488,7 @@ def chain_photos() -> None:
     (`chain-check`) n'arrête rien : il dit, par quartier, la confiance des photos enchaînées."""
     work = _Chaining()
     typer.echo(f"tour 0 : {len(work.round_zero)} photos situées contre les panoramas")
-    results, placed, doubts, set_aside = _chain_passes(work)
+    results, placed, doubts, set_aside = chaining.passes(work)
     _for_pages(work, results, placed)
     for photo_id, why in doubts.items():
         if photo_id in work.round_zero:
@@ -2576,9 +2502,8 @@ def chain_photos() -> None:
             "set_aside": set_aside,
         },
     )
-    write_json(
-        paths.CHECKED_AREAS, _checked_in(work.near_by)
-    )  # what the list says of each area: now
+    # what the list says of each area: now
+    write_json(paths.CHECKED_AREAS, _checked_in(work.near_by))
     typer.echo(
         f"{len(results)} photos situées par enchaînement ; {len(set_aside)} écartées ; "
         f"écrit dans {paths.CHAINS}"
@@ -2587,234 +2512,15 @@ def chain_photos() -> None:
 
 def _for_pages(work: _Chaining, results: dict[str, dict], placed: dict[str, chain.Anchor]) -> None:
     """What the pages show of the photos chained, once chaining is done: the points each was
-    placed from (kept apart: see _keep_chained) and how well the buildings then fit it."""
+    placed from (kept apart: see chaining.keep_chained) and how well the buildings then fit it."""
     for photo_id, row in results.items():
         anchor, me = placed[photo_id], work.by_id[photo_id]
-        _keep_chained(photo_id, anchor.inputs, anchor.points)
+        chaining.keep_chained(photo_id, anchor.inputs, anchor.points)
         row["situated"]["outline"] = outlines.contrast(
             _grey(cv2.imread(str(_exported(photo_id)))),
             anchor.view,
             work.then(_then_year(me)).blocks,
         )
-
-
-def _chain_passes(
-    work: _Chaining,
-) -> tuple[dict[str, dict], dict[str, chain.Anchor], dict[str, "_Doubt"], dict[str, str]]:
-    """Chaining whole (see chain_photos): its rounds run again without the chained photo most
-    in doubt, at most CHAIN_PASSES times. The photos chained (their outline not yet
-    measured), all those placed, the doubts left and the photos set aside, with why."""
-    set_aside: dict[str, str] = {}
-    for _ in range(CHAIN_PASSES):
-        results, placed = _rounds(work, set(set_aside))
-        doubts = _inconsistent(work, placed, results)
-        chained = {k: why for k, why in doubts.items() if k in results}
-        if not chained:
-            break
-        worst = max(chained, key=lambda k: doubts[k].moved)
-        typer.echo(f"{worst} : en désaccord ({chained[worst]}), écartée ; tours refaits sans elle")
-        set_aside[worst] = str(chained[worst])
-    else:  # still in doubt after the last pass: none of them is kept
-        set_aside |= {k: str(why) for k, why in chained.items()}
-        results, placed = _rounds(work, set(set_aside))
-    return results, placed, doubts, set_aside
-
-
-def _rounds(work: _Chaining, left_out: set[str]) -> tuple[dict[str, dict], dict[str, chain.Anchor]]:
-    """The rounds of chaining from the photos placed against today (round 0), photos
-    `left_out` never placed: each photo chained (a Situated's fields, its outline not yet
-    measured: NaN; its round and anchors), and all those placed."""
-    placed, results = dict(work.round_zero), {}
-    tried: dict[str, set[str]] = {}  # the anchors each photo was last tried with
-    for k in range(1, chain.MOST_ROUNDS + 1):
-        new, why = {}, []
-        for me in work.walk:
-            if me.id in placed or me.id in left_out or me.id in work.turned_down:
-                continue
-            if me.id in work.elsewhere:
-                continue
-            anchors = work.anchors(me, placed)
-            ids = {a.id for a in anchors}
-            if not anchors or ids == tried.get(me.id):  # nothing new: the same verdict
-                continue
-            tried[me.id] = ids
-            if (observed := work.observed(me)) is None:
-                continue
-            trace = match.Trace()
-            found = work.place(me, observed, anchors, trace)
-            if found.camera is not None:
-                parents = [a for a in anchors if a.id in chain.provenance(found.points)]
-                inputs = _placed_from(_inputs(work.scenes[me.id], me.id), parents)
-                if (me.id, inputs) in work.refused:
-                    trace.verdict = "refusée"
-                else:
-                    new[me.id] = (found, inputs)
-            why.append({"verdict": trace.verdict})
-        typer.echo(f"tour {k} : {len(new)} photos situées ; les autres : {_funnel(why)}")
-        for photo_id, (found, inputs) in new.items():
-            camera = found.camera
-            x, y = work.where[photo_id].around
-            situated = match.Situated.of(
-                camera,
-                street=work.heights.street(camera.x, camera.y),
-                walls=found.walls,
-                moved_m=float(np.hypot(camera.x - x, camera.y - y)),
-                inputs=inputs,
-                outline=float("nan"),
-            )
-            parents = chain.provenance(found.points)
-            results[photo_id] = {"situated": asdict(situated), "round": k, "from": parents}
-            typer.echo(f"{photo_id} : situé au tour {k} ({camera.agree} points), depuis {parents}")
-            placed[photo_id] = work.anchor(photo_id, camera, found.points, inputs)
-        if not new:
-            break
-    return results, placed
-
-
-def _moved(camera: match.View, view: match.View) -> tuple[float, float]:
-    """How far a camera found stands from another, and how far it turns from it."""
-    return (
-        float(np.hypot(camera.x - view.x, camera.y - view.y)),
-        abs(float(angle(camera.heading, view.heading))),
-    )
-
-
-def _too_far(metres: float, degrees: float) -> bool:
-    """Whether a camera found again stands or turns too far from where it was to be the same."""
-    return metres > CHECK_M or degrees > CHECK_DEG
-
-
-class _Doubt(NamedTuple):
-    moved: float  # metres; infinite when no longer placed
-    why: str
-
-    def __str__(self) -> str:
-        return self.why
-
-
-def _inconsistent(
-    work: _Chaining, placed: dict[str, chain.Anchor], results: dict[str, dict]
-) -> dict[str, _Doubt]:
-    """The photos placed that, solved again with the others' points as well as their own
-    (not those of the photos chained from them, which hold theirs), move more than CHECK_M
-    or CHECK_DEG, or are no longer placed (one with no other near it is not solved again:
-    nothing has changed for it)."""
-    doubts = {}
-    for photo_id, anchor in placed.items():
-        me = work.by_id[photo_id]
-        mine = _chained_from(results, photo_id)
-        others = [a for a in work.anchors(me, placed) if a.id not in mine]
-        if not others or (observed := work.observed(me)) is None:
-            continue
-        trace = match.Trace()
-        camera = work.place(me, observed, others, trace).camera
-        if camera is None:
-            doubts[photo_id] = _Doubt(float("inf"), f"plus située : {trace.verdict}")
-        elif _too_far(*(off := _moved(camera, anchor.view))):
-            doubts[photo_id] = _Doubt(off[0], f"bouge de {off[0]:.1f} m, {off[1]:.1f}°")
-    return doubts
-
-
-def _chained_from(results: dict[str, dict], photo_id: str) -> set[str]:
-    """The photos chained, directly or not, from `photo_id` (results in round order)."""
-    found = {photo_id}
-    for k, row in results.items():
-        if found & set(row["from"]):
-            found.add(k)
-    return found - {photo_id}
-
-
-CHECK_BLOCK_M = 150  # the chaining's check: photos in a block this wide held out together
-CHECK_FOLDS = 5  # the blocks, in this many sets: one held out at a time
-CHECK_HALVINGS = 12  # a photo held out: its rays halved at most this often
-CHECK_FEWEST_RAYS = 8  # one matching still places from this few: left out of the check
-DECOY_M = (30, 150)  # a decoy: a photo confirmed this far from the one it is given for
-CHAIN_CHECK_LEAST = 10  # photos held out and placed again, for the check to tell anything
-CHAIN_CHECK_WRONG = 0.1  # of them, at most this share off by more than CHECK_M or CHECK_DEG
-
-
-def _check_fold(x: float, y: float) -> int:
-    """The set a camera's block falls in (see CHECK_BLOCK_M, CHECK_FOLDS)."""
-    return hash((int(x // CHECK_BLOCK_M), int(y // CHECK_BLOCK_M))) % CHECK_FOLDS
-
-
-def _degraded(
-    observed: match.Observed, where: match.Where, rng: np.random.Generator
-) -> match.Observed | None:
-    """A photo placed against today made like those chaining has to place: its rays drawn at
-    random and halved until matching alone no longer places it (at most CHECK_HALVINGS
-    times); none if it still does from CHECK_FEWEST_RAYS rays or fewer."""
-    rays = observed.rays
-    for _ in range(CHECK_HALVINGS + 1):
-        cut = replace(observed, rays=rays)
-        if match.place(cut, where, match.Trace()).camera is None:
-            return cut
-        if len(rays.keys) <= CHECK_FEWEST_RAYS:
-            return None
-        rays = _rays_at(rays, np.sort(rng.permutation(len(rays.keys))[: len(rays.keys) // 2]))
-    return None
-
-
-def _replay(
-    work: _Chaining,
-    held: dict[str, match.Observed],
-    decoys: dict[str, tuple[match.Observed, str]],
-) -> _Chaining:
-    """Chaining with confirmed photos held out of round 0: each `held` observed as cut (see
-    _degraded), each decoy as cut and given for being where another held photo stands
-    (`decoys`: its cut observation and that photo). What was read is shared with `work`."""
-    replay = shallow(work)
-    replay.cut = held | {d: seen for d, (seen, _) in decoys.items()}
-    replay.round_zero = {k: a for k, a in work.round_zero.items() if k not in replay.cut}
-    replay.where = work.where | {
-        d: replace(work.where[as_], sights=()) for d, (_, as_) in decoys.items()
-    }
-    return replay
-
-
-def _off_row(camera: match.View, truth: match.View) -> dict:
-    """How far a camera found again stands and turns from the truth, and whether too far."""
-    metres, degrees = _moved(camera, truth)
-    return {"off": [round(metres, 2), round(degrees, 1)], "wrong": _too_far(metres, degrees)}
-
-
-def _camera_row(view: match.View) -> list[float]:
-    """A camera as the check keeps it: east, north (metres), heading and width (degrees)."""
-    return [round(view.x, 2), round(view.y, 2), round(view.heading, 1), round(view.fov, 1)]
-
-
-class _Gate(NamedTuple):
-    passed: bool
-    wanting: list[str]
-    back: int  # photos held out and placed again
-    wrong: int  # of them, too far
-    fooled: int  # decoys taken
-
-
-def _check_passed(rows: list[dict]) -> _Gate:
-    """Whether the chaining's check passes, and what it lacks: enough photos held out placed
-    again (fewer tell nothing), few of them off, no decoy taken."""
-    back = [r for r in rows if r["kind"] == "vérité" and "off" in r]
-    wrong = sum(1 for r in back if r["wrong"])
-    fooled = sum(1 for r in rows if r["kind"] == "leurre" and r.get("wrong"))
-    wanting = [
-        need
-        for met, need in [
-            (len(back) >= CHAIN_CHECK_LEAST, f"au moins {CHAIN_CHECK_LEAST} photos revenues"),
-            (wrong <= CHAIN_CHECK_WRONG * len(back), f"au plus {CHAIN_CHECK_WRONG:.0%} fausses"),
-            (fooled == 0, "aucun leurre pris"),
-        ]
-        if not met
-    ]
-    return _Gate(not wanting, wanting, len(back), wrong, fooled)
-
-
-def _by_area(rows: list[dict]) -> dict[str, list[dict]]:
-    """The chaining's check's rows, by area (each its `area`)."""
-    by_area: dict[str, list[dict]] = defaultdict(list)
-    for r in sorted(rows, key=lambda r: r["area"]):
-        by_area[r["area"]].append(r)
-    return dict(by_area)
 
 
 @app.command("chain-check")
@@ -2842,13 +2548,13 @@ def chain_check(seed: int = 0) -> None:
     def cut(photo_id: str) -> match.Observed | None:
         if photo_id not in cuts:
             seen = work.observed(work.by_id[photo_id])
-            cuts[photo_id] = seen and _degraded(seen, work.where[photo_id], rng)
+            cuts[photo_id] = seen and chaining.degraded(seen, work.where[photo_id], rng)
         return cuts[photo_id]
 
     rows: list[dict] = []
-    for fold in range(CHECK_FOLDS):
+    for fold in range(chaining.CHECK_FOLDS):
         held: dict[str, match.Observed] = {}
-        for k in (k for k in truths if _check_fold(*at[k]) == fold):
+        for k in (k for k in truths if chaining.check_fold(*at[k]) == fold):
             if (seen := cut(k)) is None:
                 rows.append(
                     {
@@ -2868,7 +2574,7 @@ def chain_check(seed: int = 0) -> None:
                 for o in truths
                 if o not in held
                 and o not in decoys
-                and DECOY_M[0] <= np.hypot(*(at[o] - at[k])) <= DECOY_M[1]
+                and chaining.DECOY_M[0] <= np.hypot(*(at[o] - at[k])) <= chaining.DECOY_M[1]
             ]
             for d in rng.permutation(near):  # the first that can be cut
                 if (seen := cut(str(d))) is not None:
@@ -2877,17 +2583,17 @@ def chain_check(seed: int = 0) -> None:
         typer.echo(f"pli {fold} : {len(held)} photos ôtées, {len(decoys)} leurres")
         if not held:
             continue
-        replay = _replay(work, held, decoys)
-        results, placed, _, set_aside = _chain_passes(replay)
+        replay = chaining.replay(work, held, decoys)
+        results, placed, _, set_aside = chaining.passes(replay)
         for k, seen in held.items():
             row = {"photo": k, "kind": "vérité", "fold": fold, "rays": len(seen.rays.keys)}
-            row |= {"area": area[k], "truth": _camera_row(work.round_zero[k].view)}
+            row |= {"area": area[k], "truth": chaining.camera_row(work.round_zero[k].view)}
             row["lomag"] = k in work.by_lomag  # placed by LoMa-G
             row["anchors"] = len(replay.anchors(work.by_id[k], replay.round_zero))
             if k in results:
-                row |= _off_row(placed[k].view, work.round_zero[k].view)
+                row |= chaining.off_row(placed[k].view, work.round_zero[k].view)
                 row |= {"from": results[k]["from"], "agree": results[k]["situated"]["agree"]}
-                row["camera"] = _camera_row(placed[k].view)
+                row["camera"] = chaining.camera_row(placed[k].view)
             else:
                 row["why"] = set_aside.get(k, "pas revenue")
             rows.append(row)
@@ -2895,16 +2601,15 @@ def chain_check(seed: int = 0) -> None:
             row = {"photo": d, "kind": "leurre", "as": k, "fold": fold}
             row["area"] = area[k]  # where it is given for being
             if d in results:
-                row |= _off_row(placed[d].view, work.round_zero[d].view)
-                row["camera"] = _camera_row(placed[d].view)
+                row |= chaining.off_row(placed[d].view, work.round_zero[d].view)
+                row["camera"] = chaining.camera_row(placed[d].view)
             rows.append(row)
-    by_area = _by_area(rows)
-    gates = {a: _check_passed(mine) for a, mine in by_area.items()}
+    by_area = chaining.by_area(rows)
+    gates = {a: chaining.check_passed(mine) for a, mine in by_area.items()}
     areas = {a: gate._asdict() for a, gate in gates.items()}
     write_json(paths.CHAIN_CHECK, {"setup": work.key, "areas": areas, "rows": rows})
-    write_json(
-        paths.CHECKED_AREAS, _checked_in(work.near_by)
-    )  # what the list says of each area: now
+    # what the list says of each area: now
+    write_json(paths.CHECKED_AREAS, _checked_in(work.near_by))
     for a, gate in gates.items():
         mine = by_area[a]
         tried = sum(1 for r in mine if r["kind"] == "vérité" and "rays" in r)
@@ -2978,8 +2683,8 @@ def _wanting(
         for met, need in [
             (tries >= CHECK_LEAST, f"au moins {CHECK_LEAST} vues"),
             (situated >= CHECK_SHARE * tries, f"au moins {CHECK_SHARE:.0%} situées"),
-            (metres < CHECK_M, f"moins de {CHECK_M} m"),
-            (degrees < CHECK_DEG, f"moins de {CHECK_DEG}°"),
+            (metres < match.CHECK_M, f"moins de {match.CHECK_M} m"),
+            (degrees < match.CHECK_DEG, f"moins de {match.CHECK_DEG}°"),
             (wrong <= WRONG_SHARE * attempts, f"au plus {WRONG_SHARE:.0%} de fausses"),
         ]
         if not met
@@ -3097,7 +2802,7 @@ def _check_area(
         {**_per_area(paths.CHECK_TRACE, matcher), name: traces},
     )
     for kind, rows in traces.items():
-        typer.echo(f"{kind} : {_funnel(rows)}")
+        typer.echo(f"{kind} : {match.funnel(rows)}")
         lost = [r for r in rows if r["verdict"] != "située"]
         if kind == "leurre" or not lost:
             continue
@@ -3164,12 +2869,6 @@ def _off(
 def _right(metres: float, degrees: float) -> bool:
     """Whether a camera this far from the true one counts as right."""
     return bool(metres <= RIGHT_M and degrees <= RIGHT_DEG)
-
-
-def _funnel(rows: Iterable[dict]) -> str:
-    """How many photos stopped at each step, from their traces (as `_traced` keeps them)."""
-    verdicts = Counter(row["verdict"] for row in rows)
-    return " ; ".join(f"{verdict} {n}" for verdict, n in verdicts.most_common())
 
 
 class Off(NamedTuple):
@@ -3413,7 +3112,7 @@ def match_sheet(per_page: int = 10) -> None:
 def _anchoring(placements: dict[str, dict]) -> set[str]:
     """The photos chaining anchors on among `placements` against today (id: fields, its
     inputs among them) not turned down: neither proposed (no points) nor set aside by eye."""
-    aside = _set_aside()
+    aside = chaining.set_aside()
     return {
         k
         for k, p in placements.items()
@@ -3437,7 +3136,7 @@ def _chained_said_yes(scenes: dict, judged: "_Judged") -> dict[str, dict]:
         c = row["situated"]
         if (
             judged.said_yes(k, c)
-            and _is_chained(c["inputs"])
+            and chaining.is_chained(c["inputs"])
             and k in scenes
             and _exported(k).exists()
             and _found_as_now(k, c, _inputs(scenes[k], k), judged, marks=False)
@@ -3453,13 +3152,13 @@ def _chained(scenes: dict, judged: "_Judged", anchors: Set[str]) -> dict:
     chaining, as match's wait for the next match) whose anchors are all still placed (`anchors`:
     the placements against today now; then the photos kept, in round order), unless said yes to
     (a yes holds); and the `doubts` (why each). One placed without anchors keeps no points of its
-    own (see _keep_chained): left out."""
+    own (see chaining.keep_chained): left out."""
     kept = read_json(paths.CHAINS)
     placed_now, photos = set(anchors), {}
     for k, row in kept.get("photos", {}).items():
         c = row["situated"]
         if (
-            _is_chained(c["inputs"])
+            chaining.is_chained(c["inputs"])
             and k in scenes
             and _exported(k).exists()
             and _found_as_now(k, c, _inputs(scenes[k], k), judged, marks=False)
@@ -3707,11 +3406,11 @@ class _ViewWalls:
 
 def _kept_store(m: match.Situated, kept: dict | None) -> tuple[chain.Store, str] | None:
     """Where a placement's points and rays are kept, and under which inputs: as `match` kept
-    them, a chained one's as the chaining did (see _keep_chained); none for a camera
+    them, a chained one's as the chaining did (see chaining.keep_chained); none for a camera
     proposed."""
     if _is_proposal(m.inputs):
         return None
-    if _is_chained(m.inputs):
+    if chaining.is_chained(m.inputs):
         return chain.Store(paths.CHAINED_POINTS, None), m.inputs
     matcher = (kept or {}).get("matcher") or DISK
     return chain.Store(MATCHERS[matcher].photos, None), _found_inputs(m.inputs, matcher)
@@ -3747,7 +3446,7 @@ def _placed_photos(write: bool = False, answering: tuple | None = None) -> dict[
         mark, marked_on = marks.get(k, (None, None))
         if _photo_of(m["inputs"]) != _photo_part(k):  # placed before these marks: not on them
             mark = None
-        chained = _is_chained(m["inputs"])
+        chained = chaining.is_chained(m["inputs"])
         source = placed.CHAINED if chained else placed.MATCHED
         method = source if chained else (m.get("matcher") or DISK)
         return placed.Matched(
@@ -3850,12 +3549,12 @@ def _registering_world() -> tuple[dict[str, match.Panorama], set[str]]:
 
 def _observed_of(store: chain.Store, photo_id: str, inputs: str, kept: dict | None):
     """A placement's observation (see chain.Store.observed): as found from its `inputs` (a
-    chained one's: the photo's own, see _unchained), else, for one kept though a run found
+    chained one's: the photo's own, see chaining.unchained), else, for one kept though a run found
     nothing better (see _still_shown), as that run left it: the same photo and panoramas, its
     marks aside, the rays its points were found on. A chained one's: in DISK's store."""
-    if _is_chained(inputs):
+    if chaining.is_chained(inputs):
         store = chain.Store(MATCHERS[DISK].photos, None)
-    found = store.observed(photo_id, _unchained(inputs))
+    found = store.observed(photo_id, chaining.unchained(inputs))
     if found is None and (tried := (kept or {}).get("tried_from")):
         found = store.observed(photo_id, tried)
     return found
@@ -3897,7 +3596,7 @@ def _placement_points(
 ) -> match.Points | None:
     """The points of a placement shown (see _points_of); none for one the chaining placed
     without anchors (its inputs a placement's against today: match's points are not its own)."""
-    if chained and not _is_chained(m.inputs):
+    if chained and not chaining.is_chained(m.inputs):
         return None
     return _points_of(photo_id, m, kept)
 
@@ -3929,7 +3628,7 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
     for k, why in chained.get("doubts", {}).items():
         if k in rounds:
             rounds[k]["doubt"] = why
-    for (k, inputs), why in _set_aside().items():
+    for (k, inputs), why in chaining.set_aside().items():
         if k in rounds and situated[k].inputs == inputs:
             rounds[k]["doubt"] = f"jugée fausse à l'œil : {why}"
     kept = _matches()  # round 0: each placement as kept, its matcher with it
@@ -4166,9 +3865,8 @@ def propose_in_panoramas(sheets: int = 20) -> None:
         walk = _walk(conn)
     spheres = _spheres()
     views = _views(kept=4)  # each photo is tried in one panorama, photos near one another in turn
-    store = chain.Store(
-        paths.DATA / "raw", views.matcher
-    )  # the photos' features, as matching reads them
+    # the photos' features, as matching reads them
+    store = chain.Store(paths.DATA / "raw", views.matcher)
     out = paths.PROPOSALS.with_suffix("")
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.jpg"):  # a sheet is this run's, or none
@@ -5742,9 +5440,8 @@ def place_photos(
         spheres, segments = _spheres(), lambda x, y: []
     by_id = {p.id: p for p in spheres}
     computed = read_json(paths.PROPOSALS)
-    store = chain.Store(
-        paths.DATA / "raw", None
-    )  # the photos' features: a matcher once one is loaded
+    # the photos' features: a matcher once one is loaded
+    store = chain.Store(paths.DATA / "raw", None)
     raw = paths.DATA / "raw"
     images = {i: p["inputs"] for i, p in photos.items()}
     graph = chain.old_neighbours(raw, images, queueing.MIN_SHARED)

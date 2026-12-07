@@ -11,7 +11,8 @@ where the buildings are gone, little matches and the photo keeps its placement."
 import functools
 import heapq
 import sys
-from collections.abc import Callable, Sequence, Set
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence, Set
 from dataclasses import dataclass, field, fields, replace
 from operator import itemgetter
 from pathlib import Path
@@ -584,6 +585,18 @@ class Trace:
     points: int = 0
     candidates: list[Candidate] = field(default_factory=list)
     verdict: str = ""
+
+
+def funnel(rows: Iterable[dict]) -> str:
+    """How many photos stopped at each step, from their traces (as cli's _traced keeps them)."""
+    verdicts = Counter(row["verdict"] for row in rows)
+    return " ; ".join(f"{verdict} {n}" for verdict, n in verdicts.most_common())
+
+
+# The gate before matching real photos: views of panoramas, taken for old photos, found
+# within this of their true camera (median).
+CHECK_M = 1.0
+CHECK_DEG = 2.0
 
 
 # A landmark, marked by hand to a few degrees, tells which way the camera looked, never where
