@@ -11,6 +11,8 @@ import pytest
 
 # before anything of the pipeline is imported: what a module makes from a path when it loads (a
 # default, a table) is made from these, never from the real data or site
+if any(m == "flaneur" or m.startswith("flaneur.") for m in sys.modules):
+    raise RuntimeError("the pipeline was imported before the tests' conftest: its paths are real")
 _AWAY = Path(tempfile.mkdtemp(prefix="flaneur-tests-"))
 atexit.register(shutil.rmtree, _AWAY, ignore_errors=True)
 os.environ["FLANEUR_DATA"], os.environ["FLANEUR_WEB_DATA"] = (
@@ -18,7 +20,12 @@ os.environ["FLANEUR_DATA"], os.environ["FLANEUR_WEB_DATA"] = (
     str(_AWAY / "site"),
 )
 
-from flaneur.sources import MODELS_OFFLINE, write_json  # noqa: E402
+import dotenv  # noqa: E402
+
+from flaneur import nightly, paths  # noqa: E402
+from flaneur.sources import write_json  # noqa: E402
+
+LOADED = (paths.DATA, paths.WEB_DATA)  # as the pipeline's modules were made with them
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -58,12 +65,21 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
                 if (moved := away(value)) is not value:
                     monkeypatch.setattr(module, key, moved)
                 if callable(getattr(value, "cache_clear", None)) and (
-                    getattr(value, "__module__", None) == name  # cleared where it is made
+                    str(getattr(value, "__module__", "")).split(".")[0] == "flaneur"
                 ):
                     value.cache_clear()
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: None)  # no real token:
-    monkeypatch.delenv("PARIS_MUSEES_TOKEN", raising=False)  # nor one from the shell
-    monkeypatch.delenv(MODELS_OFFLINE, raising=False)
+    for module in (cli, dotenv):  # the real .env, never read: no real token
+        monkeypatch.setattr(module, "load_dotenv", lambda *args, **kwargs: None)
+    for name in ("PARIS_MUSEES_TOKEN", *nightly.OFFLINE):  # nor one, nor a night, from the shell
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FLANEUR_DATA", str(tmp_path / "data"))  # a child process: the same
+    monkeypatch.setenv("FLANEUR_WEB_DATA", str(tmp_path / "site"))
+
+
+@pytest.fixture
+def loaded_with():
+    """The data and site folders the pipeline's modules were made with, when first imported."""
+    return LOADED
 
 
 @pytest.fixture
