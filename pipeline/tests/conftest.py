@@ -1,5 +1,7 @@
+import atexit
 import json
 import os
+import shutil
 import sys
 import tempfile
 from dataclasses import asdict
@@ -10,6 +12,7 @@ import pytest
 # before anything of the pipeline is imported: what a module makes from a path when it loads (a
 # default, a table) is made from these, never from the real data or site
 _AWAY = Path(tempfile.mkdtemp(prefix="flaneur-tests-"))
+atexit.register(shutil.rmtree, _AWAY, ignore_errors=True)
 os.environ["FLANEUR_DATA"], os.environ["FLANEUR_WEB_DATA"] = (
     str(_AWAY / "data"),
     str(_AWAY / "site"),
@@ -25,7 +28,7 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
     """Every path of the pipeline's commands into its data or the site's, moved into the
     test's own folder: no test writes (or reads) the real ones."""
 
-    from flaneur import paths
+    from flaneur import cli, paths
 
     roots = {paths.DATA: tmp_path / "data", paths.WEB_DATA: tmp_path / "site"}
 
@@ -54,8 +57,11 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
             for key, value in list(vars(module).items()):
                 if (moved := away(value)) is not value:
                     monkeypatch.setattr(module, key, moved)
-                if callable(getattr(value, "cache_clear", None)):
+                if callable(getattr(value, "cache_clear", None)) and str(
+                    getattr(value, "__module__", "")
+                ).startswith("flaneur"):
                     value.cache_clear()
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: None)  # no real token
 
 
 @pytest.fixture

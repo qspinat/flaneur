@@ -10,14 +10,21 @@ from pathlib import Path
 from flaneur import match
 
 ROOT = Path(__file__).resolve().parents[3]
-DATA = Path(os.environ.get("FLANEUR_DATA") or ROOT / "data")
+
+
+def _root(variable: str, default: Path) -> Path:
+    """The folder a variable names (from anywhere: ~ and relative paths made whole), else
+    `default`."""
+    named = os.environ.get(variable)
+    return Path(named).expanduser().resolve() if named else default
+
+
+DATA = _root("FLANEUR_DATA", ROOT / "data")
 PILOT = DATA / "pilot"  # what the steps make
 RAW = DATA / "raw"  # what is downloaded, and caches
 OVERRIDES = DATA / "overrides"  # what the user said, by hand
 DB_PATH = DATA / "flaneur.sqlite"
-WEB_DATA = Path(  # the walk, as the site reads it (not versioned)
-    os.environ.get("FLANEUR_WEB_DATA") or ROOT / "web" / "public" / "data"
-)
+WEB_DATA = _root("FLANEUR_WEB_DATA", ROOT / "web" / "public" / "data")  # the walk (not versioned)
 WEB_MODULES = ROOT / "web" / "node_modules"  # the confirmation page's 360° viewer, read from there
 # the images of photos only seeded (placements.SEED): matched, never published until confirmed
 SEEDED = PILOT / "seeded"

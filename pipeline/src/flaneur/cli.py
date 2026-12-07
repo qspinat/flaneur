@@ -5296,8 +5296,15 @@ def agree_panoramas() -> None:
         typer.echo("  aucun panorama ne prend de nouveaux angles : caches inchangés")
 
 
+ANSWERS_OPTION = typer.Option(
+    help="les réponses de la page pour placer (défaut : data/overrides/placings.jsonl)"
+)
+
+
 @app.command("segmenter")
-def segment_panoramas(answers: Path | None = None, page: int = 8772) -> None:
+def segment_panoramas(
+    answers: Annotated[Path | None, ANSWERS_OPTION] = None, page: int = 8772
+) -> None:
     """Segmente d'avance (bâti, végétation, ciel...) les panoramas que la page pour placer peut
     atteindre : ceux à moins de 40 m d'une photo, et leurs voisins à moins de 15 m. La page ne
     charge pas le modèle (plusieurs gigaoctets) : un panorama pas segmenté y a ses murs sans
@@ -5317,7 +5324,7 @@ def segment_panoramas(answers: Path | None = None, page: int = 8772) -> None:
 
 
 @app.command("parallaxe")
-def compare_parallax(answers: Path | None = None) -> None:
+def compare_parallax(answers: Annotated[Path | None, ANSWERS_OPTION] = None) -> None:
     """Compare, sur les photos posées par points (leurs paires gardées), les deux recalages
     refaits : à plat (l'appareil au panorama) et en parallaxe (l'appareil où se tenait le
     photographe, cherché depuis là où son recalage était parti). Pour chacune, l'erreur médiane
@@ -5404,7 +5411,10 @@ def _framing(photo_id: str, exported: dict) -> dict:
 
 @app.command("placer")
 def place_photos(
-    port: int = 8772, open_browser: bool = True, live: bool = True, answers: Path | None = None
+    port: int = 8772,
+    open_browser: bool = True,
+    live: bool = True,
+    answers: Annotated[Path | None, ANSWERS_OPTION] = None,
 ) -> None:
     """Ouvre la page pour placer les photos (locale) : sur le plan, puis dans leur panorama (la
     proposition vérifiée, ou des points cliqués par paires), ou « trop loin ». `--no-live` :
