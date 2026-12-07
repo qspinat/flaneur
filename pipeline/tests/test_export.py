@@ -1,7 +1,9 @@
 """The walk's links, on a made-up street running north from 48.85 N, 2.35 E."""
 
 import json
+from dataclasses import replace
 
+import httpx
 from PIL import Image
 
 from flaneur import export, landmarks, plates
@@ -188,14 +190,27 @@ def test_a_seeded_albert_kahn_photo_keeps_its_plate_and_label_as_the_walk_would(
     (out / "photos").mkdir(parents=True)
 
     export.write_seeds([photo("albert_kahn:IF1"), photo("pm:1")], None, tmp_path / "cache", out)
-    shown = photo("albert_kahn:IF1")
-    export._write_one(shown, client=None, cache_dir=tmp_path / "cache", out_dir=tmp_path / "site")
 
-    kept = json.loads((out / export.SEED_FRAMINGS).read_text())
-    assert kept == {
-        "albert_kahn:IF1": {"plate": [0.1, 0.0, 0.9, 0.95], "label": [0.1, 0.8, 0.3, 0.9]}
-    }
-    assert tuple(kept["albert_kahn:IF1"]["plate"]) == shown.for_site()["plate"]
+    assert json.loads((out / export.SEED_FRAMINGS).read_text()) == [
+        {"id": "albert_kahn:IF1", "plate": [0.1, 0.0, 0.9, 0.95], "label": [0.1, 0.8, 0.3, 0.9]}
+    ]
+
+
+def test_a_seed_not_had_this_time_keeps_the_framing_kept_with_its_image(tmp_path):
+    out = tmp_path / "seeded"
+    (out / "photos").mkdir(parents=True)
+    kept = [{"id": "albert_kahn:IF1", "plate": [0.1, 0.0, 0.9, 0.95], "label": None}]
+    (out / export.SEED_FRAMINGS).write_text(json.dumps(kept))
+    (out / export.image_name("albert_kahn:IF1")).write_bytes(b"its image, kept")
+
+    offline = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+
+    seed = replace(photo("albert_kahn:IF1"), image_url="https://archive.test/IF1.jpg")
+
+    there = export.write_seeds([seed], offline, tmp_path / "cache", out)
+
+    assert there == 0
+    assert json.loads((out / export.SEED_FRAMINGS).read_text()) == kept
 
 
 def test_a_broken_image_in_the_cache_leaves_the_photo_out_and_is_dropped(tmp_path):

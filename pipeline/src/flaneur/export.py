@@ -435,22 +435,30 @@ def write_seeds(
     reads, as cropped now, never published, and (SEED_FRAMINGS) an Albert-Kahn one's plate and
     label found as the walk finds them, so that it is framed alike seeded or shown; the images
     of photos no longer seeds removed. Returns how many are there."""
-    framings: dict[str, dict] = {}
 
-    def one(me: WalkPhoto) -> bool:
+    def one(me: WalkPhoto) -> dict | bool:
+        """Its framing (an Albert-Kahn one's: as walk.json has it), else whether it was had."""
         try:
             framed = _framed(me, client, cache_dir)
             _save(framed, PHOTO_SIDE, out_dir / image_name(me.id))
         except (httpx.HTTPError, OSError):
             return False
-        if me.id.startswith(ALBERT_KAHN):
-            plate, label = astuple(plates.albert_kahn(framed))
-            framings[me.id] = {"plate": list(plate), **({"label": list(label)} if label else {})}
-        return True
+        if not me.id.startswith(ALBERT_KAHN):
+            return True
+        plate, label = astuple(plates.albert_kahn(framed))
+        return {"id": me.id, "plate": plate, "label": label}
 
     with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
-        there = sum(pool.map(one, seeds))
-    write_json(out_dir / SEED_FRAMINGS, dict(sorted(framings.items())))
+        written = list(pool.map(one, seeds))
+    path = out_dir / SEED_FRAMINGS
+    before = {p["id"]: p for p in (json.loads(path.read_text()) if path.exists() else [])}
+    framings = [  # one not had this time keeps its own: its image stays
+        found if isinstance(found, dict) else before[me.id]
+        for me, found in zip(seeds, written, strict=True)
+        if isinstance(found, dict) or (not found and me.id in before)
+    ]
+    write_json(path, framings)
+    there = sum(bool(found) for found in written)
     kept = {image_name(me.id) for me in seeds}
     for path in (out_dir / "photos").glob("*"):
         if f"photos/{path.name}" not in kept:

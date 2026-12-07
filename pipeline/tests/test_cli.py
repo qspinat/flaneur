@@ -1116,7 +1116,7 @@ def test_a_seeds_image_is_read_where_it_was_kept_and_never_published(monkeypatch
     assert cli._exported("pm:seed") == tmp_path / "seeded" / export.image_name("pm:seed")
 
 
-def test_a_photo_is_framed_alike_whether_only_seeded_or_in_the_walk(monkeypatch, tmp_path):
+def test_a_photo_only_seeded_is_framed_as_kept_beside_its_image(monkeypatch, tmp_path):
     from flaneur import cli, export
 
     monkeypatch.setattr(cli, "WEB_DATA", tmp_path / "site")
@@ -1124,15 +1124,9 @@ def test_a_photo_is_framed_alike_whether_only_seeded_or_in_the_walk(monkeypatch,
     plate, label = [0.03, 0.02, 0.98, 0.99], [0.04, 0.88, 0.19, 0.97]
     seeded = tmp_path / "seeded" / export.SEED_FRAMINGS
     seeded.parent.mkdir(parents=True)
-    seeded.write_text(json.dumps({"albert_kahn:IF1": {"plate": plate, "label": label}}))
-    as_seed = cli._framings()["albert_kahn:IF1"]
-    site = tmp_path / "site" / "walk.json"
-    site.parent.mkdir(parents=True)
-    site.write_text(
-        json.dumps({"photos": [{"id": "albert_kahn:IF1", "plate": plate, "label": label}]})
-    )
+    seeded.write_text(json.dumps([{"id": "albert_kahn:IF1", "plate": plate, "label": label}]))
 
-    assert as_seed == cli._framings()["albert_kahn:IF1"] == (tuple(plate), tuple(label))
+    assert cli._framings()["albert_kahn:IF1"] == (tuple(plate), tuple(label))
 
 
 def _panorama(n, x, y=0.0, roll=0.0):

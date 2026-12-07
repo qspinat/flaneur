@@ -4820,11 +4820,11 @@ def _plate_cuts() -> dict[str, dict[str, int]]:
 
 def _framings() -> dict[str, tuple]:
     """The walk's framing of each photo, as exported (walk.json; a photo only seeded, as kept
-    beside its image: framed alike either way): its plate and its label, shares of its image
-    (none: the whole image, no label)."""
-    path = WEB_DATA / "walk.json"
-    seeded = [{"id": k, **f} for k, f in register.load(SEEDED / export.SEED_FRAMINGS).items()]
-    photos = seeded + (json.loads(path.read_text())["photos"] if path.exists() else [])
+    beside its image: found alike either way, never both): its plate and its label, shares of
+    its image (none: the whole image, no label)."""
+    walk, seeded = WEB_DATA / "walk.json", SEEDED / export.SEED_FRAMINGS
+    photos = json.loads(seeded.read_text()) if seeded.exists() else []
+    photos += json.loads(walk.read_text())["photos"] if walk.exists() else []  # the walk's last
     return {
         p["id"]: tuple(tuple(p[k]) if p.get(k) else None for k in ("plate", "label"))
         for p in photos
@@ -6288,8 +6288,9 @@ NIGHT_STEPS = (  # each in its own process (one model in memory at a time), in t
     NightStep(("segmenter",), model=True),
     NightStep(("murs", "--masques"), model=True),
     NightStep(("murs",), model=True),
-    # the volunteers' panoramas agreed with their neighbours on the pairs just made: as kept
-    # while nothing moved (measured 07/12: the same file, 12 min), else at once, not by hand
+    # the volunteers' panoramas agreed with their neighbours on the pairs murs just made: the
+    # same file when no pair changed (measured 07/12, 12 min); else panoramas turned, whose
+    # masks, pairs and walls are made again the next night
     NightStep(("accorder",), model=False),
     NightStep(("reperes-proposer", "--write", "--au-plus", str(NIGHT_LANDMARKS)), model=True),
     *(NightStep(("match-check", "--perimes", "--matcher", m), model=True) for m in MATCHERS),
