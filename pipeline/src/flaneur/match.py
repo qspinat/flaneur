@@ -1389,3 +1389,18 @@ def to_street(
     to_street = np.full(len(ahead), np.inf)
     to_street[down] = far
     return to_street
+
+
+class LoadedWhenNeeded:
+    """A matcher made only when first asked for features or pairs (its model is loaded then):
+    those kept are read without it. `precision`: the made matcher's (lomag.LoMaGMatcher's
+    for LOMAG), which names the folder its pairs are kept in."""
+
+    def __init__(self, precision: str, make: Callable[[], Matcher]) -> None:
+        self.precision, self._matcher = precision, functools.cache(make)
+
+    def features(self, bgr: np.ndarray) -> Features:
+        return self._matcher().features(bgr)
+
+    def match(self, a: Features, b: Features) -> tuple[np.ndarray, np.ndarray]:
+        return self._matcher().match(a, b)

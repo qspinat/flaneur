@@ -3431,3 +3431,8 @@ def test_the_night_proposes_landmarks_for_so_many_photos_at_most():
 def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
     assert ("chain-check",) not in _args(cli.NIGHT_STEPS)  # its output read by nothing
     assert "chain-check" in CliRunner().invoke(app, ["--help"]).output
+
+
+def test_no_path_a_test_reaches_is_in_the_real_data(tmp_path):
+    for matching in cli.MATCHERS.values():  # paths held in a table of named tuples too
+        assert matching.photos.is_relative_to(tmp_path) and matching.views.is_relative_to(tmp_path)

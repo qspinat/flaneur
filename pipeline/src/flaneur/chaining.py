@@ -3,11 +3,8 @@
 chaining's known-answer check (photos placed against today held out, cut, placed again). What
 it works on (the walk, the stores, round 0) is gathered by cli's _Chaining (see Work)."""
 
-import functools
 import hashlib
-import json
 from collections import defaultdict
-from collections.abc import Callable
 from copy import copy as shallow
 from dataclasses import asdict, fields, replace
 from typing import NamedTuple, Protocol
@@ -18,6 +15,7 @@ from scipy.spatial import cKDTree
 
 from flaneur import chain, export, match, paths, scene
 from flaneur.gazetteer import angle
+from flaneur.sources import rows
 
 
 class Work(Protocol):
@@ -73,21 +71,6 @@ def merged(disk: np.ndarray, lomag: np.ndarray, offset: int) -> np.ndarray:
     return np.where(pixels <= MERGE_PX, nearest, own)
 
 
-class LoadedWhenNeeded:
-    """A matcher made only when first asked for features or pairs (its model is loaded then):
-    those kept are read without it. `precision`: the made matcher's (lomag.LoMaGMatcher's
-    for LOMAG), which names the folder its pairs are kept in."""
-
-    def __init__(self, precision: str, make: Callable[[], match.Matcher]) -> None:
-        self.precision, self._matcher = precision, functools.cache(make)
-
-    def features(self, bgr: np.ndarray) -> match.Features:
-        return self._matcher().features(bgr)
-
-    def match(self, a: match.Features, b: match.Features) -> tuple[np.ndarray, np.ndarray]:
-        return self._matcher().match(a, b)
-
-
 CHAINED = ":from-"  # a chained placement's inputs: then its anchors' (see placed_from)
 
 
@@ -125,16 +108,23 @@ def set_aside() -> dict[tuple[str, str], str]:
     user's verdicts: rows of `photo_id`, `inputs`, `eye` right, doubtful or wrong, `why`):
     the photo and what it was placed from, and why. The last word on each placement holds."""
     last = {}
-    if paths.EYE_CHECKS.exists():
-        for line in paths.EYE_CHECKS.read_text().splitlines():
-            if line.strip() and "inputs" in (row := json.loads(line)):
-                last[row["photo_id"], row["inputs"]] = row
+    for row in rows(paths.EYE_CHECKS):
+        if "inputs" in row:
+            last[row["photo_id"], row["inputs"]] = row
     return {k: row.get("why", "") for k, row in last.items() if row.get("eye") == "wrong"}
+
+
+class Doubt(NamedTuple):
+    moved: float  # metres; infinite when no longer placed
+    why: str
+
+    def __str__(self) -> str:
+        return self.why
 
 
 def passes(
     work: Work,
-) -> tuple[dict[str, dict], dict[str, chain.Anchor], dict[str, "Doubt"], dict[str, str]]:
+) -> tuple[dict[str, dict], dict[str, chain.Anchor], dict[str, Doubt], dict[str, str]]:
     """Chaining whole (see cli's chain_photos): its rounds run again without the chained photo most
     in doubt, at most CHAIN_PASSES times. The photos chained (their outline not yet
     measured), all those placed, the doubts left and the photos set aside, with why."""
@@ -218,14 +208,6 @@ def too_far(metres: float, degrees: float) -> bool:
     return metres > match.CHECK_M or degrees > match.CHECK_DEG
 
 
-class Doubt(NamedTuple):
-    moved: float  # metres; infinite when no longer placed
-    why: str
-
-    def __str__(self) -> str:
-        return self.why
-
-
 def inconsistent(
     work: Work, placed: dict[str, chain.Anchor], results: dict[str, dict]
 ) -> dict[str, Doubt]:
@@ -259,23 +241,11 @@ def chained_from(results: dict[str, dict], photo_id: str) -> set[str]:
 
 
 CHECK_BLOCK_M = 150  # the chaining's check: photos in a block this wide held out together
-
-
 CHECK_FOLDS = 5  # the blocks, in this many sets: one held out at a time
-
-
 CHECK_HALVINGS = 12  # a photo held out: its rays halved at most this often
-
-
 CHECK_FEWEST_RAYS = 8  # one matching still places from this few: left out of the check
-
-
 DECOY_M = (30, 150)  # a decoy: a photo confirmed this far from the one it is given for
-
-
 CHAIN_CHECK_LEAST = 10  # photos held out and placed again, for the check to tell anything
-
-
 CHAIN_CHECK_WRONG = 0.1  # of them, at most this share off by more than CHECK_M or CHECK_DEG
 
 
@@ -309,13 +279,13 @@ def replay(
     """Chaining with confirmed photos held out of round 0: each `held` observed as cut (see
     degraded), each decoy as cut and given for being where another held photo stands
     (`decoys`: its cut observation and that photo). What was read is shared with `work`."""
-    replay = shallow(work)
-    replay.cut = held | {d: seen for d, (seen, _) in decoys.items()}
-    replay.round_zero = {k: a for k, a in work.round_zero.items() if k not in replay.cut}
-    replay.where = work.where | {
+    replayed = shallow(work)
+    replayed.cut = held | {d: seen for d, (seen, _) in decoys.items()}
+    replayed.round_zero = {k: a for k, a in work.round_zero.items() if k not in replayed.cut}
+    replayed.where = work.where | {
         d: replace(work.where[as_], sights=()) for d, (_, as_) in decoys.items()
     }
-    return replay
+    return replayed
 
 
 def off_row(camera: match.View, truth: match.View) -> dict:
@@ -357,7 +327,7 @@ def check_passed(rows: list[dict]) -> Gate:
 
 def by_area(rows: list[dict]) -> dict[str, list[dict]]:
     """The chaining's check's rows, by area (each its `area`)."""
-    by_area: dict[str, list[dict]] = defaultdict(list)
+    areas: dict[str, list[dict]] = defaultdict(list)
     for r in sorted(rows, key=lambda r: r["area"]):
-        by_area[r["area"]].append(r)
-    return dict(by_area)
+        areas[r["area"]].append(r)
+    return dict(areas)

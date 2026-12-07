@@ -85,19 +85,19 @@ def until(hour: str | None) -> float | None:
 
 def run_night(
     night: Sequence[NightStep],
-    until: float | None,
+    stop_at: float | None,
     run: Callable = subprocess.run,
     clock: Callable[[], float] = time.time,
 ) -> None:
     """The night's steps (`night`, see steps) in order (all but chaining refresh what is stale
     only; chaining is redone whole): one that fails is said and the next goes on; none loading
-    a model starts after `until` (epoch seconds), and the one running then is stopped (each
+    a model starts after `stop_at` (epoch seconds), and the one running then is stopped (each
     writes its files whole: one panorama or photo lost at most); those loading none run
     whatever the hour. Then the light update: it is what shows the night's work. Every step
     runs with models offline: one missing fails its step."""
     for step in night:
         name = " ".join(step.args)
-        left = None if until is None or not step.model else until - clock()
+        left = None if stop_at is None or not step.model else stop_at - clock()
         if left is not None and left <= 0:
             typer.echo(f"{name} : pas lancée, l'heure est passée")
             continue

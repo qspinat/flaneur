@@ -122,7 +122,7 @@ def main() -> None:
 def harvest(source: Source) -> None:
     """Récolte une source dans la base (les réponses brutes restent en cache dans data/raw)."""
     with httpx.Client(timeout=120) as client:
-        photos = SOURCES[source.value].harvest(client, paths.DATA / "raw" / source.value)
+        photos = SOURCES[source.value].harvest(client, paths.RAW / source.value)
         with closing(db.connect(paths.DB_PATH)) as conn:
             count = db.upsert(conn, photos)
     typer.echo(f"{source.value} : {count} photos enregistrées")
@@ -143,8 +143,8 @@ def geocode_photos() -> None:
     coin d'où elle a été prise ; puis compare avec
     les positions de prise de vue connues (Albert-Kahn)."""
     with httpx.Client(timeout=300) as client:
-        gazetteer = Gazetteer.load(client, paths.DATA / "raw" / "gazetteer")
-        doors = Addresses.load(client, paths.DATA / "raw" / "addresses")
+        gazetteer = Gazetteer.load(client, paths.RAW / "gazetteer")
+        doors = Addresses.load(client, paths.RAW / "addresses")
     with closing(db.connect(paths.DB_PATH)) as conn:
         counts = geocode.locate_all(conn, gazetteer, doors)
         distances = geocode.distances_to_truth(conn)
@@ -165,7 +165,7 @@ def prepare_pilot() -> None:
         closing(db.connect(paths.DB_PATH)) as conn,
         httpx.Client(timeout=120, follow_redirects=True) as client,
     ):
-        counts = pilot.prepare(conn, client, paths.DATA / "pilot")
+        counts = pilot.prepare(conn, client, paths.PILOT)
     typer.echo(f"quartier pilote : {counts}")
 
 
@@ -175,7 +175,7 @@ def crop_photos() -> None:
     recadrer à la main (plusieurs tirages, carton dans le cadre, tirage coupé)."""
     folders = sorted(  # a photo not yet downloaded has no scan to crop
         p.parent
-        for p in (paths.DATA / "pilot" / "photos").glob("*/info.json")
+        for p in (paths.PILOT / "photos").glob("*/info.json")
         if (p.parent / "photo.jpg").exists()
     )
     found = [pilot.crop_again(folder) for folder in folders]
@@ -193,7 +193,7 @@ def find_copies() -> None:
     Après `geocode` : les tirages que leurs légendes placent près l'un de l'autre sont
     comparés ; relancer `geocode` ensuite donne à chaque négatif le lieu de ses tirages."""
     with closing(db.connect(paths.DB_PATH)) as conn:
-        found = dedup.find(paths.DATA / "pilot" / "photos", dedup.places(conn))
+        found = dedup.find(paths.PILOT / "photos", dedup.places(conn))
         dedup.save(conn, found)
     typer.echo(f"{len(found)} négatifs tirés plusieurs fois, {sum(map(len, found))} tirages")
 
@@ -202,9 +202,9 @@ def find_copies() -> None:
 def import_placements() -> None:
     """Enregistre les placements fins du quartier pilote et les compare aux positions connues."""
     with closing(db.connect(paths.DB_PATH)) as conn:
-        found = placements.inherit(placements.load(paths.DATA / "pilot"), dedup.negatives(conn))
+        found = placements.inherit(placements.load(paths.PILOT), dedup.negatives(conn))
         placed = {p["photo_id"] for p in found}  # its own placement, or its negative's
-        seeded = placements.seeds(conn, paths.DATA / "pilot", pilot.AREA, placed)
+        seeded = placements.seeds(conn, paths.PILOT, pilot.AREA, placed)
         placements.save(conn, found + seeded)
         distances = placements.distances_to_truth(conn)
     typer.echo(f"{len(found)} placements enregistrés, et {len(seeded)} amorces (à situer)")
@@ -258,7 +258,7 @@ def _walk(conn, places: dict[str, dict] | None = None) -> list[export.WalkPhoto]
     """The walk's photos where each is best known now: the placing page (`places`, else read),
     the review, a match confirmed or a print said yes to (see _pins), the caption."""
     places = _placing_answers()[0] if places is None else places
-    return export.photos(conn, paths.DATA / "pilot", paths.REVIEWS, _pins(), places)
+    return export.photos(conn, paths.PILOT, paths.REVIEWS, _pins(), places)
 
 
 def _pins() -> dict[str, dict]:
@@ -312,7 +312,7 @@ def export_walk(images: bool = True) -> None:
     answering = places, in_3d, no_3d = _placing_answers()
     with closing(db.connect(paths.DB_PATH)) as conn:
         every = _walk(conn, places)
-        walk = export.build(conn, paths.DATA / "pilot", every)
+        walk = export.build(conn, paths.PILOT, every)
     elsewhere = len(in_3d) - len(_on_image_now(in_3d))
     if elsewhere:  # their image changed since: the placing page asks for them again
         typer.echo(f"{elsewhere} photos placées sur une image qu'elles n'ont plus : à revoir")
@@ -320,14 +320,14 @@ def export_walk(images: bool = True) -> None:
         placed_on = _placed_on(answering)
         with httpx.Client(timeout=120, follow_redirects=True) as client:
             walk = export.write(
-                walk, client, paths.DATA / "raw" / "images", paths.WEB_DATA, placed_on, no_3d
+                walk, client, paths.RAW / "images", paths.WEB_DATA, placed_on, no_3d
             )
             _images_written()  # images written for the first time: what is placed on them
             if (now := _placed_on(answering)) != placed_on:
                 export.mark_3d(walk, paths.WEB_DATA, now, no_3d)
                 write_json(paths.WEB_DATA / "walk.json", {"photos": [p.for_site() for p in walk]})
             seeds = [me for me in every if me.seeded]  # for matching only, kept apart
-            kept = export.write_seeds(seeds, client, paths.DATA / "raw" / "images", paths.SEEDED)
+            kept = export.write_seeds(seeds, client, paths.RAW / "images", paths.SEEDED)
         typer.echo(f"{kept} images d'amorces gardées à part ({paths.SEEDED})")
         typer.echo(f"écrit dans {paths.WEB_DATA}")
     s = export.summary(walk)
@@ -358,7 +358,7 @@ def find_panoramas(margin_m: float = 50) -> None:
 def _buildings(area) -> list[dict]:
     """Today's buildings in `area` (downloaded once)."""
     with httpx.Client(timeout=120) as client:
-        return buildings.fetch(client, area, paths.DATA / "raw" / "buildings")
+        return buildings.fetch(client, area, paths.RAW / "buildings")
 
 
 @app.command("buildings")
@@ -919,7 +919,7 @@ def reconstruct_panoramas() -> None:
     with closing(db.connect(paths.DB_PATH)) as conn:
         pictures = panoramas.load(conn)
     fixes, tried = reconstruct.run(
-        pictures, paths.PANORAMAS, paths.DATA / "raw" / "reconstruction", paths.FIXES
+        pictures, paths.PANORAMAS, paths.RAW / "reconstruction", paths.FIXES
     )
     s = reconstruct.summary(fixes)
     typer.echo(
@@ -1029,7 +1029,7 @@ def _scenes_now() -> dict[str, str]:
     """Each walk photo's scene as it is now, for what reads placements without matching: the
     panoramas where matching has them (their height aside: it does not choose them)."""
     with closing(db.connect(paths.DB_PATH)) as conn:
-        walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+        walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
         pictures = _levelled(panoramas.load(conn))
     return _scenes(walk, _panoramas(pictures, lambda x, y: 0.0))
 
@@ -1305,17 +1305,15 @@ class Matching(NamedTuple):
 
 LOMAG, DISK = "lomag", "disk"
 MATCHERS = {  # tried in this order (see lomag); LoMa-G's descriptors are twice DISK's
-    LOMAG: Matching(
-        "LoMa-G", 16, paths.DATA / "raw" / "view_features_lomag", paths.DATA / "raw" / LOMAG
-    ),
-    DISK: Matching("DISK", 64, paths.DATA / "raw" / "view_features", paths.DATA / "raw"),
+    LOMAG: Matching("LoMa-G", 16, paths.RAW / "view_features_lomag", paths.RAW / LOMAG),
+    DISK: Matching("DISK", 64, paths.RAW / "view_features", paths.RAW),
 }
 
 
 def _lomag_matcher() -> match.Matcher:
     from flaneur import lomag  # torch: never with pycolmap
 
-    return lomag.LoMaGMatcher(paths.DATA / "raw" / "models")
+    return lomag.LoMaGMatcher(paths.RAW / "models")
 
 
 def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
@@ -1325,7 +1323,7 @@ def _views(kept: int | None = None, matcher: str = DISK) -> match.Views:
         found = _lomag_matcher()
     else:
         with httpx.Client(timeout=300) as client:
-            found = match.Matcher(match.fetch_models(client, paths.DATA / "raw" / "models"))
+            found = match.Matcher(match.fetch_models(client, paths.RAW / "models"))
     matching = MATCHERS[matcher]
     return match.Views(found, matching.views, matching.kept if kept is None else kept)
 
@@ -2011,7 +2009,7 @@ def match_photos(
     dans tous les quartiers : le contrôle à réponse connue dit seulement combien chacun y est
     sûr (data/pilot/checked_areas.json, lu par la liste des photos placées)."""
     with closing(db.connect(paths.DB_PATH)) as conn:
-        walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+        walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
     heights, near_by, then = _matching()
     write_json(paths.CHECKED_AREAS, _checked_in(near_by))
     scenes = _scenes(walk, near_by)
@@ -2305,7 +2303,7 @@ class _Chaining:
     def __init__(self) -> None:
         self.key = _chain_setup()
         with closing(db.connect(paths.DB_PATH)) as conn:
-            walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+            walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
             self.negatives = dedup.negatives(conn)
         self.heights, self.near_by, then = _matching()
         self.scenes = _scenes(walk, self.near_by)  # what each photo's own match is found from
@@ -2313,9 +2311,9 @@ class _Chaining:
         self.walk = sorted((me for me in walk if _exported(me.id).exists()), key=_then_year)
         self.where = {me.id: _where(me, self.heights, then(_then_year(me))) for me in self.walk}
         self.then = then
-        self.store = chain.Store(paths.DATA / "raw", _views().matcher)
+        self.store = chain.Store(paths.RAW, _views().matcher)
         self.lomag_store = chain.Store(
-            MATCHERS[LOMAG].photos, chaining.LoadedWhenNeeded(LOMAG, _lomag_matcher)
+            MATCHERS[LOMAG].photos, match.LoadedWhenNeeded(LOMAG, _lomag_matcher)
         )
         self.by_id = {me.id: me for me in self.walk}
         self.refused = set(chaining.set_aside())  # judged wrong by eye: not placed so again
@@ -3099,10 +3097,10 @@ def match_sheet(per_page: int = 10) -> None:
         for photo_id, m in sorted(_situated().items())
         if (row := _sheet_row(photo_id, m, heights, views(photo_id, m), read)) is not None
     ]
-    for stale in (paths.DATA / "pilot").glob("match_sheet_*.jpg"):  # an earlier run's pages
+    for stale in (paths.PILOT).glob("match_sheet_*.jpg"):  # an earlier run's pages
         stale.unlink()
     for page in range(0, len(rows), per_page):
-        out = paths.DATA / "pilot" / f"match_sheet_{page // per_page + 1}.jpg"
+        out = paths.PILOT / f"match_sheet_{page // per_page + 1}.jpg"
         cv2.imwrite(str(out), np.vstack(rows[page : page + per_page]), SHEET_JPEG)
     typer.echo(
         f"{len(rows)} photos situées ; planches dans {paths.DATA / 'pilot'}/match_sheet_*.jpg"
@@ -3320,7 +3318,7 @@ def make_walls(
     _page_closed(page)
     heights, near_by, then = _matching()  # as match has them: the walls kept are its own
     with closing(db.connect(paths.DB_PATH)) as conn:
-        walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+        walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
     fixed = _colmap_fixed()
     placed = [(m["x"], m["y"]) for m in _matches().values() if m and "x" in m]
     areas = [square.buffer(SCENE_REACH_M) for square in pilot.AREAS.values()]
@@ -3612,7 +3610,7 @@ def confirm_placed(port: int = 8768, open_browser: bool = True) -> None:
     non (G, R) sans rien dire de la caméra."""
     heights, near_by, then = _matching()
     with closing(db.connect(paths.DB_PATH)) as conn:
-        walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+        walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
         pictures = panoramas.load(conn)
     fixed = _fixed_by_colmap(pictures, read_json(paths.FIXES))
     credit = {p.id: (p.producer, (p.taken or "")[:4] or None) for p in pictures}  # who, when
@@ -3866,7 +3864,7 @@ def propose_in_panoramas(sheets: int = 20) -> None:
     spheres = _spheres()
     views = _views(kept=4)  # each photo is tried in one panorama, photos near one another in turn
     # the photos' features, as matching reads them
-    store = chain.Store(paths.DATA / "raw", views.matcher)
+    store = chain.Store(paths.RAW, views.matcher)
     out = paths.PROPOSALS.with_suffix("")
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.jpg"):  # a sheet is this run's, or none
@@ -3957,7 +3955,7 @@ def _uncompared(
 ) -> list[tuple[str, str]]:
     """The pairs of the walk's photos `flaneur voisins` compares that were never compared
     (`images`: each photo's image's hash; `copies`: the prints of each negative)."""
-    kept = {path.name for path in (paths.DATA / "raw").glob("old_pairs_*/*.npy")}  # any precision
+    kept = {path.name for path in (paths.RAW).glob("old_pairs_*/*.npy")}  # any precision
     return carrying.to_compare(
         {me.id: _place_of(me) for me in walk},
         radius_m,
@@ -3977,7 +3975,7 @@ def compare_neighbours(radius_m: float = MATCH_RADIUS_M) -> None:
         walk = [me for me in _walk(conn) if _exported(me.id).exists()]
         copies = dedup.negatives(conn)
     images = {me.id: _image(me.id) for me in walk}
-    raw = paths.DATA / "raw"
+    raw = paths.RAW
     todo = _uncompared(walk, images, copies, radius_m)
     typer.echo(f"{len(todo)} paires à comparer")
     if todo:
@@ -5441,8 +5439,8 @@ def place_photos(
     by_id = {p.id: p for p in spheres}
     computed = read_json(paths.PROPOSALS)
     # the photos' features: a matcher once one is loaded
-    store = chain.Store(paths.DATA / "raw", None)
-    raw = paths.DATA / "raw"
+    store = chain.Store(paths.RAW, None)
+    raw = paths.RAW
     images = {i: p["inputs"] for i, p in photos.items()}
     graph = chain.old_neighbours(raw, images, queueing.MIN_SHARED)
     left = _uncompared([me for me in walk if me.id in photos], images, copies)
@@ -5661,10 +5659,10 @@ def _write_scene(answering: tuple) -> None:
 def review_placements(port: int = 8765, open_browser: bool = True) -> None:
     """Ouvre la page de relecture (locale) : valider ou corriger chaque placement."""
     with httpx.Client(timeout=300) as client:
-        gazetteer = Gazetteer.load(client, paths.DATA / "raw" / "gazetteer")
+        gazetteer = Gazetteer.load(client, paths.RAW / "gazetteer")
     with closing(db.connect(paths.DB_PATH)) as conn:
         _serve_page(
-            lambda: review.serve(conn, paths.DATA / "pilot", gazetteer, paths.REVIEWS, port),
+            lambda: review.serve(conn, paths.PILOT, gazetteer, paths.REVIEWS, port),
             "relecture",
             port,
             open_browser,
@@ -5676,7 +5674,7 @@ def mark_landmarks(port: int = 8766, open_browser: bool = True) -> None:
     """Ouvre la page des repères (locale) : marquer sur chaque photo les monuments qu'elle
     montre (lequel, sa colonne, son sommet)."""
     with closing(db.connect(paths.DB_PATH)) as conn:
-        walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+        walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
     photos = [
         {
             "id": me.id,
@@ -5719,7 +5717,7 @@ def propose_landmarks(
     if references.missing:
         typer.echo(f"{len(references.missing)} références absentes du disque : ignorées")
     with closing(db.connect(paths.DB_PATH)) as conn:
-        walk = export.photos(conn, paths.DATA / "pilot", paths.REVIEWS)
+        walk = export.photos(conn, paths.PILOT, paths.REVIEWS)
     rows = marking.by_photo(paths.SIGHTS)
     looked = read_json(paths.PROPOSED)
     # the references as used (the file, and the pictures missing), the method and buildings
