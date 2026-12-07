@@ -43,9 +43,10 @@ SURVEY = "1"  # survey, depth, poses, placing, cli's releve with _in_street_or_n
 LOMA_REVISION = "415caedde23a9ed479172ed174fe4ff7b4514d4b"  # LOMAG
 AREAS = "31dddfc214a136e8"  # pilot.AREAS: CHAIN
 LANDMARKS = "b7a0c9910ae6f2a7"  # landmarks.LANDMARKS: MATCH
-# the modules each version covers: every number written at a module's top (its tuned values)
-# is pinned in tests/pinned_numbers.json, and the test names the versions to consider when one
-# moves, comes or goes (cli's own numbers are left to review: it feeds every step)
+# the modules each version covers, by what they compute themselves; every module they read,
+# however deep (their imports: crop, scene, blocks…), feeds their versions too. Every number set
+# at the top of each is pinned in tests/pinned_numbers.json, and the test names the versions to
+# consider when one moves, comes or goes (cli's own numbers are left to review: it feeds all)
 COVERS = {
     "match": ("MATCH", "DIRECT", "PRINTS", "PRINT_PROPOSALS", "CHAIN"),
     "buildings": ("MATCH",),
