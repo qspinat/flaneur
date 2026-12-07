@@ -4,13 +4,14 @@ step, written beside its results; a result kept under another version is made ag
 Raise a step's version (any new value: say, append "+1") when a change can change what the step
 computes, its tuned numbers included; never for a change that cannot (a refactor, a comment, code
 moved or removed). Its results are then made again (a night), and what was said of them by
-hand is carried over only where it still applies. A change to a module raises every version
-that names it below: the steps were keyed on these modules' text until 2026-12-07.
+hand is carried over only where it still applies. Each version names below what it covers: a
+change there asks whether that step's results can change.
 
 The values are those the code's own hashes gave on 2026-12-07, when the keys stopped being
 hashes of the code's text: nothing kept went stale at the change. What the steps read that is
-data written in the code (the areas, the landmarks, LoMa's revision) is pinned below, and a test
-says which version to raise when it changes."""
+data written in the code (the areas, the landmarks, LoMa's revision) and the tuned numbers of
+the steps that can be checked cheaply are pinned below, and a test says which version to raise
+when one changes."""
 
 MATCH = "8375b595089efd8d"  # match, buildings, landmarks: every camera found and checked
 # facades, depth, segment, cli's _Scenes: the walls fitted (a format number, then the version)
@@ -28,15 +29,21 @@ DIRECT = {  # match's views, features, rays and numbers, prints.agreeing_rows an
     "lomag": "1fa333dd06ea071e",  # and LoMa-G (raise with LOMAG)
 }
 LOMAG = "fd8a962d"  # lomag.py and LoMa's revision (raise DIRECT["lomag"] and CHAIN with it)
-CHAIN = "5a346ad3"  # chain.py, chaining.py (its numbers), cli's _Chaining and chain_check;
+CHAIN = "5a346ad3"  # chain.py, chaining.py (its numbers), cli's _Chaining and chain_check
+# with _Judged, _chained_wins, _situation, _kept_store, _features, _for_pages;
 # match.funnel, CHECK_M and CHECK_DEG (they raise CHAIN and MATCH: match-check uses them too);
 # the areas; LoMa-G
 AGREEMENT = "9bda6ab3"  # agreement (links measured, averaged, its PULL, SCALE_DEG,
 # MOST_TURNED_DEG), depth.set_right and its terms, panoramas.LINK_M and SECTOR_DEG: accorder
 LEVEL = "74c71935"  # level: each panorama's tilt
-SURVEY = "1"  # survey, depth, poses, placing, cli's releve: the volunteers' panoramas set right
+SURVEY = "1"  # survey, depth, poses, placing, cli's releve with _in_street_or_not,
+# _fixed_by_colmap and _Scenes (its rays, stores, made): the volunteers' panoramas set right
 
 # data read by the steps, as it was when their versions were set (tests/test_versions.py)
 LOMA_REVISION = "415caedde23a9ed479172ed174fe4ff7b4514d4b"  # LOMAG
 AREAS = "31dddfc214a136e8"  # pilot.AREAS: CHAIN
 LANDMARKS = "b7a0c9910ae6f2a7"  # landmarks.LANDMARKS: MATCH
+# the tuned numbers (tests/test_versions.py lists them)
+AGREEMENT_NUMBERS = "80935c8da64a3850"  # AGREEMENT
+CHAIN_NUMBERS = "d0aeef3012cee667"  # CHAIN (and MATCH, for match.CHECK_M and CHECK_DEG)
+DIRECT_NUMBERS = "77b4222ee1e24441"  # DIRECT

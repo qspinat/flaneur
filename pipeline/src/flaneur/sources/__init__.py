@@ -6,7 +6,6 @@ import json
 import math
 import os
 import secrets
-import statistics
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -144,7 +143,9 @@ def download(client: "httpx.Client", url: str, path: Path) -> None:
 
 def median(values: list[float]) -> float:
     """The median of `values`, 0 when there are none."""
-    return float(statistics.median(values)) if len(values) else 0.0
+    import numpy as np  # here: most readers of sources need no numpy
+
+    return float(np.median(values)) if len(values) else 0.0
 
 
 def read_json(path: Path) -> Any:

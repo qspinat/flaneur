@@ -5297,7 +5297,7 @@ def agree_panoramas() -> None:
 
 
 ANSWERS_OPTION = typer.Option(
-    help="les réponses de la page pour placer (défaut : data/overrides/placings.jsonl)"
+    help="les réponses de la page pour placer (défaut : overrides/placings.jsonl des données)"
 )
 
 
