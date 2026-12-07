@@ -693,6 +693,15 @@ def _jpeg(image: np.ndarray) -> bytes:
     return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
 
 
+def _read(path: Path | str, what: str) -> np.ndarray:
+    """An image read from disk; refused with `what` it is when it cannot be read (the page is
+    told, and it is read again next time: never kept as missing)."""
+    image = cv2.imread(str(path))
+    if image is None:
+        raise ValueError(f"{what} est illisible ({path})")
+    return image
+
+
 def serve(sources: Sources, port: int) -> HTTPServer:
     spheres = {p.id: p for p in sources.spheres}
     around = Around(sources.spheres)
@@ -754,7 +763,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
 
     @lru_cache(maxsize=KEPT_PICTURES)
     def own(panorama: str) -> np.ndarray:
-        return cv2.imread(str(spheres[panorama].path))
+        return _read(spheres[panorama].path, f"l'image du panorama {panorama[:8]}")
 
     def picture(panorama: str) -> np.ndarray:
         """The panorama's larger picture, else its own (asked for the larger again RETRY_S
@@ -769,7 +778,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
 
     @lru_cache(maxsize=2)  # the photo being placed, as it is and turned over
     def photo_image(photo_id: str, flipped: bool) -> np.ndarray:
-        image = cv2.imread(str(sources.photos[photo_id]["image"]))
+        image = _read(sources.photos[photo_id]["image"], f"l'image de la photo {photo_id}")
         return image[:, ::-1].copy() if flipped else image
 
     def cut(panorama: str, view: ViewOf) -> np.ndarray:
