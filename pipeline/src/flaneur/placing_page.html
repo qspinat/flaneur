@@ -306,6 +306,7 @@ let answering = false;   // an answer on its way: no other until the next photo 
 let reopenedWith = null; // a photo reopened: the registration it had, shown first
 let toLay = null;        // a photo said near: match's panorama, view and pairs, laid there once
 let asking = 0;          // the latest proposal asked for (an older one coming back is ignored)
+let nearAsked = 0;       // the latest panoramas around asked for (likewise, as the marker is dragged on)
 let parallaxOn = false;  // the photo fitted from where the photographer stood (see /api/parallax)
 let parallaxWanted = false;  // as the user left the toggle: each photo opens so
 let fitted = null;       // the last fit by points: each pair's error; in parallax, where it stood
@@ -405,11 +406,21 @@ function drawNear() {
 }
 
 async function findNear() {
-  const shown = at >= 0 ? near[at]?.id : null;
-  near = await (await fetch(`/api/near?lon=${spot.lon}&lat=${spot.lat}`)).json();
+  const mine = ++nearAsked;
+  let answer, failed = null;
+  try {
+    const r = await fetch(`/api/near?lon=${spot.lon}&lat=${spot.lat}`);
+    answer = await (r.ok ? r.json() : r.text());
+    if (!r.ok) failed = answer;
+  } catch (error) { failed = error.message; }
+  if (mine !== nearAsked) return;  // the marker moved on meanwhile
+  const shown = at >= 0 ? near[at]?.id : null;  // as now: a panorama chosen meanwhile is kept
+  near = failed === null ? answer : [];
   if (!near.length) {
     at = -1; proposal = null; carried = null; leavePairing(); drawNear(); showView();
-    say(`Aucun panorama à moins de ${rules.near_m} m : X si aucun ne voit la photo.`); return;
+    say(failed !== null ? `Panoramas autour refusés : ${failed}`
+      : `Aucun panorama à moins de ${rules.near_m} m : X si aucun ne voit la photo.`);
+    return;
   }
   const still = near.findIndex((p) => p.id === shown);  // a small move keeps the panorama shown
   const opening = reopenedWith?.registration.panorama ?? toLay?.panorama;
@@ -1162,7 +1173,11 @@ function takeBackPair() {
 function toggleDrawing() { drawing = !drawing; drawingFrom = null; choose(null); }
 document.addEventListener('keydown', (e) => {
   if (e.target.matches('input:not([type=checkbox]):not([type=range]), textarea, select')) return;  // typing
-  if (!photo || (e.repeat && !e.key.startsWith('Arrow'))) return;  // held keys turn the cone only
+  if (!photo) return;
+  if (e.repeat && !e.key.startsWith('Arrow')) {  // held keys turn the cone only
+    if (e.key === 'Enter' || e.key === ' ') e.preventDefault();  // nor press a button in focus again
+    return;
+  }
   const undo = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === 'z';
   if (undo) { e.preventDefault(); if (tool === 'walls') undoWalls(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;  // the browser's own (⌘S, ⌘R…), not a shortcut
