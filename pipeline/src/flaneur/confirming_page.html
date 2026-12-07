@@ -56,6 +56,9 @@
   #thumb-show { position: absolute; z-index: 3; top: 10px; right: 10px; min-height: 32px; padding: 4px 10px; cursor: pointer;
                 font-size: 13px; background: var(--ground); color: var(--text); border: 1px solid var(--quiet); border-radius: 6px; }
   #thumb[hidden], #thumb-show[hidden] { display: none; }
+  #stage:has(#frame.loading) #thumb { opacity: 0.3; }  /* faded with the picture while the next loads */
+  #thumb.waiting { visibility: hidden; }  /* never the last picture under the new one's name */
+  #sphere { isolation: isolate; }  /* the viewer's own layers (loader, overlay) stay under the corner picture */
   /* what a print item (no camera), a camera with a print, or one with a print proposed shows */
   body.print-item :is(#outlines, #parallax, #more-views, #pairing, #camera-help, #camera-more, #legend-camera) { display: none; }
   body:not(.print-item) :is(#plate, #print-help, #legend-print) { display: none; }
@@ -472,8 +475,10 @@ function sayThumb() {
   $('thumb').alt = `${name[0].toUpperCase()}${name.slice(1)}, en vignette`;
   $('thumb-show').textContent = `Montrer ${name}`;
   const url = !$('thumb').hidden && frameOf(p, other);
-  if (url && !$('thumb').src.endsWith(url)) $('thumb').src = url;
+  if (url && !$('thumb').src.endsWith(url)) { $('thumb').classList.add('waiting'); $('thumb').src = url; }
 }
+$('thumb').addEventListener('load', () => $('thumb').classList.remove('waiting'));
+$('thumb').addEventListener('error', () => $('thumb').classList.remove('waiting'));
 $('frame').addEventListener('pointerdown', (e) => { $('frame').setPointerCapture(e.pointerId); drag(e); });
 $('frame').addEventListener('pointermove', (e) => { if ($('frame').hasPointerCapture(e.pointerId)) drag(e); });
 function showToday() {
