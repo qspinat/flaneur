@@ -236,55 +236,79 @@ def test_the_numbers_of_the_steps_are_those_their_versions_were_set_with():
     assert not said, "\n".join(said)
 
 
-ACKNOWLEDGED = re.compile(r"^Versions: unchanged\b", re.M)  # a commit line: its own changes
-REPO = PINNED.parents[2]
+ACKNOWLEDGED = re.compile(r"^Versions: unchanged \(.+\)\s*$", re.M)  # its own commit's changes
+REPO = Path(versions.__file__).resolve().parents[3]  # the checkout the pipeline is loaded from
+VERSIONS = "pipeline/src/flaneur/versions.py"
 
 
 def _git(*args: str) -> str | None:
-    done = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
+    command = ["git", "-c", "core.quotePath=false", *args]
+    done = subprocess.run(command, cwd=REPO, capture_output=True, text=True)
     return done.stdout if done.returncode == 0 else None
 
 
-def _commits(base: str) -> list[tuple[str, set[str]]]:
-    """Each commit of the branch: its message, and the files it changed."""
-    log = _git("log", "--format=%x00%B%x01", "--name-only", f"{base}..HEAD") or ""
-    found = []
+def _base() -> str | None:
+    """Where the branch left main: the latest of its meeting points with main and origin/main
+    (one of them may be stale)."""
+    bases = {b.strip() for ref in ("origin/main", "main") if (b := _git("merge-base", "HEAD", ref))}
+    for base in bases:
+        if all(
+            b == base or _git("merge-base", "--is-ancestor", b, base) is not None for b in bases
+        ):
+            return base
+    return None
+
+
+def _versions_at(text: str | None) -> dict:
+    """The versions written in `text` (a versions.py), by name."""
+    found: dict = {}
+    if text is not None:
+        exec(compile(text, "versions.py", "exec"), found)
+    return {k: v for k, v in found.items() if k.isupper()}
+
+
+def _changes(base: str) -> list[tuple[str, str, set[str], dict, dict]]:
+    """Each change of the branch: what (a commit, or what is not committed), its message, the
+    files it changed (a merge as against its first parent), the versions before and after."""
+    log = _git("log", "--diff-merges=first-parent", "--format=%x00%H%x01%B%x02", "--name-only",
+               f"{base}..HEAD") or ""  # fmt: skip
+    changes = []
     for entry in log.split("\x00")[1:]:
-        message, _, files = entry.partition("\x01")
-        found.append((message, set(files.split())))
-    return found
+        commit, _, rest = entry.partition("\x01")
+        message, _, files = rest.partition("\x02")
+        before = _versions_at(_git("show", f"{commit}^:{VERSIONS}"))
+        after = _versions_at(_git("show", f"{commit}:{VERSIONS}"))
+        changes.append((commit[:8], message, set(files.split("\n")) - {""}, before, after))
+    waiting = set((_git("diff", "--name-only", "HEAD") or "").split("\n"))
+    waiting |= set((_git("ls-files", "--others", "--exclude-standard") or "").split("\n"))
+    head = _versions_at(_git("show", f"HEAD:{VERSIONS}"))
+    changes.append(("not committed", "", waiting - {""}, head, _versions_at(
+        (REPO / VERSIONS).read_text())))  # fmt: skip
+    return changes
 
 
-def test_a_branch_changing_what_a_step_reads_raises_its_version_or_says_why_not():
-    base = _git("merge-base", "HEAD", "origin/main") or _git("merge-base", "HEAD", "main")
+def test_a_change_to_what_a_step_reads_raises_its_version_or_says_why_not():
+    base = _base()
     if not base:
         pytest.skip("no main to compare with")
-    base = base.strip()
-    before = _git("show", f"{base}:pipeline/src/flaneur/versions.py")
-    if before is None:
+    if _git("show", f"{base}:{VERSIONS}") is None:
         pytest.skip("main has no versions yet")
     feeds = _feeding()
-    files = {
-        str(Path(importlib.util.find_spec(m).origin).relative_to(REPO)): m for m in feeds
-    }  # a package by its __init__.py
-    uncommitted = set((_git("diff", "--name-only", "HEAD") or "").split())
-    uncommitted |= set((_git("ls-files", "--others", "--exclude-standard") or "").split())
-    commits = _commits(base)
-    touched = uncommitted | {f for _, changed in commits for f in changed}
-    if not (touched := touched & files.keys()):
-        return
-    # a commit saying its changes leave results as they were excuses its own files only
-    said = {f for message, changed in commits if ACKNOWLEDGED.search(message) for f in changed}
-    unsaid = uncommitted | {
-        f for message, changed in commits if not ACKNOWLEDGED.search(message) for f in changed
-    }
-    then: dict = {}
-    exec(compile(before, "versions.py", "exec"), then)  # the versions as on main
-    raised = {k for k, v in vars(versions).items() if k.isupper() and then.get(k, object()) != v}
-    unraised = [
-        f"{files[f]}: raise versions.{' / '.join(sorted(feeds[files[f]]))}, or commit it with a"
-        f" line 'Versions: unchanged (why)'"
-        for f in sorted(touched)
-        if (f in unsaid or f not in said) and not feeds[files[f]] & raised
-    ]
+    files = {}
+    for m in feeds:  # a package by its __init__.py
+        try:
+            files[str(Path(importlib.util.find_spec(m).origin).resolve().relative_to(REPO))] = m
+        except ValueError:
+            pytest.fail(f"{m} is loaded from outside {REPO}: run the tests of its own checkout")
+    unraised = []
+    for what, message, changed, before, after in _changes(base):
+        if ACKNOWLEDGED.search(message):
+            continue  # this change said its results stay as they were
+        raised = {k for k, v in after.items() if before.get(k, object()) != v}
+        unraised += [
+            f"{files[f]} ({what}): raise versions.{' / '.join(sorted(feeds[files[f]]))} in the"
+            f" same commit, or say 'Versions: unchanged (why)' in it"
+            for f in sorted(changed & files.keys())
+            if not feeds[files[f]] & raised
+        ]
     assert not unraised, "\n".join(unraised)
