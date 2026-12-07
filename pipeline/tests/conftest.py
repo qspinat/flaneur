@@ -1,10 +1,21 @@
 import json
+import os
+import sys
+import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
 import pytest
 
-from flaneur.sources import write_json
+# before anything of the pipeline is imported: what a module makes from a path when it loads (a
+# default, a table) is made from these, never from the real data or site
+_AWAY = Path(tempfile.mkdtemp(prefix="flaneur-tests-"))
+os.environ["FLANEUR_DATA"], os.environ["FLANEUR_WEB_DATA"] = (
+    str(_AWAY / "data"),
+    str(_AWAY / "site"),
+)
+
+from flaneur.sources import write_json  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -13,7 +24,6 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
     """Every path of the pipeline's commands into its data or the site's, moved into the
     test's own folder: no test writes (or reads) the real ones."""
-    import sys
 
     from flaneur import paths
 
@@ -37,15 +47,13 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
             return value if all(moved[k] is v for k, v in value.items()) else moved
         return value
 
-    # every module of the pipeline loaded, not one: a path may sit in any of them, in a table
+    # every module of the pipeline loaded, not one: a path may sit in any of them, in a table;
+    # and the caches kept for one run: each test its own
     for name, module in list(sys.modules.items()):
         if name == "flaneur" or name.startswith("flaneur."):
             for key, value in list(vars(module).items()):
                 if (moved := away(value)) is not value:
                     monkeypatch.setattr(module, key, moved)
-    for name, module in list(sys.modules.items()):  # caches kept for one run: each test its own
-        if name == "flaneur" or name.startswith("flaneur."):
-            for value in list(vars(module).values()):
                 if callable(getattr(value, "cache_clear", None)):
                     value.cache_clear()
 

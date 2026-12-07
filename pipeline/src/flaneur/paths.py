@@ -1,18 +1,23 @@
 """Where the pipeline keeps what it reads and writes: its data, the site's, and each file
 in them. Read as `paths.X` when used (never copied by `from flaneur.paths import X`): tests move
-them all into their own folder."""
+them all into their own folder. FLANEUR_DATA and FLANEUR_WEB_DATA, when set, put the data and
+the site elsewhere: the tests set them before anything is imported, so that nothing made from a
+path when a module loads (a default, a table) can be the real data."""
 
+import os
 from pathlib import Path
 
 from flaneur import match
 
 ROOT = Path(__file__).resolve().parents[3]
-DATA = ROOT / "data"
+DATA = Path(os.environ.get("FLANEUR_DATA") or ROOT / "data")
 PILOT = DATA / "pilot"  # what the steps make
 RAW = DATA / "raw"  # what is downloaded, and caches
 OVERRIDES = DATA / "overrides"  # what the user said, by hand
 DB_PATH = DATA / "flaneur.sqlite"
-WEB_DATA = ROOT / "web" / "public" / "data"  # the walk, as the site reads it (not versioned)
+WEB_DATA = Path(  # the walk, as the site reads it (not versioned)
+    os.environ.get("FLANEUR_WEB_DATA") or ROOT / "web" / "public" / "data"
+)
 WEB_MODULES = ROOT / "web" / "node_modules"  # the confirmation page's 360° viewer, read from there
 # the images of photos only seeded (placements.SEED): matched, never published until confirmed
 SEEDED = PILOT / "seeded"

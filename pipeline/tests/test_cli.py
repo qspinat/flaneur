@@ -3431,38 +3431,3 @@ def test_the_night_proposes_landmarks_for_so_many_photos_at_most():
 def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
     assert ("chain-check",) not in _args(cli.NIGHT_STEPS)  # its output read by nothing
     assert "chain-check" in CliRunner().invoke(app, ["--help"]).output
-
-
-def test_no_path_a_test_reaches_is_in_the_real_data(tmp_path):
-    for matching in cli.MATCHERS.values():  # paths held in a table of named tuples too
-        assert matching.photos.is_relative_to(tmp_path) and matching.views.is_relative_to(tmp_path)
-
-
-def test_no_function_defaults_to_a_real_data_path():
-    import importlib
-    import inspect
-    import pkgutil
-    from pathlib import Path
-
-    import flaneur
-
-    roots = (paths.ROOT / "data", paths.ROOT / "web" / "public" / "data")
-
-    def real(value) -> bool:  # fixed when the module loads: no test can move it
-        return isinstance(value, Path) and any(value.is_relative_to(r) for r in roots)
-
-    found = []
-    for info in pkgutil.walk_packages(flaneur.__path__, "flaneur."):
-        if info.name == "flaneur.__main__":  # the command line itself
-            continue
-        module = importlib.import_module(info.name)
-        functions = inspect.getmembers(module, inspect.isfunction)
-        functions += [
-            (f"{c.__name__}.__init__", c.__dict__["__init__"])
-            for _, c in inspect.getmembers(module, inspect.isclass)
-            if inspect.isfunction(c.__dict__.get("__init__"))
-        ]
-        for name, f in functions:
-            defaults = [*(f.__defaults__ or ()), *(f.__kwdefaults__ or {}).values()]
-            found += [f"{info.name}.{name}" for value in defaults if real(value)]
-    assert not found
