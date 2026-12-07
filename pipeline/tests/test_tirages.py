@@ -475,15 +475,6 @@ def test_prints_are_matched_then_fitted_each_night_after_porter():
     assert steps.index(("tirages",)) == steps.index(("tirages-paires",)) + 1
 
 
-def test_the_code_a_print_is_made_by_covers_every_helper_it_calls():
-    fitting, matching = cli._used(*cli.PRINT_FITTING), cli._used(*cli.DIRECT_MATCHING)
-
-    assert {"_plate_cuts", "_plate_of", "_fit_on_plate", "_read_pair", "_own"} <= set(fitting)
-    assert "_direct_agreeing" in fitting
-    assert {"_matched_directly", "_own", "_features"} <= set(matching)
-    assert "fit_prints" not in fitting and "_shown_in_3d" not in fitting  # what it reads aside
-
-
 def _fitting(monkeypatch) -> list:
     fitted = []
     fit = cli.prints.fit_print

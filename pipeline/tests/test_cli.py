@@ -2026,13 +2026,18 @@ def test_match_places_from_the_walls_fitted(tmp_path, monkeypatch):
     assert given and set(given) == {"walls of scenes"}
 
 
-def test_the_code_is_hashed_once_a_command(monkeypatch):
-    hashed = []
-    real = cli._hash_of
-    monkeypatch.setattr(cli, "_hash_of", lambda *modules: hashed.append(1) or real(*modules))
+def test_a_version_raised_stales_its_own_step_only(monkeypatch):
+    cli._code.cache_clear()
+    before = (cli._code(), cli._prints_code(), cli._proposals_code())
+    monkeypatch.setattr(cli.versions, "PRINTS", "raised")
     cli._code.cache_clear()
 
-    assert cli._code() == cli._code() and len(hashed) == 1
+    assert (cli._code(), cli._prints_code(), cli._proposals_code()) == (
+        before[0],
+        "raised",
+        before[2],
+    )
+    cli._code.cache_clear()
 
 
 def test_a_panorama_paired_but_not_segmented_has_no_walls_of_its_own(monkeypatch, tmp_path):
@@ -3360,15 +3365,12 @@ def test_each_pair_shown_carries_its_point_as_kept(monkeypatch):
     assert pairs and pairs[0]["point"] == [10.0, 20.0]
 
 
-def test_the_code_of_a_direct_match_is_only_what_it_depends_on(monkeypatch):
-    before = cli._direct_code.__wrapped__(cli.DISK)
+def test_a_direct_match_is_keyed_by_its_own_matcher_s_version(monkeypatch):
+    disk = cli._direct_code.__wrapped__(cli.DISK)
+    monkeypatch.setitem(cli.versions.DIRECT, cli.LOMAG, "raised")
 
-    monkeypatch.setattr(cli.prints, "fit_print", lambda *a: None)  # another part of prints
-    unrelated = cli._direct_code.__wrapped__(cli.DISK)
-    monkeypatch.setattr(cli.prints, "agreeing_rows", lambda *a: None)  # what it checks pairs by
-    related = cli._direct_code.__wrapped__(cli.DISK)
-
-    assert unrelated == before != related
+    assert cli._direct_code.__wrapped__(cli.LOMAG) == "raised"
+    assert cli._direct_code.__wrapped__(cli.DISK) == disk
 
 
 def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:

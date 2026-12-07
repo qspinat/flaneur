@@ -1,10 +1,8 @@
 """Ligne de commande du pipeline : `uv run flaneur <étape>`."""
 
-import dis
 import fcntl
 import functools
 import hashlib
-import inspect
 import io
 import json
 import math
@@ -25,7 +23,6 @@ from datetime import date, datetime, timedelta
 from enum import StrEnum
 from http.server import HTTPServer
 from pathlib import Path
-from types import CodeType, ModuleType
 from typing import Annotated, NamedTuple
 
 import cv2
@@ -83,6 +80,7 @@ from flaneur import (
     stats,
     stood,
     survey,
+    versions,
 )
 from flaneur.addresses import Addresses
 from flaneur.blocks import Blocks
@@ -1017,51 +1015,6 @@ def _digest(data: object) -> str:
     return hashlib.sha1(json.dumps(data).encode()).hexdigest()[:16]
 
 
-def _hash_of(*modules: ModuleType) -> str:
-    """The source of `modules`, hashed (16 hex digits)."""
-    digest = hashlib.sha1()
-    for module in modules:
-        digest.update(Path(module.__file__).read_bytes())
-    return digest.hexdigest()[:16]
-
-
-def _names_in(code: CodeType) -> set[str]:
-    """The global names a function's code (and the functions defined in it) reads."""
-    names = {i.argval for i in dis.get_instructions(code) if i.opname == "LOAD_GLOBAL"}
-    for inner in code.co_consts:
-        if isinstance(inner, CodeType):
-            names |= _names_in(inner)
-    return names
-
-
-def _used(*roots: Callable | type) -> dict[str, str]:
-    """The source of `roots` and of every function and class of this module they use, however
-    deep, by name. Only names read as globals are followed: a function passed by attribute
-    (`self.method`, `cli.name`) or another module's code is not."""
-    sources: dict[str, str] = {}
-    todo = [inspect.unwrap(r) for r in roots]
-    while todo:
-        found = todo.pop()
-        if found.__name__ in sources:
-            continue
-        sources[found.__name__] = inspect.getsource(found)
-        codes = [found] if inspect.isfunction(found) else list(vars(found).values())
-        names = set().union(*(_names_in(f.__code__) for f in codes if inspect.isfunction(f)))
-        for name in names:
-            known = inspect.unwrap(g) if callable(g := globals().get(name)) else None
-            if (
-                inspect.isfunction(known) or inspect.isclass(known)
-            ) and known.__module__ == __name__:
-                todo.append(known)
-    return sources
-
-
-def _code_of(*roots: Callable | type) -> str:
-    """The code a step's results depend on, hashed: `roots` and all of this module they use
-    (see _used), none forgotten as helpers are added."""
-    return _digest(sorted(_used(*roots).items()))
-
-
 def _file_hash(path: Path) -> str | None:
     """A file's content, hashed (none: not there)."""
     return hashlib.sha1(path.read_bytes()).hexdigest() if path.exists() else None
@@ -1069,9 +1022,9 @@ def _file_hash(path: Path) -> str | None:
 
 @functools.cache
 def _code() -> str:
-    """The code a camera is found by (the check's own landmarks among it): a match or a check
-    found by other code is stale."""
-    return _hash_of(match, buildings, landmarks)
+    """What a camera is found by (the check's own landmarks among it): a match or a check found
+    by another version is stale (see versions)."""
+    return versions.MATCH
 
 
 @functools.cache  # the panoramas do not move while a command runs
@@ -1381,12 +1334,8 @@ def _check_setup(matcher: str, area: str, near_by: list[match.Panorama]) -> str:
 
 
 def _lomag_code() -> str:
-    """LoMa-G's own code and LoMa's revision, hashed."""
-    from importlib import metadata
-
-    code = Path(__file__).with_name("lomag.py").read_bytes()
-    revision = metadata.distribution("lomatch").read_text("direct_url.json") or ""
-    return hashlib.sha1(code + revision.encode()).hexdigest()[:8]
+    """LoMa-G's own code and LoMa's revision (see versions)."""
+    return versions.LOMAG
 
 
 def _of_matcher(path: Path, matcher: str) -> Path:
@@ -2395,16 +2344,7 @@ def _chain_setup() -> str:
     """What chaining and its check now depend on: what matching does, chaining's own code
     (chain.py, and what of it lives here, with its numbers), LoMa-G's (its anchors are paired
     through it) and the areas (the check's confidence is said for each)."""
-    here = [_Chaining, _merged, _rounds, _chain_passes, _inconsistent, _placed_from, _too_far]
-    here += [_moved, _rays_at, _kept_store, _features, _for_pages, _Judged, _is_chained]
-    here += [_situation, _keep_chained, _chained_wins]
-    check = [_degraded, _replay, _check_passed, chain_check, _check_fold, _off_row, _by_area]
-    numbers = (MERGE_PX, CHAIN_PASSES, CHECK_M, CHECK_DEG, CHECK_BLOCK_M, CHECK_FOLDS)
-    numbers += (CHECK_HALVINGS, CHECK_FEWEST_RAYS, DECOY_M, CHAIN_CHECK_LEAST, CHAIN_CHECK_WRONG)
-    code = [inspect.getsource(f) for f in here + check] + [repr(numbers), _lomag_code()]
-    areas = {name: square.wkt for name, square in pilot.AREAS.items()}
-    digest = _digest([Path(chain.__file__).read_text(), *code, areas])[:8]
-    return f"{_setup()}:{digest}"
+    return f"{_setup()}:{versions.CHAIN}"
 
 
 def _rays_at(rays: match.Rays, rows: np.ndarray) -> match.Rays:
@@ -3593,10 +3533,8 @@ def _no_matcher() -> match.Views:
     raise RuntimeError("la page de confirmation ne réveille pas l'apparieur")
 
 
-@functools.cache
 def _walls_code() -> str:
-    """The code walls are fitted by (beside cli's _Scenes, see WALLS_VERSION), hashed."""
-    return _hash_of(facades, depth, segment)
+    return versions.WALLS
 
 
 @functools.cache  # for one command: the area's buildings read once
@@ -3905,10 +3843,8 @@ def _shown_in_3d(answering: tuple | None = None) -> dict[str, dict]:
     }
 
 
-@functools.cache
 def _registering_code() -> str:
-    """The code a placement of match is registered by, hashed."""
-    return _hash_of(bridging, registration, placed)
+    return versions.REGISTERING
 
 
 def _registered_as(kept: dict) -> str:
@@ -4578,19 +4514,8 @@ def _direct_path(photo_id: str, panorama: str, matcher: str) -> Path:
 
 @functools.cache
 def _direct_code(matcher: str) -> str:
-    """The code a photo is matched directly by and its pairs checked by, hashed: this module's
-    (see DIRECT_MATCHING), match's it calls (views cut and their features, the photo shrunk,
-    the matches kept, their rays) with their numbers, prints.agreeing_rows; LoMa-G's own too."""
-    seen = (match.Views, match.perspective, match._cut, match._in_panorama, match._sample)
-    seen += (match.pixels_of, match.view_directions, match.rays, match._view_axes, match.focal)
-    kept = (match.Matcher, match.agreeing, match.Features, match.shrunk)
-    checked = (prints.agreeing_rows, prints._unit, prints._frame_at, prints._gnomonic)
-    numbers = [match.VIEW_SIDE, match.VIEW_FOV, match.VIEW_PITCH, list(match.VIEW_HEADINGS)]
-    numbers += [match.QUICK_KEYPOINTS, match.QUICK_MIN, match.BEST_VIEWS, match.MIN_MATCHES]
-    numbers += [match.PHOTO_SIDE, match.KEYPOINTS, match.EPIPOLAR_PX]
-    numbers += [prints.OUTLIER_DEG, prints.AHEAD, prints.DIRECT_LEAST]
-    code = [_code_of(*DIRECT_MATCHING), *(inspect.getsource(f) for f in seen + kept + checked)]
-    return _digest(code + numbers + ([_lomag_code()] if matcher == LOMAG else []))
+    """What a photo is matched directly by, with each matcher (see versions)."""
+    return versions.DIRECT[matcher]
 
 
 def _direct_made(photo_id: str, panorama: str, matcher: str) -> str:
@@ -4681,9 +4606,6 @@ def _match_directly(
         _direct_path(photo_id, sphere.id, matcher),
         lambda out: np.savez(out, uv=uv, rays=rays, keys=keys, agree=agree, made=made, found=found),
     )
-
-
-DIRECT_MATCHING = (_matched_directly, _match_directly)  # what a direct match depends on
 
 
 def _match_prints_with(
@@ -5092,7 +5014,6 @@ def _picture(path: Path) -> np.ndarray | None:
 
 
 # what a print depends on beside its inputs (see _print_made): these and all they call
-PRINT_FITTING = (_plate_cuts, _framings, _plate_of, _points_in, _print_in, _fit_on_plate)
 
 
 def _prints_asked(
@@ -5164,11 +5085,8 @@ def _placing_prints(answering: tuple | None) -> dict[str, dict]:
     return found
 
 
-@functools.cache
 def _prints_code() -> str:
-    """The code a print is fitted by (see PRINT_FITTING), and the modules it fits with,
-    hashed."""
-    return _digest([_code_of(*PRINT_FITTING), _hash_of(prints, bridging, registration, match)])
+    return versions.PRINTS
 
 
 @app.command("tirages")
@@ -5419,10 +5337,8 @@ def _unplaced(judged: _Judged) -> list[_Unplaced]:
     return found
 
 
-@functools.cache
 def _proposals_code() -> str:
-    """The code a print is proposed by (see PROPOSING), and the modules it fits with, hashed."""
-    return _digest([_code_of(*PROPOSING), _hash_of(print_proposals, prints, registration, match)])
+    return versions.PROPOSALS
 
 
 @app.command("propositions")
@@ -5484,8 +5400,6 @@ def propose_prints(
 
 
 # what a print proposed depends on beside its inputs (see _proposal_made): these and all they call
-PROPOSING = (_proposal, _plate_cuts, _framings, _plate_of, _fit_on_plate, _unplaced, _Judged)
-PROPOSING += (_proposal_limits, propose_prints)
 
 
 def _home_prints() -> dict[str, dict]:
@@ -5632,10 +5546,7 @@ def _surveyed_from(spheres: list[match.Panorama], producer: dict[str, str | None
         for p in spheres
     )
     made = list(zip([f.name for f in pairs], _stamp(pairs), strict=True))
-    through = (set_on_survey, _surveyed_from, _in_street_or_not, _fixed_by_colmap)
-    through += (_Scenes._rays, _Scenes._stored, _Scenes._made)
-    code = [inspect.getsource(f) for f in through] + [_hash_of(survey, depth, poses, placing)]
-    return _digest([where, made, _file_hash(FIXES), *code])
+    return _digest([where, made, _file_hash(FIXES), versions.SURVEY])
 
 
 @app.command("releve")
