@@ -249,7 +249,7 @@ function show() {
   shownAt = performance.now();
 }
 
-let busy = false;  // one decision at a time: a held key must not record an item twice
+let busy = false;  // one decision at a time (a held key: see the keys below)
 
 async function decide(decision) {
   if (busy) return;
@@ -289,6 +289,11 @@ function turn(degrees) {
 
 document.addEventListener('keydown', (event) => {
   if (!current || index >= items.length) return;
+  if (event.metaKey || event.ctrlKey || event.altKey) return;  // the browser's own (⌘S, ⌘R…)
+  if (event.repeat && !event.key.startsWith('Arrow')) {  // held keys turn the cone only
+    if (event.key === 'Enter' || event.key === ' ') event.preventDefault();  // nor press a button
+    return;
+  }
   const step = event.shiftKey ? 30 : 5;
   if (cropping) {
     if (event.key === 'c' || event.key === 'C' || event.key === 'Enter') stopCropping(true);
@@ -301,7 +306,7 @@ document.addEventListener('keydown', (event) => {
     current.crop = WHOLE;
     drawCrop(WHOLE);
   }
-  else if (event.key === 'Enter') decide('confirm');
+  else if (event.key === 'Enter') { decide('confirm'); event.preventDefault(); }  // no link in focus followed
   else if (event.key === 'ArrowLeft') { turn(-step); event.preventDefault(); }
   else if (event.key === 'ArrowRight') { turn(step); event.preventDefault(); }
   else if ((event.key === 'x' || event.key === 'X') && items[index].kind === 'photo') {
