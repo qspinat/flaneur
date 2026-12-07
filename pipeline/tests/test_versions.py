@@ -124,7 +124,9 @@ def _steady(value):
     if hasattr(value, "tolist") and hasattr(value, "dtype"):  # an array: its type and shape too
         return [str(value.dtype), list(value.shape), value.tolist()]
     if isinstance(value, functools.partial):
-        return [_name(value.func), _steady(value.args), _steady(value.keywords)]
+        func = value.func  # a plain function by its name; a bound or configured one by its state
+        wrapped = _name(func) if isinstance(func, types.FunctionType | type) else _steady(func)
+        return [wrapped, _steady(value.args), _steady(value.keywords)]
     if hasattr(value, "kind") and hasattr(value, "itemsize") and hasattr(value, "str"):
         return str(value)  # a numpy dtype
     if dataclasses.is_dataclass(value):
@@ -159,7 +161,8 @@ def _own_state(value) -> bool:
 def _numbers(module: types.ModuleType) -> dict[str, str]:
     """The values set at a module's top (inside top-level blocks too) under an upper-case name,
     in a steady repr; and the text of those set inside its functions and classes (`f.NAME`):
-    its tuned numbers. Not seen: numbers given as a parameter's default (left to review)."""
+    its tuned numbers. Not seen: numbers given as a parameter's default, and values written into
+    an array by subscript (x[x > FAR_M] = …): left to review."""
     names, local, todo = [], [], list(ast.parse(Path(module.__file__).read_text()).body)
     while todo:
         node = todo.pop()
@@ -200,7 +203,7 @@ def _numbers(module: types.ModuleType) -> dict[str, str]:
         except Exception as error:  # noqa: BLE001  # whatever it is, said by name
             found[k] = f"<unknown {type(error).__name__}: {error}>"
     texts: dict[str, list[str]] = {}
-    for key, text in local:  # every value a name is set to, in order
+    for key, text in local:  # every value a name is set to, in a fixed order
         texts.setdefault(key, []).append(text)
     return found | {k: repr(v if len(v) > 1 else v[0]) for k, v in sorted(texts.items())}
 
