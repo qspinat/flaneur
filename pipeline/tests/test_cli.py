@@ -249,7 +249,7 @@ def test_nothing_applied_reads_no_verdict(tmp_path, monkeypatch):
     [
         ("all", {}, True),
         ("all", {"agreed": False}, False),  # as accorder reads them
-        ("all", {"corrected": False}, False),  # as recaler and releve read them
+        ("all", {"corrected": False}, False),  # as releve reads them
         ("none", {}, False),
     ],
 )

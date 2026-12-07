@@ -414,13 +414,16 @@ async function findNear() {
     if (!r.ok) failed = answer;
   } catch (error) { failed = error.message; }
   if (mine !== nearAsked) return;  // the marker moved on meanwhile
+  if (failed !== null) {  // the panorama worked on stays; none is shown from another photo
+    if (at < 0) { near = []; drawNear(); }
+    say(`Panoramas autour refusés : ${failed}`);
+    return;
+  }
   const shown = at >= 0 ? near[at]?.id : null;  // as now: a panorama chosen meanwhile is kept
-  near = failed === null ? answer : [];
+  near = answer;
   if (!near.length) {
     at = -1; proposal = null; carried = null; leavePairing(); drawNear(); showView();
-    say(failed !== null ? `Panoramas autour refusés : ${failed}`
-      : `Aucun panorama à moins de ${rules.near_m} m : X si aucun ne voit la photo.`);
-    return;
+    say(`Aucun panorama à moins de ${rules.near_m} m : X si aucun ne voit la photo.`); return;
   }
   const still = near.findIndex((p) => p.id === shown);  // a small move keeps the panorama shown
   const opening = reopenedWith?.registration.panorama ?? toLay?.panorama;

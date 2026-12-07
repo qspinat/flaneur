@@ -441,11 +441,11 @@ def write_seeds(
         try:
             framed = _framed(me, client, cache_dir)
             _save(framed, PHOTO_SIDE, out_dir / image_name(me.id))
+            if not me.id.startswith(ALBERT_KAHN):
+                return True
+            plate, label = astuple(plates.albert_kahn(framed))
         except (httpx.HTTPError, OSError):
             return False
-        if not me.id.startswith(ALBERT_KAHN):
-            return True
-        plate, label = astuple(plates.albert_kahn(framed))
         return {"id": me.id, "plate": plate, "label": label}
 
     with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
