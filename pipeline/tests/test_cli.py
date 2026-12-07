@@ -2502,10 +2502,9 @@ def test_no_night_step_loading_a_model_starts_after_the_hour():
     cli._run_night(2.5 * 3600.0, run=run, clock=lambda: clock[0])
 
     steps = [step for step, _ in ran]
-    # stopped at the hour; then the agreement, the prints fitted and proposed (no model), the light
+    # stopped at the hour; then the prints fitted and proposed (no model), and the light
     assert steps == [
         *_args(cli.NIGHT_STEPS[:3]),
-        ("accorder",),
         ("tirages",),
         ("propositions",),
         ("mettre-a-jour",),
@@ -2537,21 +2536,10 @@ def test_after_the_hour_only_the_steps_loading_no_model_run(monkeypatch):
     ]
 
 
-def test_the_night_s_steps_loading_no_model_are_the_survey_the_agreement_and_the_prints():
+def test_the_night_s_steps_loading_no_model_are_the_survey_and_the_prints():
     free = _args(step for step in cli.NIGHT_STEPS if not step.model)
 
-    assert free == [
-        ("releve",),
-        ("accorder",),
-        ("tirages",),
-        ("propositions",),
-    ]  # porter: a matcher
-
-
-def test_the_night_agrees_the_panoramas_once_their_pairs_and_walls_are_made():
-    steps = _args(cli.NIGHT_STEPS)
-
-    assert steps.index(("accorder",)) == steps.index(("murs",)) + 1
+    assert free == [("releve",), ("tirages",), ("propositions",)]  # porter, chaining: a matcher
 
 
 def test_every_night_step_runs_with_models_offline(monkeypatch):
