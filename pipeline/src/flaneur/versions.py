@@ -4,17 +4,29 @@ step, written beside its results; a result kept under another version is made ag
 Raise a step's version (any new value: say, append "+1") when a change can change what the step
 computes, its tuned numbers included; never for a change that cannot (a refactor, a comment, code
 moved or removed). Its results are then made again (a night), and what was said of them by
-hand is carried over only where it still applies.
+hand is carried over only where it still applies. A change to a module raises every version
+that names it below: the steps were keyed on these modules' text until 2026-12-07.
 
 The values are those the code's own hashes gave on 2026-12-07, when the keys stopped being
-hashes of the code's text: nothing kept went stale at the change."""
+hashes of the code's text: nothing kept went stale at the change. What the steps read that is
+data written in the code (the areas, the landmarks, LoMa's revision) is pinned below, and a test
+says which version to raise when it changes."""
 
 MATCH = "8375b595089efd8d"  # match, buildings, landmarks: every camera found and checked
-WALLS = "6531cfc60ced1252"  # facades, depth, segment: the walls fitted (beside WALLS_VERSION)
+WALLS = (1, "6531cfc60ced1252")  # facades, depth, segment, cli's _Scenes: the walls fitted
 REGISTERING = "567e86a29bb2fffc"  # bridging, registration, placed: a photo laid in its panorama
-PRINTS = "f7b92c519835a586"  # the prints fitted (tirages)
-PROPOSALS = "743c646d3c36a504"  # the prints proposed (propositions): the user's answers to them
-DIRECT = {"disk": "865bde8f444a07f9", "lomag": "1fa333dd06ea071e"}  # a photo matched directly
-LOMAG = "fd8a962d"  # LoMa-G's own code and LoMa's revision: raise when either changes
-CHAIN = "5a346ad3"  # chaining and its check, with their numbers and the areas
-SURVEY = "1"  # releve: the volunteers' panoramas set on the survey
+PRINTS = "f7b92c519835a586"  # prints, bridging, registration, match, cli's fitting: tirages
+PROPOSALS = "743c646d3c36a504"  # print_proposals, prints, registration, match, cli's proposing:
+# the prints proposed, and the user's answers to them
+DIRECT = {  # match's views, features and rays, prints' pair checks, cli's direct matching
+    "disk": "865bde8f444a07f9",
+    "lomag": "1fa333dd06ea071e",  # and LoMa-G (raise with LOMAG)
+}
+LOMAG = "fd8a962d"  # lomag.py and LoMa's revision (raise DIRECT["lomag"] and CHAIN with it)
+CHAIN = "5a346ad3"  # chain.py, cli's chaining and its check, their numbers, the areas, LoMa-G
+SURVEY = "1"  # survey, depth, poses, placing, cli's releve: the volunteers' panoramas set right
+
+# data read by the steps, as it was when their versions were set (tests/test_versions.py)
+LOMA_REVISION = "415caedde23a9ed479172ed174fe4ff7b4514d4b"  # LOMAG
+AREAS = "31dddfc214a136e8"  # pilot.AREAS: CHAIN
+LANDMARKS = "b7a0c9910ae6f2a7"  # landmarks.LANDMARKS: MATCH

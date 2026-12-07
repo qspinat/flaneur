@@ -1188,7 +1188,7 @@ def test_each_photos_scene_is_found_from_the_panoramas_match_compares_it_with(mo
         for n, (x, y) in enumerate([(0.0, 0.0), (3.0, 4.0), (50.0, -50.0), (500.0, 0.0)])
     ]
     monkeypatch.setattr(cli, "_place_of", lambda me: me.here)
-    monkeypatch.setattr(cli, "_code", lambda: "code")
+    monkeypatch.setattr(cli.versions, "MATCH", "code")
 
     assert cli._scenes(walk, near_by) == {me.id: _scene(near_by, me.here) for me in walk}
 
@@ -1927,7 +1927,8 @@ def _other_facades(scenes, again):
 
 
 def _another_version(scenes, again):
-    cli.WALLS_VERSION += 1
+    number, made = cli.versions.WALLS
+    cli.versions.WALLS = (number + 1, made)
     return scenes
 
 
@@ -1935,7 +1936,7 @@ def _another_version(scenes, again):
 def test_a_mask_a_position_the_facades_or_the_version_changed_refits_them(
     change, monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(cli, "WALLS_VERSION", cli.WALLS_VERSION)
+    monkeypatch.setattr(cli.versions, "WALLS", cli.versions.WALLS)
 
     def again(masks):
         return _scenes(monkeypatch, tmp_path, masks=masks)[1]
@@ -2026,20 +2027,6 @@ def test_match_places_from_the_walls_fitted(tmp_path, monkeypatch):
     assert given and set(given) == {"walls of scenes"}
 
 
-def test_a_version_raised_stales_its_own_step_only(monkeypatch):
-    cli._code.cache_clear()
-    before = (cli._code(), cli._prints_code(), cli._proposals_code())
-    monkeypatch.setattr(cli.versions, "PRINTS", "raised")
-    cli._code.cache_clear()
-
-    assert (cli._code(), cli._prints_code(), cli._proposals_code()) == (
-        before[0],
-        "raised",
-        before[2],
-    )
-    cli._code.cache_clear()
-
-
 def test_a_panorama_paired_but_not_segmented_has_no_walls_of_its_own(monkeypatch, tmp_path):
     _, unmasked, home = _scenes(monkeypatch, tmp_path)
     unmasked.scene("home", None)  # the pairs made
@@ -2108,7 +2095,7 @@ def test_the_check_never_sees_walls_fitted_with_or_drawn_from_the_panorama_its_v
 def test_a_photo_s_walls_change_with_the_walls_it_may_meet_not_with_their_code(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(cli, "WALLS_VERSION", cli.WALLS_VERSION)
+    monkeypatch.setattr(cli.versions, "WALLS", cli.versions.WALLS)
 
     def walls(z=0.0):
         _, scenes, _ = _scenes(monkeypatch, tmp_path, z=z, kept=tmp_path / "fitted")
@@ -2116,7 +2103,7 @@ def test_a_photo_s_walls_change_with_the_walls_it_may_meet_not_with_their_code(
         return cli._photo_walls(scenes, scenes.spheres)((0.0, 0.0))
 
     before = walls()
-    cli.WALLS_VERSION += 1  # the code changed: the walls fitted again, the same
+    cli.versions.WALLS = (cli.versions.WALLS[0] + 1, cli.versions.WALLS[1])  # fitted again, alike
     same = walls()
     risen = walls(z=5.0)  # the frame of heights moved: the same walls
     wall = facades.Wall((-1.0, 3.0), (1.0, 3.0), None, "drawn")
@@ -2721,7 +2708,7 @@ def test_a_panorama_whose_walls_fail_leaves_the_others_made(capsys):
     assert made == [home.id] and "laissé" in capsys.readouterr().err
 
 
-def test_a_registration_is_made_again_when_the_registering_code_changes(monkeypatch, tmp_path):
+def test_a_registration_is_made_again_when_its_version_is_raised(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "REGISTERED", tmp_path / "registered.json")
     monkeypatch.setattr(cli, "_registering_world", lambda: ({}, set()))
     made = []
@@ -2729,7 +2716,7 @@ def test_a_registration_is_made_again_when_the_registering_code_changes(monkeypa
     placed_at = _kept(matcher="lomag")
 
     cli._registrations({"pm:1": placed_at})
-    monkeypatch.setattr(cli, "_registering_code", lambda: "fixed since")
+    monkeypatch.setattr(cli.versions, "REGISTERING", "raised")
     cli._registrations({"pm:1": placed_at})
 
     assert made == ["pm:1", "pm:1"]
@@ -3363,14 +3350,6 @@ def test_each_pair_shown_carries_its_point_as_kept(monkeypatch):
     pairs = cli._pairs_shown(points, (100, 100, 3), (100, 100), "view")
 
     assert pairs and pairs[0]["point"] == [10.0, 20.0]
-
-
-def test_a_direct_match_is_keyed_by_its_own_matcher_s_version(monkeypatch):
-    disk = cli._direct_code.__wrapped__(cli.DISK)
-    monkeypatch.setitem(cli.versions.DIRECT, cli.LOMAG, "raised")
-
-    assert cli._direct_code.__wrapped__(cli.LOMAG) == "raised"
-    assert cli._direct_code.__wrapped__(cli.DISK) == disk
 
 
 def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:

@@ -121,8 +121,6 @@ PAIR_MATCHES = (  # each pair's raw matches, made once (matcher), as views are c
 MERGED_M = 0.3  # BD TOPO's buildings this close are one block (their facades: see _street_facades)
 KEPT_SCENES = 16  # panoramas' walls the placing page keeps
 WALLS_FITTED = DATA / "raw" / "walls_fitted"  # each panorama's walls fitted, kept (see _Scenes)
-WALLS_VERSION = 1  # raised by hand when what the walls are fitted by changes beyond the files
-# hashed in _walls_code
 KEPT_PAIRS = KEPT_SCENES * depth.MOST_CANDIDATES  # their pairs set right (about 250 kB each)
 FIXES = DATA / "pilot" / "panorama_fixes.json"  # panoramas placed with each other (reconstruct)
 PLACINGS = DATA / "overrides" / "placings.jsonl"  # the user's answers on the placing page
@@ -769,7 +767,7 @@ class _Scenes:
         facades_near = [
             [round(c, 2) for end in s for c in end] for s in self.segments(home.x, home.y)
         ]
-        made = [WALLS_VERSION, _walls_code(), round(home.x, 2), round(home.y, 2)]
+        made = [*versions.WALLS, round(home.x, 2), round(home.y, 2)]
         return _digest([made, panoramas, facades_near])
 
     def _read_or_fit(self, home: match.Panorama, asked: list[match.Panorama]) -> facades.Scene:
@@ -1020,18 +1018,11 @@ def _file_hash(path: Path) -> str | None:
     return hashlib.sha1(path.read_bytes()).hexdigest() if path.exists() else None
 
 
-@functools.cache
-def _code() -> str:
-    """What a camera is found by (the check's own landmarks among it): a match or a check found
-    by another version is stale (see versions)."""
-    return versions.MATCH
-
-
 @functools.cache  # the panoramas do not move while a command runs
 def _setup() -> str:
     """Every panorama whose picture is at hand, where it stands (lined up and levelled), and
-    the code: what chaining is still keyed on (a photo's own match depends on its own panoramas
-    only, see _scene_of)."""
+    matching's version: what chaining is still keyed on (a photo's own match depends on its own
+    panoramas only, see _scene_of)."""
     with closing(db.connect(DB_PATH)) as conn:
         levelled = _levelled(panoramas.load(conn))
     where = sorted(
@@ -1039,14 +1030,14 @@ def _setup() -> str:
         for p in levelled
         if (PANORAMAS / f"{p.id}.jpg").exists()
     )
-    return hashlib.sha1(f"{where!r}{_code()}".encode()).hexdigest()[:16]
+    return hashlib.sha1(f"{where!r}{versions.MATCH}".encode()).hexdigest()[:16]
 
 
 def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], code: str) -> str:
     """What one photo's match is found from besides the photo itself: the panoramas within
-    SCENE_REACH_M of it (`near`: where each stands, faces and leans), its place (`here`: where
-    its camera may stand) and the `code`. A panorama added out of their reach, or moved there,
-    leaves it be: photos and areas are added step by step."""
+    SCENE_REACH_M of it (`near`: where each stands, faces and leans), its place (`here`: where its
+    camera may stand) and matching's version (`code`, see versions). A panorama added out of their
+    reach, or moved there, leaves it be: photos and areas are added step by step."""
     seen = [
         (
             p.id,
@@ -1064,7 +1055,7 @@ def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], code: s
 
 def _scenes(walk: Iterable[export.WalkPhoto], near_by: list[match.Panorama]) -> dict[str, str]:
     """Each photo's scene (see _scene_of), among the panoramas `near_by` as matching has them."""
-    code, reached = _code(), _reach(near_by, SCENE_REACH_M, None)
+    code, reached = versions.MATCH, _reach(near_by, SCENE_REACH_M, None)
     return {me.id: _scene_of(reached(here := _place_of(me)), here, code) for me in walk}
 
 
@@ -1322,20 +1313,15 @@ def _check_setup(matcher: str, area: str, near_by: list[match.Panorama]) -> str:
     """What a matcher's known-answer check in an `area` depends on: the panoramas within reach
     of it (SCENE_REACH_M: its views', those they are compared with and those their focusing
     pass may take, see _check_area; where each stands, faces and leans: see _scene_of), the
-    code, and for LoMa-G its own code and LoMa's revision. Panoramas added or moved elsewhere
+    version of matching, and for LoMa-G its own (see versions). Panoramas added or moved elsewhere
     leave it be."""
     reach = pilot.AREAS[area].buffer(SCENE_REACH_M)
     inside = sorted((p for p in near_by if reach.contains(Point(p.x, p.y))), key=lambda p: p.id)
     centre = pilot.AREAS[area].centroid
-    setup = f"{area}:{_scene_of(inside, (centre.x, centre.y), _code())}"
+    setup = f"{area}:{_scene_of(inside, (centre.x, centre.y), versions.MATCH)}"
     if matcher == DISK:
         return setup
-    return f"{setup}:{_lomag_code()}"
-
-
-def _lomag_code() -> str:
-    """LoMa-G's own code and LoMa's revision (see versions)."""
-    return versions.LOMAG
+    return f"{setup}:{versions.LOMAG}"
 
 
 def _of_matcher(path: Path, matcher: str) -> Path:
@@ -2019,7 +2005,7 @@ def _checked_in(near_by: list[match.Panorama]) -> dict[str, list[str]]:
 
 def _check_current(check: dict, matcher: str, area: str, near_by: list[match.Panorama]) -> bool:
     """Whether a matcher's known-answer check in an area (as kept) was made for its panoramas
-    and the code as they are (see _check_setup)."""
+    and the versions as they are (see _check_setup)."""
     return check.get("setup") == _check_setup(matcher, area, near_by)
 
 
@@ -2341,9 +2327,8 @@ MERGE_PX = 1.5  # a photo's LoMa-G keypoint this near one of its DISK keypoints:
 
 
 def _chain_setup() -> str:
-    """What chaining and its check now depend on: what matching does, chaining's own code
-    (chain.py, and what of it lives here, with its numbers), LoMa-G's (its anchors are paired
-    through it) and the areas (the check's confidence is said for each)."""
+    """What chaining and its check now depend on: what matching does (see _setup), and
+    chaining's version (versions.CHAIN: its code and numbers, the areas, LoMa-G's)."""
     return f"{_setup()}:{versions.CHAIN}"
 
 
@@ -3533,10 +3518,6 @@ def _no_matcher() -> match.Views:
     raise RuntimeError("la page de confirmation ne réveille pas l'apparieur")
 
 
-def _walls_code() -> str:
-    return versions.WALLS
-
-
 @functools.cache  # for one command: the area's buildings read once
 def _street_segments() -> Callable[[float, float], list[facades.Segment]]:
     """BD TOPO's street facades the walls are fitted from, as the placing page has them (see
@@ -3843,14 +3824,10 @@ def _shown_in_3d(answering: tuple | None = None) -> dict[str, dict]:
     }
 
 
-def _registering_code() -> str:
-    return versions.REGISTERING
-
-
 def _registered_as(kept: dict) -> str:
-    """What a placement's registration is made from: its inputs, its camera and the code."""
+    """What a placement's registration is made from: its inputs, its camera and its version."""
     camera = [round(kept[k], 3) for k in ("x", "y", "heading", "fov", "horizon")]
-    return _digest([kept["inputs"], camera, _registering_code()])
+    return _digest([kept["inputs"], camera, versions.REGISTERING])
 
 
 def _registrations(placements: dict[str, dict]) -> dict[str, dict | None]:
@@ -4512,16 +4489,10 @@ def _direct_path(photo_id: str, panorama: str, matcher: str) -> Path:
     return PRINT_MATCHES / matcher / f"{pilot.safe_name(photo_id)}__{panorama}.npz"
 
 
-@functools.cache
-def _direct_code(matcher: str) -> str:
-    """What a photo is matched directly by, with each matcher (see versions)."""
-    return versions.DIRECT[matcher]
-
-
 def _direct_made(photo_id: str, panorama: str, matcher: str) -> str:
     """What a direct match is made from: the photo's image, the panorama, the matcher and its
-    code; not the panorama's levelling (its rays are kept in its own picture's frame)."""
-    return _digest([_image(photo_id), panorama, matcher, _direct_code(matcher)])
+    version; not the panorama's levelling (its rays are kept in its own picture's frame)."""
+    return _digest([_image(photo_id), panorama, matcher, versions.DIRECT[matcher]])
 
 
 def _direct_kept(photo_id: str, panorama: str, matcher: str) -> tuple[int, str] | None:
@@ -4841,7 +4812,7 @@ def _print_made(
 ) -> str:
     """What a photo's prints are made from: its image, its answer (see _answered_as), its
     copies as carried (`carried`: its row), its placement of match, its direct matches made,
-    the files today's matches are read from, what its plate is cut by and the code; not the
+    the files today's matches are read from, what its plate is cut by and its version; not the
     panoramas' levelling (the points are kept in their own frames)."""
     panoramas = [r["panorama"] for r in photo.drawn]
     home = spheres.get(panoramas[0])
@@ -4851,7 +4822,7 @@ def _print_made(
     answer = [_answered_as(photo.row), photo.row.get("source")]
     made = [_image(photo.id), answer, carried and carried["made"], photo.drawn]
     placement = photo.placement and _registered_as(photo.placement)
-    return _digest([PRINTS_FORMAT, *made, photo.cut_by, placement, directs, today, _prints_code()])
+    return _digest([PRINTS_FORMAT, *made, photo.cut_by, placement, directs, today, versions.PRINTS])
 
 
 def _points_there(
@@ -5013,9 +4984,6 @@ def _picture(path: Path) -> np.ndarray | None:
     return cv2.imread(str(path))
 
 
-# what a print depends on beside its inputs (see _print_made): these and all they call
-
-
 def _prints_asked(
     shown: dict[str, dict],
     spheres: dict[str, match.Panorama],
@@ -5083,10 +5051,6 @@ def _placing_prints(answering: tuple | None) -> dict[str, dict]:
         if proposed and proposed["offered"]:
             found[photo_id]["print"] = {k: proposed[k] for k in ("registration", "made")}
     return found
-
-
-def _prints_code() -> str:
-    return versions.PRINTS
 
 
 @app.command("tirages")
@@ -5168,9 +5132,9 @@ def _proposal_made(
     photo_id: str, inputs: str, observed: dict[str, match.Observed | None], cut_by: tuple
 ) -> str:
     """What a photo's print proposed is made from: each matcher's observation (the `inputs` it
-    was made from, none without one), its image, what its plate is cut by and the code."""
+    was made from, none without one), its image, what its plate is cut by and its version."""
     seen = [inputs if observed[m] is not None else None for m in MATCHERS]
-    return _digest([seen, _image(photo_id), cut_by, _proposals_code()])
+    return _digest([seen, _image(photo_id), cut_by, versions.PROPOSALS])
 
 
 def _made_by_photo(ids: Iterable[str], scenes: dict[str, str]) -> dict[str, tuple]:
@@ -5337,10 +5301,6 @@ def _unplaced(judged: _Judged) -> list[_Unplaced]:
     return found
 
 
-def _proposals_code() -> str:
-    return versions.PROPOSALS
-
-
 @app.command("propositions")
 def propose_prints(
     sortie: Annotated[
@@ -5397,9 +5357,6 @@ def propose_prints(
         f"{proposed} tirages proposés pour {len(out)} photos hors de la 3D ({redone} refaites) ; "
         f"écrit dans {path}"
     )
-
-
-# what a print proposed depends on beside its inputs (see _proposal_made): these and all they call
 
 
 def _home_prints() -> dict[str, dict]:
@@ -5526,14 +5483,13 @@ def _in_street_or_not(
 
 
 def _surveyed_from(spheres: list[match.Panorama], producer: dict[str, str | None]) -> str:
-    """What `flaneur releve` sets panoramas right from, hashed: the panoramas as COLMAP left
-    them (whose, where each stands and leans), the pairs it can read (both halves under those
-    names: see _pair_name), each as last written, COLMAP's fixes, and the code it runs
-    through. Not the LiDAR: its patches, once fetched, are kept and do not change. releve keeps
-    the survey file while SURVEYED_FROM holds this hash and the file's own content, unless
-    forced; a run where the network kept a LiDAR patch from it holds none (done again next
-    time). A file beside the survey's: survey.save writes a bare map by panorama, and its
-    format stays."""
+    """What `flaneur releve` sets panoramas right from, hashed: the panoramas as COLMAP left them
+    (whose, where each stands and leans), the pairs it can read (both halves under those names: see
+    _pair_name), each as last written, COLMAP's fixes, and its version (versions.SURVEY). Not the
+    LiDAR: its patches, once fetched, are kept and do not change. releve keeps the survey file while
+    SURVEYED_FROM holds this hash and the file's own content, unless forced; a run where the network
+    kept a LiDAR patch from it holds none (done again next time). A file beside the survey's:
+    survey.save writes a bare map by panorama, and its format stays."""
     names = {_levelled_name(p) for p in spheres}
     pairs = sorted(
         f
