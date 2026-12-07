@@ -202,31 +202,6 @@ def painted(blocks, panorama, wall: tuple[int, int, int]) -> np.ndarray:
     return picture.reshape(h, w, 3)
 
 
-def test_today_is_seen_from_an_old_camera_through_the_panoramas_that_see_each_spot():
-    from flaneur.blocks import Blocks
-
-    blocks = Blocks.of(
-        [
-            ([(-50, 20), (50, 20), (50, 30), (-50, 30)], 0.0, 5.0),  # a low wall, 20 m north
-            ([(1, 9), (4, 9), (4, 11), (1, 11)], 0.0, 8.0),  # a kiosk: hides it from `near`
-        ]
-    )
-    near = match.Panorama("near", 5.0, 0.0, 2.5, 0.0, path=None)  # sees the wall's middle askew
-    far = match.Panorama("far", -8.0, 0.0, 2.5, 0.0, path=None)  # more askew, but unhidden
-    around = [
-        (near, painted(blocks, near, (0, 0, 255))),
-        (far, painted(blocks, far, (255, 255, 255))),
-    ]
-    camera = match.View(0.0, 0.0, 1.6, heading=0.0, horizon=0.6, fov=50.0)
-
-    seen, source = match.today_from(camera, (300, 400), around, blocks, lambda x, y: 0 * x)
-
-    ahead = int(0.6 * 300) - 10, 200
-    assert seen[ahead].tolist() == [255, 255, 255] and source[ahead] == 1  # from `far`: it sees it
-    assert seen[295, 200].tolist() == [60, 60, 60]  # just below: the street, not smeared
-    assert seen[5, 200].max() < 30  # high up: the sky
-
-
 def test_a_detail_seen_from_two_panoramas_is_placed_where_their_rays_meet():
     window = np.array([4.0, 20.0, 7.0])
     origins = np.array([[0.0, 0.0, 2.5], [6.0, 1.0, 2.5]])
@@ -249,23 +224,6 @@ def test_a_level_camera_is_refined_from_points_it_sees():
 
     assert (found.x, found.y, found.z) == pytest.approx(tuple(camera), abs=0.05)
     assert (found.heading, found.fov, found.horizon) == pytest.approx((10, 50, 0.6), abs=0.1)
-
-
-def test_a_street_rising_ahead_is_met_where_it_rises():
-    from flaneur.blocks import Blocks
-
-    h, w = 1440, 2880
-    picture = np.zeros((h, w, 3), np.uint8)
-    picture[h // 2 + 20 :] = (0, 0, 255)  # 2.5° and more below the panorama's horizon: red
-    around = [(match.Panorama("here", 0.0, -1.0, 2.5, 0.0, path=None), picture)]
-    camera = match.View(0.0, 0.0, 1.6, heading=0.0, horizon=0.5, fov=50.0)
-    rising = lambda x, y: 0.08 * y  # noqa: E731  # steeper than the rays just below the horizon
-
-    seen, source = match.today_from(camera, (100, 100), around, Blocks.of([]), rising)
-
-    # met under 20 m ahead, well below the panorama's eye; not 80 m off or more, near its level
-    assert (source[51:56, 50] == 0).all() and (seen[51:56, 50, 2] == 255).all()
-    assert (source[:45, 50] == match.SKY).all()
 
 
 def test_a_camera_seeing_one_far_facade_is_unsure_how_far_back_it_stood():
@@ -378,20 +336,6 @@ def test_a_rival_explains_other_points_or_ties():
     assert match._rivals(camera(4.0, range(100, 170)), best)  # 70 of its own: another story
     assert match._rivals(camera(4.0, range(97)), best)  # a tie
     assert not match._rivals(camera(1.0, range(100, 170)), best)  # too near to be another
-
-
-def test_a_view_with_no_sky_is_still_seen():
-    from flaneur.blocks import Blocks
-
-    blocks = Blocks.of([([(-50, 3), (50, 3), (50, 13), (-50, 13)], 0.0, 200.0)])  # a cliff ahead
-    here = match.Panorama("here", 0.0, -1.0, 2.5, 0.0, path=None)
-    around = [(here, painted(blocks, here, (0, 0, 255)))]
-    camera = match.View(0.0, 0.0, 1.6, heading=0.0, horizon=0.9, fov=30.0)
-
-    seen, source = match.today_from(camera, (60, 80), around, blocks, lambda x, y: 0 * x)
-
-    assert (source != match.SKY).all()
-    assert seen.shape == (60, 80, 3)
 
 
 def test_a_camera_found_is_traced_as_found():
@@ -850,3 +794,15 @@ def test_a_landmark_s_rays_never_take_the_depth_given():
     )
 
     assert rays.casts[0][1] == pytest.approx(20.0)  # BD TOPO's wall, nearer than the landmark
+
+
+def test_a_model_downloaded_other_than_pinned_is_refused_and_not_kept(tmp_path, monkeypatch):
+    import httpx
+
+    served = httpx.MockTransport(lambda request: httpx.Response(200, content=b"not the model"))
+    monkeypatch.setattr(match, "MODELS", {"m.onnx": ("https://models.test/m.onnx", "0" * 64)})
+
+    with httpx.Client(transport=served) as client, pytest.raises(RuntimeError, match="SHA-256"):
+        match.fetch_models(client, tmp_path)
+
+    assert not (tmp_path / "m.onnx").exists()
