@@ -3747,14 +3747,11 @@ PLACED_PHOTOS = DATA / "pilot" / "placed.json"  # the photos placed, each with i
 CHECKED_AREAS = DATA / "pilot" / "checked_areas.json"  # each area's matchers passing the check
 
 
-SURVEY_PRODUCER = "Immergis pour la Ville de Paris"  # the survey: panoramas sure of their pose
-
-
 def _sure_panoramas() -> tuple[set[str], set[str]]:
     """The panoramas sure of their pose (the survey's, COLMAP's), and all those known."""
     pictures, fixed = _pictures_fixed()
-    survey = {p.id for p in pictures if p.producer == SURVEY_PRODUCER}
-    return survey | fixed, {p.id for p in pictures}
+    surveyed = {p.id for p in pictures if p.producer == survey.PRODUCER}
+    return surveyed | fixed, {p.id for p in pictures}
 
 
 def _placed_photos(write: bool = False, answering: tuple | None = None) -> dict[str, placed.Placed]:
