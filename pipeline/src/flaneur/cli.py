@@ -5969,7 +5969,8 @@ def compare_parallax(answers: Path = PLACINGS) -> None:
     made = _Scenes(
         spheres, fixed, lambda: views, threading.Lock(), segments, WALLS, seen=_seeing(True, masks)
     )
-    depth_made = depthmaps.Depthmaps(threading.Lock())  # live (MoGe-2), as on the page
+    # live, as on the page
+    depth_made = depthmaps.Depthmaps(threading.Lock(), folder=DATA / "raw" / "models")
     fill = depthmaps.fills(
         lambda p: depth_made.maps(made.by_id[p]), lambda p: masks.parts(made.by_id[p])
     )
@@ -6195,10 +6196,10 @@ def place_photos(
         """A neighbour set right against a panorama (see _Scenes.pair_of); live only."""
         return walls_made.pair_of(panorama, neighbour) if live else None
 
-    depth_made = depthmaps.Depthmaps(matching)  # live: the model loaded at the first need
+    depth_made = depthmaps.Depthmaps(matching, folder=DATA / "raw" / "models")  # at the first need
 
     def maps_of(panorama: str) -> np.ndarray | None:
-        """A panorama's views' depth by the model (MoGe-2), made the first time it is asked."""
+        """A panorama's views' depth by the model (Depth Pro 2), made the first time it is asked."""
         return depth_made.maps(by_id[panorama]) if panorama in by_id else None
 
     def parts_of(panorama: str) -> np.ndarray | None:

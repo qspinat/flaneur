@@ -1,32 +1,40 @@
 """How far each pixel of a panorama's views stands, as a model trained on single pictures sees it
-(MoGe-2), for the points clicked where today's walls say nothing; made live, the first time a
-panorama needs it (0.15 s a view), kept in memory, never on disk.
+(Depth Pro 2), for the points clicked where today's walls say nothing; made live, the first time a
+panorama needs it, kept in memory, never on disk.
 
-Its own metres are no use here: each view is scaled to the walls it sees. Measured on the walls'
-test (a held-out neighbour's view brought through the depth, 81 cases, on building pixels): the
-walls alone 0.387; the walls, else MoGe-2 on what stands (buildings, ground, trees, street
-furniture), 0.441, 80 cases better and none worse (Depth Anything 3: 0.436; Depth Pro: 0.425).
-On what passes (a car, a person) its depth is the thing's, not the street's: the street behind is
-rebuilt from what stands around it (see behind). MoGe-2 runs in half precision at its lowest
-resolution: as good (0.441), ten times faster than at its finest in single precision. Its view
-kept at full size: kept at a quarter, one pixel in three along a facade's edge was off by 10 %.
+Its own metres are no use here: each view is scaled to the walls it sees. Depth Pro 2 replaced
+MoGe-2 (the choice of 09/11) on a known-answer test: a view cut from a panorama whose place is
+known, its camera found again from one neighbour's depth (160 cases): 0.55 m off at the median
+against 1.19 m. Only on what stands (buildings, ground, trees, street furniture): on what passes
+(a car, a person) its depth is the thing's, not the street's, and the street behind is rebuilt
+from what stands around it (see behind). Its view kept at full size: kept at a quarter, one pixel
+in three along a facade's edge was off by 10 %.
 
-MoGe-2 is Microsoft's (MIT), its weights (Ruicheng/moge-2-vitl-normal) fetched once, kept outside
-the repository; loaded in safe mode (weights only)."""
+Depth Pro 2 is Apple's: its code under Apple's sample-code licence, its weights under Apple's
+machine-learning research licence. They are fetched once, pinned by SHA-256, kept outside the
+repository with the other models and loaded as tensors only."""
 
 import functools
 import sys
 import threading
 from collections import OrderedDict
 from collections.abc import Callable
+from pathlib import Path
 
 import cv2
 import numpy as np
 
 from flaneur import behind, facades, match, segment
+from flaneur.sources import pinned_file
 
-MODEL = "Ruicheng/moge-2-vitl-normal"
-LEVEL = 0  # MoGe-2's resolution level: its lowest, as good here as its finest
+MODEL = "depthpro2-h"
+WEIGHTS_URL = "https://ml-site.cdn-apple.com/models/depth-pro-2/"
+WEIGHTS = {  # file name → SHA-256, of every file Depth Pro 2 loads
+    "depthpro2-h-eivtm5w7m5.pt": "ae39cfb7b08539f84db4a1e550761716adffb570d5c9ac3aa43a84a818340a2a",
+    "depthpro2-fov-ew55zg4kq7.pt": (
+        "37fd480f30883879bfed412716fc26e6f5fdd1dbc22fe7a3e37fa659a0a817c4"
+    ),
+}
 NEAR_M = 30.0  # a wall this near scales a view (farther, its own depth is less sure)
 FAR_M = 150.0  # scaled, farther than this: the sky (models put it hundreds of metres off)
 SCALED_ON = 40  # cells across each view where the walls are cast, for its scale
@@ -184,18 +192,21 @@ def _along(side: int) -> np.ndarray:
 
 class Depthmaps:
     """The distance along each pixel of a panorama's views (views × side × side), made live by
-    the model (`estimate`: a view, BGR, to its depth along the axis; MoGe-2 by default, loaded the
-    first time, `lock` held while it runs) and kept in memory for the last few panoramas. A model
-    that fails (not fetched, memory short) is said once and not asked again: the walls alone."""
+    the model (`estimate`: a view, BGR, to its depth along the axis; Depth Pro 2 by default, its
+    weights pinned in `folder`, loaded the first time, `lock` held while it runs) and kept in
+    memory for the last few panoramas. A model that fails (not fetched, memory short) is said once
+    and not asked again: the walls alone."""
 
     def __init__(
         self,
         lock: threading.Lock,
         estimate: Callable[[np.ndarray], np.ndarray] | None = None,
         side: int = match.VIEW_SIDE,
+        folder: Path | None = None,
     ):
         self.lock, self.side = lock, side
-        self.estimate = estimate or self._moge
+        self.folder = folder
+        self.estimate = estimate or self._dp2
         self.loaded = None
         self.broken: Exception | None = None
         self.kept: OrderedDict[str, np.ndarray] = OrderedDict()  # panorama id: maps
@@ -236,28 +247,33 @@ class Depthmaps:
             self.kept.move_to_end(panorama)
         return found
 
-    def _moge(self, view: np.ndarray) -> np.ndarray:
-        """MoGe-2's depth along the axis of a view (BGR, square), at its size."""
-        if self.loaded is None:
-            if "pycolmap" in sys.modules:  # their OpenMP runtimes abort one process (see match)
-                raise RuntimeError("MoGe-2 et pycolmap ne se chargent pas ensemble")
-            import torch
-            from moge.model.v2 import MoGeModel
-
-            device = "mps" if torch.backends.mps.is_available() else "cpu"
-            half = torch.float16 if device == "mps" else torch.float32
-            model = MoGeModel.from_pretrained(MODEL).to(device).eval().to(half)
-            self.loaded = (model, device, half)
+    def _dp2(self, view: np.ndarray) -> np.ndarray:
+        """Depth Pro 2's depth along the axis of a view (BGR, square), at its size."""
         import torch
 
-        model, device, half = self.loaded
-        image = torch.from_numpy(segment.rgb(view)).permute(2, 0, 1).to(device, half) / 255
+        if self.loaded is None:
+            if self.folder is None:
+                raise RuntimeError("Depth Pro 2 : aucun dossier pour ses poids")
+            if "pycolmap" in sys.modules:  # their OpenMP runtimes abort one process (see match)
+                raise RuntimeError("Depth Pro 2 et pycolmap ne se chargent pas ensemble")
+            for name, digest in WEIGHTS.items():  # pinned, kept with the other models
+                url = WEIGHTS_URL + name
+                pinned_file(
+                    self.folder / name,
+                    digest,
+                    lambda part, url=url: torch.hub.download_url_to_file(url, str(part)),
+                    url,
+                )
+            from depth_pro_2 import create_model_and_transforms
+            from depth_pro_2 import model as dp2
+
+            dp2.CHECKPOINT_DIR = self.folder  # its loader reads them there, never fetches
+            device = "mps" if torch.backends.mps.is_available() else "cpu"
+            # bfloat16 on the graphics chip (as trained), single precision on the CPU
+            self.loaded = create_model_and_transforms(MODEL, device=device)
+        model, transform = self.loaded
         with torch.inference_mode():
             found = model.infer(
-                image,
-                fov_x=match.VIEW_FOV,
-                apply_mask=False,
-                use_fp16=False,
-                resolution_level=LEVEL,
+                transform(segment.rgb(view)), f_px=match.focal(match.VIEW_FOV, view.shape[1])
             )
         return found["depth"].float().cpu().numpy()

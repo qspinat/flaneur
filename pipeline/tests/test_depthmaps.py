@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from flaneur import depthmaps, facades, match, segment
+from flaneur.sources import ModelMissing
 
 SIDE = 32
 VIEWS = len(match.VIEW_HEADINGS)
@@ -116,24 +117,39 @@ def test_an_unreadable_picture_has_no_maps(tmp_path):
     assert maker.maps(missing) is None
 
 
-def test_moge_is_given_a_plain_rgb_view_at_low_resolution():
+def test_depth_pro_2_is_given_a_plain_rgb_view_and_its_focal():
     torch = pytest.importorskip("torch")
     given = {}
 
     class Model:
-        def infer(self, image, **options):
-            given.update(options, shape=tuple(image.shape), dtype=image.dtype)
-            return {"depth": torch.full(image.shape[-2:], 7.0)}
+        def infer(self, image, f_px=None):
+            given.update(f_px=f_px, shape=tuple(image.shape))
+            return {"depth": torch.full(image.shape[-2:], 7.0, dtype=torch.bfloat16)}
+
+    def transform(rgb):
+        given["rgb"] = rgb.copy()
+        return torch.from_numpy(rgb).permute(2, 0, 1).float()
 
     maker = depthmaps.Depthmaps(threading.Lock())
-    maker.loaded = (Model(), "cpu", torch.float32)
+    maker.loaded = (Model(), transform)
+    view = np.zeros((8, 8, 3), np.uint8)
+    view[..., 0] = 255  # blue, as OpenCV holds it
 
-    depth = maker._moge(np.zeros((8, 8, 3), np.uint8)[:, ::-1])
+    depth = maker._dp2(view[:, ::-1])
 
-    assert depth.shape == (8, 8) and depth[0, 0] == pytest.approx(7.0)
-    assert given["shape"] == (3, 8, 8) and given["dtype"] == torch.float32
-    assert given["fov_x"] == match.VIEW_FOV and given["resolution_level"] == depthmaps.LEVEL
-    assert given["apply_mask"] is False
+    assert depth.shape == (8, 8) and depth.dtype == np.float32 and depth[0, 0] == 7.0
+    assert given["shape"] == (3, 8, 8)
+    assert given["rgb"][0, 0].tolist() == [0, 0, 255]  # blue, in RGB
+    assert given["f_px"] == pytest.approx(match.focal(match.VIEW_FOV, 8))
+
+
+def test_depth_pro_2_s_weights_missing_offline_are_refused_by_name(tmp_path, monkeypatch):
+    pytest.importorskip("torch")
+    monkeypatch.setenv("FLANEUR_MODELS_OFFLINE", "1")
+    maker = depthmaps.Depthmaps(threading.Lock(), folder=tmp_path)
+
+    with pytest.raises(ModelMissing, match="depthpro2-h"):
+        maker._dp2(np.zeros((8, 8, 3), np.uint8))
 
 
 def test_the_sky_has_no_depth():

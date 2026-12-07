@@ -10,7 +10,7 @@ dependencies = [
     "httpx>=0.28.1",
     "kornia>=0.9.0",
     "lomatch @ git+https://github.com/davnords/LoMa@415caedde23a9ed479172ed174fe4ff7b4514d4b",
-    "moge @ git+https://github.com/microsoft/MoGe@74fbce054ebed49800de42d0ad0e83495065719a",
+    "depth-pro-2 @ git+https://github.com/apple-aiml-research/ml-depth-pro-2@aa389cbb0b74341664ed663a0966c859905cd6c0",
     "onnxruntime>=1.31.1",
     "opencv-python-headless>=5.0.0.93",
     "pillow>=13.0.0",
@@ -22,7 +22,6 @@ dependencies = [
     "torch>=2.15.0",
     "transformers>=5.0",
     "typer>=0.27.3",
-    "utils3d-moge @ git+https://github.com/EasternJournalist/utils3d-moge@62f09d58509485564e24d5d9f6aac9ee9ebc0c37",
 ]
 
 [project.scripts]
@@ -39,18 +38,11 @@ dev = [
 ]
 
 [tool.uv]
-# MoGe's own project file sends torch to a CUDA-only index (Linux, Windows): its sources are not
-# ours to follow; this project declares none of its own
+# a dependency's own sources (an index, a path) are not ours to follow; this project declares none
 no-sources = true
 # the platforms this pipeline runs on: dependencies left out below then drop from every lock
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
-# MoGe's demo and training pieces, never imported to estimate depth: left out (as never needed,
-# not `exclude-dependencies`: that still fetches their git sources to read them)
 override-dependencies = [
-    "gradio; sys_platform == 'never'",
-    "flex-gemm; sys_platform == 'never'",
-    "pipeline; sys_platform == 'never'",
-    "starlette; sys_platform == 'never'",
     # LoMa asks for opencv-python; opencv-python-headless above gives the same cv2 (two would
     # overwrite each other's files)
     "opencv-python; sys_platform == 'never'",

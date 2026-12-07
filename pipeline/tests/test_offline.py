@@ -114,17 +114,12 @@ def test_hugging_face_s_models_missing_fail_offline_without_the_network(tmp_path
         NO_NETWORK
         + """
 import json
-from huggingface_hub import hf_hub_download
 from transformers import AutoImageProcessor
 said = {}
 try:
     AutoImageProcessor.from_pretrained("facebook/mask2former-swin-large-mapillary-vistas-semantic")
 except OSError as error:
     said["mask2former"] = str(error)
-try:
-    hf_hub_download(repo_id="Ruicheng/moge-2-vitl-normal", filename="model.pt")
-except Exception as error:
-    said["moge"] = type(error).__name__
 print(json.dumps(said))
 """
     )
@@ -134,4 +129,3 @@ print(json.dumps(said))
     assert done.returncode == 0, done.stderr
     said = json.loads(done.stdout.strip().splitlines()[-1])
     assert "preprocessor_config.json" in said["mask2former"]
-    assert said["moge"] == "LocalEntryNotFoundError"
