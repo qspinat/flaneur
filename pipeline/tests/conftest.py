@@ -1,7 +1,10 @@
 import json
+from dataclasses import asdict
 from pathlib import Path
 
 import pytest
+
+from flaneur.sources import write_json
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -27,6 +30,12 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
         if isinstance(value, Path | tuple) and (moved := away(value)) != value:
             monkeypatch.setattr(cli, name, moved)
     cli._printed_now.cache_clear()  # for one run: each test its own
+
+
+@pytest.fixture
+def keep_verdicts():
+    """Corrections of panoramas written to a file, by panorama id, as poses.load reads them."""
+    return lambda path, verdicts: write_json(path, {i: asdict(v) for i, v in verdicts.items()})
 
 
 @pytest.fixture

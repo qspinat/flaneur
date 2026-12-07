@@ -113,7 +113,7 @@ REVIEWS = DATA / "overrides" / "reviews.jsonl"
 SIGHTS = DATA / "overrides" / "sights.jsonl"  # the landmarks marked in photos, by hand
 SURVEYED = DATA / "pilot" / "panorama_survey.json"  # volunteers' panoramas set right on the survey
 SURVEYED_FROM = DATA / "pilot" / "panorama_survey_inputs.json"  # what it was made from (releve)
-POSES = DATA / "pilot" / "panorama_poses.json"  # panoramas set right on two surveys (see poses)
+POSES = DATA / "pilot" / "panorama_poses.json"  # stored corrections, none applied (see poses)
 VIEW_STRUCTURE = (  # each panorama's views' pixel classes (see segment), as views are cut now
     DATA / "raw" / "view_structure" / f"{match.VIEW_SIDE}_{match.VIEW_FOV}_{match.VIEW_PITCH}"
 )
@@ -4270,10 +4270,10 @@ PROPOSALS = DATA / "pilot" / "proposals_3d.json"  # each photo proposed in its n
 PROPOSING_M = placing.NEAR_M  # a panorama farther from the photo's place is not tried
 
 
-def _spheres(corrected: bool = True) -> list[match.Panorama]:
+def _spheres() -> list[match.Panorama]:
     """The panoramas where they were taken, levelled, for cutting views (no height needed)."""
     with closing(db.connect(DB_PATH)) as conn:
-        pictures = _lined_up(panoramas.load(conn), corrected)
+        pictures = _lined_up(panoramas.load(conn))
     return _panoramas(pictures, lambda x, y: 0.0)
 
 
@@ -5576,22 +5576,14 @@ def _page_closed(page: int) -> None:
             raise typer.Exit(1)
 
 
-def _paired_homes(spheres: list[match.Panorama], folder: Path) -> list[match.Panorama]:
-    """The panoramas with three pairs or more kept in `folder` under their name as they stand
-    (see _levelled_name: a panorama turned since has others), either way round, by id."""
-    pairs = {frozenset(halves) for _, halves in _pair_halves_in(folder)}
-    made = Counter(name for pair in pairs for name in pair)
-    return sorted((p for p in spheres if made[_levelled_name(p)] >= 3), key=lambda p: p.id)
-
-
-def _within(answers: Path, reach: float, corrected: bool = True) -> list[match.Panorama]:
+def _within(answers: Path, reach: float) -> list[match.Panorama]:
     """The panoramas within `reach` of a photo of the walk, the nearest to one first."""
     with closing(db.connect(DB_PATH)) as conn:
-        places = _placing_answers(answers, corrected)[0]
+        places = _placing_answers(answers)[0]
         spots = np.array([_place_of(me) for me in _walk(conn, places)])
     if not len(spots):
         return []
-    spheres = _spheres(corrected)
+    spheres = _spheres()
     nearest, _ = cKDTree(spots).query([(p.x, p.y) for p in spheres])
     return [spheres[i] for i in np.argsort(nearest) if nearest[i] <= reach]
 
@@ -5725,7 +5717,7 @@ def agree_panoramas() -> None:
     selon agreement.APPLIED (après la mesure E8a du plan) : appliquer l'accord donne de nouveaux
     angles aux panoramas tournés, qui refont leurs caches (masques par `flaneur segmenter`,
     paires et murs par `flaneur murs`), et périme les places de `match` qui les emploient (son
-    contrôle repasse). Un panorama du graphe recalé ou remis à niveau depuis (relevé, recaler,
+    contrôle repasse). Un panorama du graphe recalé ou remis à niveau depuis (relevé,
     level) fait lire tous les panoramas sans l'accord (dit une fois) jusqu'à relancer
     `flaneur murs` puis `flaneur accorder` ; un panorama arrivé depuis reste non tourné, les
     autres gardent leur rotation, jusqu'à relancer `flaneur accorder` une fois ses paires faites
@@ -5790,9 +5782,6 @@ def segment_panoramas(answers: Path = PLACINGS, page: int = 8772) -> None:
     segmenter = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=True)
     reach = queueing.NEAR_M + depth.NEAR_M[1]
     reached = _within(answers, reach)
-    if poses.APPLIED != "none":  # recaler judges them as COLMAP left them: its masks too
-        names = {_levelled_name(p) for p in reached}
-        reached += [p for p in _within(answers, reach, False) if _levelled_name(p) not in names]
     if not reached:
         typer.echo("aucune photo, ou aucun panorama à portée : rien à faire")
         return
@@ -5802,108 +5791,6 @@ def segment_panoramas(answers: Path = PLACINGS, page: int = 8772) -> None:
 
 
 LIDAR_MNS = DATA / "raw" / "lidar_mns"  # IGN's LiDAR HD surface model, patches around panoramas
-
-
-def _used_by_matching(
-    walk: list[export.WalkPhoto], near_by: list[match.Panorama]
-) -> list[match.Panorama]:
-    """The panoramas `match` compares the walk's photos with (see _to_match, _compared_with),
-    those of more photos first."""
-    used = Counter(p for me in _to_match(walk) for p in _compared_with(near_by, _place_of(me)))
-    return sorted(used, key=lambda p: (-used[p], p.id))
-
-
-@app.command("recaler")
-def set_panoramas_right(
-    only: Annotated[list[str] | None, typer.Argument(help="préfixes de panoramas")] = None,
-    again: Annotated[bool, typer.Option(help="rejuger ceux déjà jugés tels qu'ils sont")] = False,
-    photos: Annotated[
-        bool, typer.Option(help="ceux que `match` compare aux photos, les plus employés d'abord")
-    ] = False,
-    page: Annotated[int, typer.Option(help="le port de la page pour placer")] = 8772,
-) -> None:
-    """Recale sur le plan les panoramas nommés (préfixes), ou (--photos) ceux que `match`
-    compare aux photos de la balade (leurs paires faites au besoin), sinon ceux dont les paires
-    sont déjà faites (sans en faire d'autres) : la forme entière de leurs détails de bâti
-    cherchée sur les façades de la BD TOPO, à toute rotation et tout décalage, comme le fait
-    l'œil ; une correction n'est gardée que si elle dépasse l'écart des deux relevés et que les
-    contours du LiDAR HD de l'IGN la confirment (les détails à moins de 4 m d'eux, et pas plus
-    loin qu'avant ; voir poses). Les panoramas sont jugés tels que COLMAP les a laissés (le
-    reste les lit corrigés, selon poses.APPLIED : appliquer des corrections périme les places de
-    `match`, fait repasser son contrôle, et les panoramas tournés refont leurs caches) ; chaque
-    verdict est gardé au fur et à mesure (POSES), avec où était le panorama et la règle qui l'a
-    donné : un panorama déjà jugé là, par la règle d'aujourd'hui, n'est pas rejugé (sauf
-    --again). Un panorama dont un voisin n'est pas segmenté est laissé (`flaneur segmenter`
-    d'abord). Refusé pendant que la page pour placer tourne : le modèle et elle ne tiennent pas
-    ensemble en mémoire."""
-    if only and photos:
-        raise typer.BadParameter("des préfixes, ou --photos : pas les deux")
-    if only or photos:  # pairs made as needed: the matcher wakes
-        _page_closed(page)
-    spheres, segments = _placing_world(corrected=False)  # as COLMAP left them
-    with closing(db.connect(DB_PATH)) as conn:
-        fixed = _fixed_by_colmap(panoramas.load(conn), register.load(FIXES))
-        walk = export.photos(conn, DATA / "pilot", REVIEWS) if photos else []
-    made_only = False  # their pairs made as needed, unless taken for having them on disk
-    if only:
-        homes = [p for p in spheres if any(p.id.startswith(o) for o in only)]
-    elif photos:  # chosen where match will compare them (corrected), judged as COLMAP left them
-        by_id = {p.id: p for p in spheres}
-        homes = [by_id[p.id] for p in _used_by_matching(walk, _spheres()) if p.id in by_id]
-        if not homes:
-            typer.echo("aucune photo exportée à portée d'un panorama : rien à juger")
-            return
-        typer.echo(f"{len(homes)} panoramas que `match` compare aux photos, à juger")
-    else:  # those whose pairs are on disk (three or more)
-        homes, made_only = _paired_homes(spheres, PAIR_MATCHES), True
-    views = functools.cache(lambda: _views(kept=8))  # the matcher, only if a pair must be made
-    scenes = _Scenes(
-        spheres, fixed, views, threading.Lock(), segments, WALLS, seen=_seeing(make=False)
-    )
-    masks = segment.Segmenter(VIEW_STRUCTURE, threading.Lock(), _levelled_name, make=False)
-    verdicts = poses.load(POSES)
-    with httpx.Client() as client:
-        for home in homes:
-            placed = poses.at(home.x, home.y, home.azimuth)
-            if not again and (kept := verdicts.get(home.id)) and poses.still(kept, placed):
-                continue  # judged as it stands
-            neighbours = depth.candidates(home, spheres, fixed)
-            if not all(masks.kept(p) for p in [home, *neighbours]):
-                typer.echo(f"{home.id[:8]} : un voisin pas segmenté, laissé (`flaneur segmenter`)")
-                continue
-            details = scenes.details(home, neighbours, made_only=made_only)
-            origin = np.array([home.x, home.y, home.z])
-            try:
-                found = poses.judge(
-                    details,
-                    origin,
-                    home.z - PANORAMA_HEIGHT_M,
-                    segments(home.x, home.y),
-                    LIDAR_MNS,
-                    client,
-                )
-            except (httpx.HTTPError, ValueError) as error:  # this one left: the others go on
-                typer.echo(f"{home.id[:8]} : laissé ({error})", err=True)
-                continue
-            verdicts[home.id] = replace(found, placed=placed)
-            poses.save(POSES, verdicts)
-            said = f"corrigé {found.correction}" if found.correction else "laissé"
-            how = "COLMAP" if home.id in fixed else "emprunté"
-            typer.echo(f"{home.id[:8]} ({how}) : {said} — BD TOPO {found.bdtopo}")
-    where = placings.where(spheres)
-    standing = poses.to_apply(verdicts, where, "all")  # judged where COLMAP still puts them
-    judged = len(
-        poses.still_standing(verdicts, where)
-    )  # by the rule of now, where COLMAP puts them
-    typer.echo(
-        f"{len(standing)} panorama(s) corrigé(s) sur {judged} jugés par la règle d'aujourd'hui"
-    )
-    applied = len(poses.to_apply(verdicts, where, poses.APPLIED))
-    typer.echo(
-        f"appliquées ({poses.APPLIED}) : {applied}"
-        if poses.APPLIED != "none"
-        else "mesurées, pas encore appliquées (poses.APPLIED)"
-    )
 
 
 @app.command("parallaxe")
