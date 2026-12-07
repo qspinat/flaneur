@@ -18,7 +18,7 @@ os.environ["FLANEUR_DATA"], os.environ["FLANEUR_WEB_DATA"] = (
     str(_AWAY / "site"),
 )
 
-from flaneur.sources import write_json  # noqa: E402
+from flaneur.sources import MODELS_OFFLINE, write_json  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -57,11 +57,13 @@ def _away_from_the_pipeline_s_data(tmp_path, monkeypatch):
             for key, value in list(vars(module).items()):
                 if (moved := away(value)) is not value:
                     monkeypatch.setattr(module, key, moved)
-                if callable(getattr(value, "cache_clear", None)) and str(
-                    getattr(value, "__module__", "")
-                ).startswith("flaneur"):
+                if callable(getattr(value, "cache_clear", None)) and (
+                    getattr(value, "__module__", None) == name  # cleared where it is made
+                ):
                     value.cache_clear()
-    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: None)  # no real token
+    monkeypatch.setattr(cli, "load_dotenv", lambda *args, **kwargs: None)  # no real token:
+    monkeypatch.delenv("PARIS_MUSEES_TOKEN", raising=False)  # nor one from the shell
+    monkeypatch.delenv(MODELS_OFFLINE, raising=False)
 
 
 @pytest.fixture
