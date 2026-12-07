@@ -165,16 +165,9 @@ def holds(kept: Agreement, pictures: list[Picture]) -> bool:
     panorama come since stands unturned, the others keep their turns, until `flaneur accorder`
     runs again (after `flaneur murs` has made its pairs)."""
     now = {p.id: stance(p) for p in pictures if p.id in kept.stood}
-    return kept.setup == setup() and all(
+    return kept.setup == versions.AGREEMENT and all(
         poses.stands(kept.stood[i], stood) for i, stood in now.items()
     )
-
-
-def setup() -> str:
-    """How corrections are now computed (versions.AGREEMENT); corrections computed otherwise no
-    longer hold (see holds). Which pairs are on disk is not: `flaneur accorder` reads them
-    again when run."""
-    return versions.AGREEMENT
 
 
 def save(path: Path, kept: Agreement) -> None:

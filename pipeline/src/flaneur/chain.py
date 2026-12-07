@@ -1,4 +1,5 @@
-"""Old photos placed by old photos already placed: chaining, round after round.
+"""Old photos placed by old photos already placed: one photo from its anchors, and the store
+of what was found (the rounds and their check: chaining.py).
 
 A photo B that today's panoramas alone cannot place is matched with the old photos placed
 near it (its anchors), which share far more with it than today does. An anchor A gives B

@@ -8,7 +8,7 @@ import pytest
 from scipy.spatial.transform import Rotation
 from shapely.geometry import Point
 
-from flaneur import agreement, depth, match
+from flaneur import agreement, depth, match, versions
 from flaneur.gazetteer import to_degrees
 from flaneur.panoramax import Picture
 
@@ -137,7 +137,7 @@ TURN = (0.0, 0.0, 1.0)
 def _kept(p: Picture, *held: Picture) -> agreement.Agreement:
     """`p`'s correction, solved with `held` (the survey's) in the graph, as they stand."""
     stood = {q.id: agreement.stance(q) for q in (p, *held)}
-    return agreement.Agreement(agreement.setup(), {p.id: TURN}, stood)
+    return agreement.Agreement(versions.AGREEMENT, {p.id: TURN}, stood)
 
 
 def test_a_correction_turns_its_panorama():

@@ -77,7 +77,8 @@ LIDAR_MNS = RAW / "lidar_mns"  # IGN's LiDAR HD surface model, patches around pa
 # photos looked at for landmarks: their image's hash, and the references' as used (looked at
 # again when either changes)
 PROPOSED = RAW / "proposed.json"
-REFERENCES = OVERRIDES / "landmark_refs.jsonl"  # today's pictures of the landmarks,
-REFERENCE_PICTURES = RAW / "landmark_refs"  # boxed by the user (see proposals)
+# today's pictures of the landmarks, boxed by the user (see proposals): the boxes, the pictures
+REFERENCES = OVERRIDES / "landmark_refs.jsonl"
+REFERENCE_PICTURES = RAW / "landmark_refs"
 ANSWER_FILES = (ANCHORS, PLACINGS, SIGHTS, REVIEWS, PRINT_ANSWERS)  # what the light update reads
 REFRESH_LOCK = PILOT / ".mise-a-jour.lock"  # one light update at a time

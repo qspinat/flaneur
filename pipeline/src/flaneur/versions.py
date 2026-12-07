@@ -13,12 +13,13 @@ data written in the code (the areas, the landmarks, LoMa's revision) is pinned b
 says which version to raise when it changes."""
 
 MATCH = "8375b595089efd8d"  # match, buildings, landmarks: every camera found and checked
-WALLS = (1, "6531cfc60ced1252")  # facades, depth, segment, cli's _Scenes: the walls fitted
+# facades, depth, segment, cli's _Scenes: the walls fitted (a format number, then the version)
+WALLS_FITTED = (1, "6531cfc60ced1252")
 REGISTERING = "567e86a29bb2fffc"  # bridging, registration, placed: a photo laid in its panorama
 PRINTS = "f7b92c519835a586"  # prints, bridging, registration, match; cli's _plate_cuts,
 # _framings, _plate_of, _points_in, _print_in, _fit_on_plate and what they call (_own,
 # _read_pair, _direct_agreeing…), PRINTS_FORMAT: the prints fitted (tirages)
-PROPOSALS = "743c646d3c36a504"  # print_proposals, prints, registration, match; cli's
+PRINT_PROPOSALS = "743c646d3c36a504"  # print_proposals, prints, registration, match; cli's
 # _proposal, _unplaced, _Judged, _proposal_limits, propose_prints and those of PRINTS: the
 # prints proposed, and the user's answers to them
 DIRECT = {  # match's views, features, rays and numbers, prints.agreeing_rows and its numbers;

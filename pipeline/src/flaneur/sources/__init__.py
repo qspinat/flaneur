@@ -6,13 +6,14 @@ import json
 import math
 import os
 import secrets
+import statistics
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
 
-import httpx
-import numpy as np
+if TYPE_CHECKING:
+    import httpx
 
 
 def write_atomic(path: Path, write: Callable[[BinaryIO], None]) -> None:
@@ -132,7 +133,7 @@ def write_json(path: Path, data: Any) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False))
 
 
-def download(client: httpx.Client, url: str, path: Path) -> None:
+def download(client: "httpx.Client", url: str, path: Path) -> None:
     """What `url` serves, written into `path` as it comes (followed through redirects)."""
     with client.stream("GET", url, follow_redirects=True) as response:
         response.raise_for_status()
@@ -143,7 +144,7 @@ def download(client: httpx.Client, url: str, path: Path) -> None:
 
 def median(values: list[float]) -> float:
     """The median of `values`, 0 when there are none."""
-    return float(np.median(values)) if values else 0.0
+    return float(statistics.median(values)) if len(values) else 0.0
 
 
 def read_json(path: Path) -> Any:

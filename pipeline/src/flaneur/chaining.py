@@ -1,4 +1,5 @@
-"""Chaining: old photos placed, round after round, from old photos already placed near them
+"""Chaining's rounds and its check (chain.py places one photo from its anchors, and keeps them):
+old photos placed, round after round, from old photos already placed near them
 (their anchors), the chained photo most in doubt set aside and the rounds run again; and the
 chaining's known-answer check (photos placed against today held out, cut, placed again). What
 it works on (the walk, the stores, round 0) is gathered by cli's _Chaining (see Work)."""
@@ -100,7 +101,7 @@ def placed_from(inputs: str, parents: list[chain.Anchor]) -> str:
     return f"{inputs}{CHAINED}{hashlib.sha1(from_.encode()).hexdigest()[:8]}"
 
 
-CHAIN_PASSES = 5  # rounds run again without the chained photo most in doubt, at most this often
+PASSES = 5  # rounds run again without the chained photo most in doubt, at most this often
 
 
 def set_aside() -> dict[tuple[str, str], str]:
@@ -126,10 +127,10 @@ def passes(
     work: Work,
 ) -> tuple[dict[str, dict], dict[str, chain.Anchor], dict[str, Doubt], dict[str, str]]:
     """Chaining whole (see cli's chain_photos): its rounds run again without the chained photo most
-    in doubt, at most CHAIN_PASSES times. The photos chained (their outline not yet
+    in doubt, at most PASSES times. The photos chained (their outline not yet
     measured), all those placed, the doubts left and the photos set aside, with why."""
     set_aside: dict[str, str] = {}
-    for _ in range(CHAIN_PASSES):
+    for _ in range(PASSES):
         results, placed = rounds(work, set(set_aside))
         doubts = inconsistent(work, placed, results)
         chained = {k: why for k, why in doubts.items() if k in results}
@@ -245,8 +246,8 @@ CHECK_FOLDS = 5  # the blocks, in this many sets: one held out at a time
 CHECK_HALVINGS = 12  # a photo held out: its rays halved at most this often
 CHECK_FEWEST_RAYS = 8  # one matching still places from this few: left out of the check
 DECOY_M = (30, 150)  # a decoy: a photo confirmed this far from the one it is given for
-CHAIN_CHECK_LEAST = 10  # photos held out and placed again, for the check to tell anything
-CHAIN_CHECK_WRONG = 0.1  # of them, at most this share off by more than CHECK_M or CHECK_DEG
+CHECK_LEAST = 10  # photos held out and placed again, for the check to tell anything
+CHECK_WRONG = 0.1  # of them, at most this share off by more than CHECK_M or CHECK_DEG
 
 
 def check_fold(x: float, y: float) -> int:
@@ -316,8 +317,8 @@ def check_passed(rows: list[dict]) -> Gate:
     wanting = [
         need
         for met, need in [
-            (len(back) >= CHAIN_CHECK_LEAST, f"au moins {CHAIN_CHECK_LEAST} photos revenues"),
-            (wrong <= CHAIN_CHECK_WRONG * len(back), f"au plus {CHAIN_CHECK_WRONG:.0%} fausses"),
+            (len(back) >= CHECK_LEAST, f"au moins {CHECK_LEAST} photos revenues"),
+            (wrong <= CHECK_WRONG * len(back), f"au plus {CHECK_WRONG:.0%} fausses"),
             (fooled == 0, "aucun leurre pris"),
         ]
         if not met

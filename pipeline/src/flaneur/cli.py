@@ -745,7 +745,7 @@ class _Scenes:
         facades_near = [
             [round(c, 2) for end in s for c in end] for s in self.segments(home.x, home.y)
         ]
-        made = [*versions.WALLS, round(home.x, 2), round(home.y, 2)]
+        made = [*versions.WALLS_FITTED, round(home.x, 2), round(home.y, 2)]
         return _digest([made, panoramas, facades_near])
 
     def _read_or_fit(self, home: match.Panorama, asked: list[match.Panorama]) -> facades.Scene:
@@ -4787,7 +4787,7 @@ def _proposal_made(
     """What a photo's print proposed is made from: each matcher's observation (the `inputs` it
     was made from, none without one), its image, what its plate is cut by and its version."""
     seen = [inputs if observed[m] is not None else None for m in MATCHERS]
-    return _digest([seen, _image(photo_id), cut_by, versions.PROPOSALS])
+    return _digest([seen, _image(photo_id), cut_by, versions.PRINT_PROPOSALS])
 
 
 def _made_by_photo(ids: Iterable[str], scenes: dict[str, str]) -> dict[str, tuple]:
@@ -5268,7 +5268,7 @@ def agree_panoramas() -> None:
     found = agreement.averaged(links, held)
     graph = {i for i, j, _ in links} | {j for i, j, _ in links}
     kept = agreement.Agreement(
-        agreement.setup(),
+        versions.AGREEMENT,
         {i: tuple(map(float, c)) for i, c in found.items()},
         {p.id: agreement.stance(p) for p in levelled if p.id in graph},
     )
@@ -5388,7 +5388,7 @@ def compare_parallax(answers: Annotated[Path | None, ANSWERS_OPTION] = None) -> 
             f"{one['parallax']:.1%} ; la caméra {stood} {one['why']}".rstrip()
         )
     if found:
-        flat, deep = (np.median([f[k] for f in found]) for k in ("flat", "parallax"))
+        flat, deep = (median([f[k] for f in found]) for k in ("flat", "parallax"))
         typer.echo(
             f"{len(found)} photos ({skipped} laissées de côté) : médiane à plat {flat:.1%} "
             f"({flat * 1000:.0f} px sur 1000 de diagonale), en parallaxe {deep:.1%} "

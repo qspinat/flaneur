@@ -113,12 +113,6 @@ def _lean(view: np.ndarray) -> float | None:
     return float(lean[order][np.searchsorted(weight, weight[-1] / 2)])
 
 
-def setup() -> str:
-    """How tilts are now measured (versions.LEVEL): those measured otherwise are measured
-    again."""
-    return versions.LEVEL
-
-
 def kept(path: Path) -> dict[str, list[float] | None]:
     """The tilts kept in `path` (see measure), by panorama id."""
     return read_json(path).get("tilts", {})
@@ -128,7 +122,7 @@ def measure(pictures: dict[str, Path], out: Path) -> dict[str, list[float] | Non
     """The roll and pitch of each panorama's picture (by id; None: not measured, see tilt),
     kept in `out` as they come; those already there, measured the same way, are not
     measured again."""
-    now = setup()
+    now = versions.LEVEL
     was = read_json(out)
     done = was.get("tilts", {}) if was.get("setup") == now else {}
     todo = [(i, path) for i, path in pictures.items() if i not in done]
@@ -184,4 +178,4 @@ def borrowed(
 
 def current(path: Path) -> bool:
     """Whether the tilts kept in `path` were measured as tilts are now (or none are kept)."""
-    return not path.exists() or read_json(path).get("setup") == setup()
+    return not path.exists() or read_json(path).get("setup") == versions.LEVEL

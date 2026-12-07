@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point
 
-from flaneur import level, match
+from flaneur import level, match, versions
 from flaneur.gazetteer import to_degrees
 from flaneur.panoramax import Picture
 
@@ -158,7 +158,7 @@ def test_panoramas_are_measured_again_once_the_way_of_measuring_changed(tmp_path
     out = tmp_path / "tilts.json"
     pictures = {"a": blank, "b": blank}
 
-    out.write_text(json.dumps({"setup": level.setup(), "tilts": {"a": [1.0, 2.0], "b": None}}))
+    out.write_text(json.dumps({"setup": versions.LEVEL, "tilts": {"a": [1.0, 2.0], "b": None}}))
     kept = level.measure(pictures, out)
     out.write_text(json.dumps({"setup": "before", "tilts": {"a": [1.0, 2.0], "b": None}}))
     again = level.measure(pictures, out)
@@ -169,7 +169,7 @@ def test_panoramas_are_measured_again_once_the_way_of_measuring_changed(tmp_path
 
 def test_only_the_panoramas_asked_for_are_told(tmp_path):
     out = tmp_path / "tilts.json"
-    out.write_text(json.dumps({"setup": level.setup(), "tilts": {"a": [1.0, 2.0], "gone": None}}))
+    out.write_text(json.dumps({"setup": versions.LEVEL, "tilts": {"a": [1.0, 2.0], "gone": None}}))
 
     assert level.measure({"a": tmp_path / "a.jpg"}, out) == {"a": [1.0, 2.0]}
 
@@ -187,5 +187,5 @@ def test_tilts_measured_otherwise_are_told_apart(tmp_path):
     out.write_text(json.dumps({"setup": "before", "tilts": {}}))
     assert not level.current(out)
 
-    out.write_text(json.dumps({"setup": level.setup(), "tilts": {}}))
+    out.write_text(json.dumps({"setup": versions.LEVEL, "tilts": {}}))
     assert level.current(out)

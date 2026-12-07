@@ -1,4 +1,6 @@
 import os
+import sys
+from pathlib import Path
 
 from flaneur import cli, nightly, paths
 
@@ -24,3 +26,32 @@ def test_no_real_token_nor_night_reaches_a_test(tmp_path):
 
     assert "PARIS_MUSEES_TOKEN" not in os.environ
     assert not any(name in os.environ for name in nightly.OFFLINE)
+
+
+def test_no_global_of_the_pipeline_is_left_in_the_folders_it_loaded_with(loaded_with):
+    def held(value) -> bool:
+        if isinstance(value, Path):
+            return any(value.is_relative_to(root) for root in loaded_with)
+        if isinstance(value, tuple | list):
+            return any(held(v) for v in value)
+        return isinstance(value, dict) and any(held(v) for v in value.values())
+
+    left = [
+        f"{name}.{key}"
+        for name, module in list(sys.modules.items())
+        if name == "flaneur" or name.startswith("flaneur.")
+        for key, value in vars(module).items()
+        if held(value)
+    ]
+    assert not left
+
+
+def test_paths_are_read_when_used_never_copied():
+    src = Path(paths.__file__).parent
+    copied = [
+        p.name
+        for p in src.rglob("*.py")
+        if p.name != "paths.py" and "from flaneur.paths import" in p.read_text()  # it says why
+    ]
+
+    assert not copied

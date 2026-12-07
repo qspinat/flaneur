@@ -35,6 +35,7 @@ from flaneur import (
     registration,
     segment,
     survey,
+    versions,
 )
 from flaneur.cli import app
 from flaneur.gazetteer import to_degrees
@@ -270,7 +271,9 @@ def test_panoramas_stand_agreed_unless_asked_otherwise(monkeypatch, applied, ask
 def _agreed(here: Picture, rotation: tuple[float, float, float], heading: float = 40.0) -> None:
     """`here` corrected by `rotation`, as accorder keeps it, solved with `here` facing so."""
     stood = {here.id: agreement.stance(replace(here, azimuth=heading))}
-    agreement.save(paths.AGREED, agreement.Agreement(agreement.setup(), {here.id: rotation}, stood))
+    agreement.save(
+        paths.AGREED, agreement.Agreement(versions.AGREEMENT, {here.id: rotation}, stood)
+    )
 
 
 def _said_once(monkeypatch) -> None:
@@ -1934,8 +1937,8 @@ def _other_facades(scenes, again):
 
 
 def _another_version(scenes, again):
-    number, made = cli.versions.WALLS
-    cli.versions.WALLS = (number + 1, made)
+    number, made = cli.versions.WALLS_FITTED
+    cli.versions.WALLS_FITTED = (number + 1, made)
     return scenes
 
 
@@ -1943,7 +1946,7 @@ def _another_version(scenes, again):
 def test_a_mask_a_position_the_facades_or_the_version_changed_refits_them(
     change, monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(cli.versions, "WALLS", cli.versions.WALLS)
+    monkeypatch.setattr(cli.versions, "WALLS_FITTED", cli.versions.WALLS_FITTED)
 
     def again(masks):
         return _scenes(monkeypatch, tmp_path, masks=masks)[1]
@@ -2102,7 +2105,7 @@ def test_the_check_never_sees_walls_fitted_with_or_drawn_from_the_panorama_its_v
 def test_a_photo_s_walls_change_with_the_walls_it_may_meet_not_with_their_code(
     monkeypatch, tmp_path
 ):
-    monkeypatch.setattr(cli.versions, "WALLS", cli.versions.WALLS)
+    monkeypatch.setattr(cli.versions, "WALLS_FITTED", cli.versions.WALLS_FITTED)
 
     def walls(z=0.0):
         _, scenes, _ = _scenes(monkeypatch, tmp_path, z=z, kept=tmp_path / "fitted")
@@ -2110,7 +2113,10 @@ def test_a_photo_s_walls_change_with_the_walls_it_may_meet_not_with_their_code(
         return cli._photo_walls(scenes, scenes.spheres)((0.0, 0.0))
 
     before = walls()
-    cli.versions.WALLS = (cli.versions.WALLS[0] + 1, cli.versions.WALLS[1])  # fitted again, alike
+    cli.versions.WALLS_FITTED = (
+        cli.versions.WALLS_FITTED[0] + 1,
+        cli.versions.WALLS_FITTED[1],
+    )  # fitted again, alike
     same = walls()
     risen = walls(z=5.0)  # the frame of heights moved: the same walls
     wall = facades.Wall((-1.0, 3.0), (1.0, 3.0), None, "drawn")
