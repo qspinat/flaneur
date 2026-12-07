@@ -1,8 +1,11 @@
 import ast
+import functools
 import hashlib
 import importlib
 import importlib.util
 import json
+import re
+import subprocess
 import types
 from importlib import metadata
 from pathlib import Path
@@ -51,7 +54,8 @@ def _is_flaneur(name: str) -> bool:
     return name == "flaneur" or name.startswith("flaneur.")
 
 
-def _imports(name: str) -> set[str]:
+@functools.cache
+def _imports(name: str) -> frozenset[str]:
     """The pipeline's modules `name` imports, anywhere in it."""
     found = set()
     for node in ast.walk(ast.parse(Path(importlib.import_module(name).__file__).read_text())):
@@ -59,7 +63,7 @@ def _imports(name: str) -> set[str]:
             found |= {node.module} | {f"{node.module}.{a.name}" for a in node.names}
         elif isinstance(node, ast.Import):
             found |= {a.name for a in node.names if _is_flaneur(a.name)}
-    return {m for m in found if m != "flaneur" and _is_module(m)}
+    return frozenset(m for m in found if m != "flaneur" and _is_module(m))
 
 
 def _is_module(name: str) -> bool:
@@ -78,7 +82,8 @@ def _reached(start: str) -> set[str]:
     return seen - SKIPPED
 
 
-def _feeding() -> dict[str, set[str]]:
+@functools.cache
+def _feeding() -> dict[str, frozenset[str]]:
     """Every module a versioned step reads (its own, and all they import, however deep), with
     the versions it feeds: those of each covered module that reaches it; a module only cli
     reaches (it runs every step) feeds them all."""
@@ -89,7 +94,7 @@ def _feeding() -> dict[str, set[str]]:
     every = {v for named in versions.COVERS.values() for v in named}
     for name in _reached("flaneur.cli"):  # cli itself included: its numbers feed every step
         feeds.setdefault(name, set(every))
-    return feeds
+    return {name: frozenset(named) for name, named in feeds.items()}
 
 
 class Unknown(Exception):
@@ -231,14 +236,23 @@ def test_the_numbers_of_the_steps_are_those_their_versions_were_set_with():
     assert not said, "\n".join(said)
 
 
-ACKNOWLEDGED = "Versions: unchanged"  # a commit line: the branch changes no step's results
+ACKNOWLEDGED = re.compile(r"^Versions: unchanged\b", re.M)  # a commit line: its own changes
+REPO = PINNED.parents[2]
 
 
 def _git(*args: str) -> str | None:
-    import subprocess
-
-    done = subprocess.run(["git", *args], cwd=PINNED.parent, capture_output=True, text=True)
+    done = subprocess.run(["git", *args], cwd=REPO, capture_output=True, text=True)
     return done.stdout if done.returncode == 0 else None
+
+
+def _commits(base: str) -> list[tuple[str, set[str]]]:
+    """Each commit of the branch: its message, and the files it changed."""
+    log = _git("log", "--format=%x00%B%x01", "--name-only", f"{base}..HEAD") or ""
+    found = []
+    for entry in log.split("\x00")[1:]:
+        message, _, files = entry.partition("\x01")
+        found.append((message, set(files.split())))
+    return found
 
 
 def test_a_branch_changing_what_a_step_reads_raises_its_version_or_says_why_not():
@@ -249,20 +263,28 @@ def test_a_branch_changing_what_a_step_reads_raises_its_version_or_says_why_not(
     before = _git("show", f"{base}:pipeline/src/flaneur/versions.py")
     if before is None:
         pytest.skip("main has no versions yet")
-    if ACKNOWLEDGED in (_git("log", "--format=%B", f"{base}..HEAD") or ""):
+    feeds = _feeding()
+    files = {
+        str(Path(importlib.util.find_spec(m).origin).relative_to(REPO)): m for m in feeds
+    }  # a package by its __init__.py
+    uncommitted = set((_git("diff", "--name-only", "HEAD") or "").split())
+    uncommitted |= set((_git("ls-files", "--others", "--exclude-standard") or "").split())
+    commits = _commits(base)
+    touched = uncommitted | {f for _, changed in commits for f in changed}
+    if not (touched := touched & files.keys()):
         return
+    # a commit saying its changes leave results as they were excuses its own files only
+    said = {f for message, changed in commits if ACKNOWLEDGED.search(message) for f in changed}
+    unsaid = uncommitted | {
+        f for message, changed in commits if not ACKNOWLEDGED.search(message) for f in changed
+    }
     then: dict = {}
     exec(compile(before, "versions.py", "exec"), then)  # the versions as on main
     raised = {k for k, v in vars(versions).items() if k.isupper() and then.get(k, object()) != v}
-    feeds = _feeding()
-    changed = (_git("diff", "--name-only", base) or "").split()  # what is not committed too
     unraised = [
-        f"{name}: raise versions.{' / '.join(sorted(feeds[name]))}, or say '{ACKNOWLEDGED} (why)'"
-        f" in a commit"
-        for path in changed
-        if path.startswith("pipeline/src/flaneur/") and path.endswith(".py")
-        if (name := path.removeprefix("pipeline/src/").removesuffix(".py").replace("/", "."))
-        in feeds
-        and not feeds[name] & raised
+        f"{files[f]}: raise versions.{' / '.join(sorted(feeds[files[f]]))}, or commit it with a"
+        f" line 'Versions: unchanged (why)'"
+        for f in sorted(touched)
+        if (f in unsaid or f not in said) and not feeds[files[f]] & raised
     ]
     assert not unraised, "\n".join(unraised)
