@@ -111,7 +111,6 @@ WEB_MODULES = ROOT / "web" / "node_modules"  # the confirmation page's 360° vie
 SEEDED = DATA / "pilot" / "seeded"
 REVIEWS = DATA / "overrides" / "reviews.jsonl"
 SIGHTS = DATA / "overrides" / "sights.jsonl"  # the landmarks marked in photos, by hand
-CORRECTIONS = DATA / "pilot" / "panorama_corrections.json"  # on the buildings (register): unused
 SURVEYED = DATA / "pilot" / "panorama_survey.json"  # volunteers' panoramas set right on the survey
 SURVEYED_FROM = DATA / "pilot" / "panorama_survey_inputs.json"  # what it was made from (releve)
 POSES = DATA / "pilot" / "panorama_poses.json"  # panoramas set right on two surveys (see poses)
@@ -401,23 +400,9 @@ def find_buildings() -> None:
     )
 
 
-def _world(features: list[dict], area) -> tuple[scene.CameraHeights, Blocks]:
-    """The frame panoramas are lined up and photos situated in: metres Lambert-93, heights
-    above the median ground; the panoramas' camera heights and today's buildings in it."""
-    heights = _heights(features, area)
-    return heights, _blocks(features, heights)
-
-
 def _heights(features: list[dict], area) -> scene.CameraHeights:
     ground = scene.Ground.from_buildings(features, area)
     return scene.CameraHeights(ground, float(np.median(ground.heights)))
-
-
-def _blocks(features: list[dict], heights: scene.CameraHeights) -> Blocks:
-    origin = (0.0, 0.0, heights.origin_z)
-    return Blocks.of(
-        [(b["footprint"], b["base"], b["height"]) for b in scene.buildings_of(features, origin)]
-    )
 
 
 def _panoramas(pictures: list[Picture], heights: scene.CameraHeights) -> list[match.Panorama]:
@@ -952,34 +937,6 @@ def _fixed_by_colmap(pictures: list[Picture], fixes: dict) -> set[str]:
     """The panoramas COLMAP placed itself (`fixes`: register.load(FIXES)), as they are recorded
     now (the others borrow a fix from their run, or stay as recorded: see _placed)."""
     return {p.id for p in pictures if register.still(fixes.get(p.id), p)}
-
-
-@app.command("register")
-def register_panoramas() -> None:
-    """Recale chaque panorama sur les bâtiments d'aujourd'hui par sa ligne des toits
-    (position et cap enregistrés par le téléphone : souvent faux de plusieurs mètres). Plus
-    utilisé pour situer les photos : moins juste que COLMAP et que le GPS (voir register)."""
-    with closing(db.connect(DB_PATH)) as conn:
-        area = placements.area(conn, buildings.MARGIN_M)
-        features = _buildings(area)
-        pictures = panoramas.load(conn)
-    heights, blocks = _world(features, area)
-    with httpx.Client(timeout=60, follow_redirects=True) as client:
-        done = register.correct(
-            pictures,
-            heights,
-            blocks,
-            client,
-            PANORAMAS,
-            CORRECTIONS,
-        )
-    s = register.summary(done, pictures)
-    typer.echo(
-        f"{s['panoramas']} panoramas ; recalés : "
-        f"{s['kept']} (déplacement médian {s['median_shift_m']:.1f} m, rotation "
-        f"{s['median_turn_deg']:.1f}° ; toits sur des contours de force {s['fit_before']:.2f} → "
-        f"{s['fit_after']:.2f}) ; écrit dans {CORRECTIONS}"
-    )
 
 
 @app.command("reconstruct")

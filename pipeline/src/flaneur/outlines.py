@@ -11,7 +11,6 @@ import numpy as np
 
 from flaneur.blocks import Blocks
 from flaneur.match import View, focal, project
-from flaneur.register import CORNER_FROM_M, CORNER_SAMPLES, CORNERS_M
 
 NEAR_PX = 2.5  # an outline this close to an edge of the photo lies on it
 COLUMN_STEP = 2  # the roof line is read every this many columns
@@ -19,6 +18,9 @@ UPRIGHT = 2.0  # an edge is upright where it changes this many times more across
 # the same camera turned, and moved: how well outlines fit a camera that is not the right one
 TURNS_DEG = (-12.0, -6.0, 6.0, 12.0)
 MOVES_M = (-4.0, 4.0)
+CORNERS_M = 60  # corners further away are too thin to tell
+CORNER_FROM_M = 3  # a corner is read from this high above its base (cars hide the bottom)
+CORNER_SAMPLES = 8  # rows read along each corner
 
 
 @dataclass(frozen=True)

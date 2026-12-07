@@ -4,7 +4,6 @@ its panorama (see registration). Answers: "fits" (the proposal accepted), "point
 clicking pairs of points), "far" (no panorama sees it: no 3D view), "skip" (comes back later).
 The last answer on a photo holds, a skip leaving the one before it; the rows before stay."""
 
-from collections import defaultdict
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -286,13 +285,3 @@ def _check_standing(standing: dict, pairs: dict | None) -> None:
 def names(value: Any) -> bool:
     """Whether a value is a list of panoramas' ids."""
     return isinstance(value, list) and all(isinstance(i, str) for i in value)
-
-
-def carried(rows: dict[str, dict]) -> dict[str, list[str]]:
-    """For each old photo, the photos carried from it that the user accepted (answers that
-    hold, `rows`): they stay when it is answered again, judged by eye on their own."""
-    found = defaultdict(list)
-    for photo_id, row in sorted(rows.items()):
-        if row["answer"] in PLACED and row["carried_from"]:
-            found[row["carried_from"]].append(photo_id)
-    return dict(found)
