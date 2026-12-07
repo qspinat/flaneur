@@ -17,7 +17,8 @@
   "APPLIED": "'all'",
   "MOST_TURNED_DEG": "10.0",
   "PULL": "0.01",
-  "SCALE_DEG": "0.5"
+  "SCALE_DEG": "0.5",
+  "averaged.A": "\"sparse.vstack([sparse.kron(incidence, sparse.identity(3), format='csr'), pulled]).tocsr()\""
  },
  "flaneur.behind": {
   "ABOVE": "0.0625",
@@ -74,6 +75,61 @@
   "DECOY_M": "[30, 150]",
   "MERGE_PX": "1.5",
   "PASSES": "5"
+ },
+ "flaneur.cli": {
+  "BREAK_PX": "16",
+  "CARRY_DEG": "2.0",
+  "CARRY_HORIZON": "0.02",
+  "CARRY_M": "1.0",
+  "CHECK_FOV": "60",
+  "CHECK_KEPT": "[0.25, 0.35]",
+  "CHECK_LEAST": "10",
+  "CHECK_SHARE": "0.7",
+  "CONFIRM_WIDTH": "960",
+  "DEPTH_STEP": "4",
+  "DISK": "'disk'",
+  "EARLIEST_YEAR": "1850",
+  "FAR_M": "200",
+  "FRAME_COVER": "0.6",
+  "KEPT_PAIRS": "192",
+  "KEPT_SCENES": "16",
+  "LABEL_BAND": "26",
+  "LINE_SHARE": "0.25",
+  "LOMAG": "'lomag'",
+  "MARKED_TO": "0.015",
+  "MATCHERS": "[['disk', ['DISK', 64, 'view_features', 'raw']], ['lomag', ['LoMa-G', 16, 'view_features_lomag', 'lomag']]]",
+  "MATCH_PANORAMAS": "16",
+  "MATCH_RADIUS_M": "60",
+  "MERGED_M": "0.3",
+  "MIRRORED": "'mirrored'",
+  "NEARER_M": "10.0",
+  "NIGHT_STEPS": "[[['releve'], False], [['segmenter'], True], [['murs', '--masques'], True], [['murs'], True], [['reperes-proposer', '--write', '--au-plus', '60'], True], [['match-check', '--perimes', '--matcher', 'lomag'], True], [['match-check', '--perimes', '--matcher', 'disk'], True], [['match'], True], [['porter'], True], [['tirages-paires'], True], [['tirages'], False], [['propositions'], False], [['chain'], True]]",
+  "NOT_STREET": "'not_street'",
+  "OFFERED": "24",
+  "OUTLINE_COLOUR": "[0, 200, 255]",
+  "PAIRS_SHOWN": "12",
+  "PAIR_SEPARATOR": "'__'",
+  "PLAN_M": "40.0",
+  "PRINTS_FORMAT": "2",
+  "PRINT_SOURCES": "['own_old', 'own_new', 'carried_old_home', 'carried_new_home']",
+  "PROPOSAL": "'proposed'",
+  "PROPOSED_GREY": "12",
+  "PROPOSED_SHARE": "0.03",
+  "PROPOSED_SIDE": "320",
+  "PROPOSING_M": "40",
+  "RAY_FAR_M": "100.0",
+  "RIGHT_DEG": "5.0",
+  "RIGHT_M": "3.0",
+  "SCENE_REACH_M": "65.0",
+  "SHEET_COLUMN": "300",
+  "SHEET_JPEG": "[1, 85, 7, 1118481]",
+  "SHEET_MOST_M": "30",
+  "SHEET_PANORAMAS": "3",
+  "SKY_M": "100000.0",
+  "SOURCES": "[['albert_kahn', None], ['paris_musees', None]]",
+  "SOURCE_SHARE": "0.5",
+  "VIEW_WALLS_M": "10.0",
+  "WRONG_SHARE": "0.05"
  },
  "flaneur.confirming": {
   "FRAMES": "['old', 'today', 'outlines', 'parallax', 'print', 'bare']",
@@ -159,7 +215,8 @@
   "FINGERPRINT_SIDE": "12",
   "MAX_POINTS": "2000",
   "MIN_MATCHES": "200",
-  "NEAR_M": "60"
+  "NEAR_M": "60",
+  "_features.EDGE": "'255'"
  },
  "flaneur.depth": {
   "AIM_MARGIN_DEG": "10.0",
@@ -180,7 +237,8 @@
   "LEVEL": "0",
   "MODEL": "'Ruicheng/moge-2-vitl-normal'",
   "NEAR_M": "30.0",
-  "SCALED_ON": "40"
+  "SCALED_ON": "40",
+  "Filler.FAR_M": "'np.nan'"
  },
  "flaneur.export": {
   "AHEAD_DEG": "25",
@@ -272,6 +330,8 @@
   "SEE": "\"re.compile('\\\\\\\\bVoir\\\\\\\\s*:\\\\\\\\s*(?P<name>[^(.;]+?)\\\\\\\\s*\\\\\\\\((?P<type>[^)]+)\\\\\\\\)')\"",
   "TARGET": "'re.compile(\"\\\\\\\\b(?:Actuellement|Dénommée?|Devenue?)\\\\\\\\s+(?:une\\\\\\\\s+)?(?P<part>partie\\\\\\\\s+(?:de\\\\\\\\s+la\\\\\\\\s+|du\\\\\\\\s+|des\\\\\\\\s+|de\\\\\\\\s+l\\'|de\\\\\\\\s+))?(?:la\\\\\\\\s+|le\\\\\\\\s+|l\\')?(?P<label>(?i:rue|ruelle|boulevard|avenue|place|quai|imp)'",
   "TITLE_TYPES": "['allee', 'avenue', 'barriere', 'boulevard', 'butte', 'carrefour', 'chaussee', 'chemin', 'cite', 'cour', 'cours', 'cul', 'esplanade', 'faubourg', 'galerie', 'impasse', 'jardin', 'marche', 'montee', 'parvis', 'passage', 'passerelle', 'place', 'pont', 'port', 'porte', 'poterne', 'promenade', 'quai', 'rond', 'route', 'rue', 'ruelle', 'sente', 'sentier', 'square', 'terrasse', 'villa', 'voie']",
+  "_TO_DEGREES": "['Transformer.transform', 'proj=pipeline step inv proj=lcc lat_0=46.5 lon_0=3 lat_1=49 lat_2=44 x_0=700000 y_0=6600000 ellps=GRS80 step proj=unitconvert xy_in=rad xy_out=deg']",
+  "_TO_METRES": "['Transformer.transform', 'proj=pipeline step proj=unitconvert xy_in=deg xy_out=rad step proj=lcc lat_0=46.5 lon_0=3 lat_1=49 lat_2=44 x_0=700000 y_0=6600000 ellps=GRS80']",
   "_TYPE": "'(?i:rue|ruelle|boulevard|avenue|place|quai|impasse|passage|pont|carrefour|faubourg|cour|cité|square|villa|allée|chaussée|port|porte|barrière|parvis|rond-point|galerie|marché|cul-de-sac|sentier|chemin(?! de fer)|route|butte|montée|esplanade|jardin|bd\\\\b\\\\.?|av\\\\.)'"
  },
  "flaneur.geocode": {
@@ -378,7 +438,8 @@
   "ZOOM_FOV": "[10.0, 60.0]",
   "ZOOM_FROM": "4",
   "ZOOM_SIDE": "640",
-  "ZOOM_UPPER": "0.6"
+  "ZOOM_UPPER": "0.6",
+  "_Level.SMALL": "'np.array([0.01, 0.01, 0.01, 0.01, 0.5, 0.5])'"
  },
  "flaneur.nightly": {
   "NIGHT_LANDMARKS": "60",
@@ -490,7 +551,8 @@
   "LIDAR": "'https://data.geopf.fr/wms-r/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&STYLES=&LAYERS=IGNF_LIDAR-HD_MNS_ELEVATION.ELEVATIONGRIDCOVERAGE.LAMB93&CRS=EPSG:2154&BBOX={x0},{y0},{x1},{y1}&WIDTH={n}&HEIGHT={n}&FORMAT=image/x-bil;bits=32'",
   "NO_DATA": "-1000.0",
   "RULE": "'2:1.02,4.0,0.75,3.0,4.0,1.5,3.0,20.0,0.5,14.0,0.25,30.0,300'",
-  "STREET_RING_M": "8.0"
+  "STREET_RING_M": "8.0",
+  "surface.NO_DATA": "'np.nan'"
  },
  "flaneur.print_proposals": {
   "FOV_MAX": "110.0",
@@ -598,7 +660,7 @@
   "MIN_POINTS": "2",
   "MIN_SPREAD": "0.1",
   "MIN_STANDING": "6",
-  "ROBUST": "['fit', [], [['robust', True]]]",
+  "ROBUST": "[None, [], [['robust', True]]]",
   "SHIFTED_FROM": "4",
   "SOFT_EDGE": "0.02",
   "STANDING_FOCAL": "[0.2, 5.0]",
@@ -632,7 +694,12 @@
   "STRUCTURE": "['Building', 'Wall', 'Bridge', 'Tunnel']",
   "UNSEEN": "0",
   "_AXES": "['float64', [12, 3, 3], [[[1.0, -0.0, 0.0], [0.0, 0.08715574274765817, -0.9961946980917455], [0.0, 0.9961946980917455, 0.08715574274765817]], [[0.8660254037844387, -0.49999999999999994, 0.0], [0.043577871373829076, 0.07547908730517333, -0.9961946980917457], [0.4980973490458727, 0.862729915662821, 0.08715574274765817]], [[0.5000000000000001, -0.8660254037844386, 0.0], [0.07547908730517332, 0.04357787137382909, -0.9961946980917455], [0.8627299156628209, 0.4980973490458729, 0.08715574274765817]], [[6.123233995736766e-17, -1.0, 0.0], [0.08715574274765817, 5.336750069161486e-18, -0.9961946980917455], [0.9961946980917455, 6.099933241728101e-17, 0.08715574274765817]], [[-0.49999999999999983, -0.8660254037844387, 0.0], [0.07547908730517333, -0.04357787137382907, -0.9961946980917455], [0.862729915662821, -0.4980973490458726, 0.08715574274765817]], [[-0.8660254037844387, -0.49999999999999994, 0.0], [0.043577871373829076, -0.07547908730517333, -0.9961946980917457], [0.4980973490458727, -0.862729915662821, 0.08715574274765817]], [[-1.0, -1.2246467991473532e-16, 0.0], [1.0673500138322972e-17, -0.08715574274765817, -0.9961946980917455], [1.2199866483456202e-16, -0.9961946980917455, 0.08715574274765817]], [[-0.8660254037844386, 0.5000000000000001, 0.0], [-0.04357787137382909, -0.07547908730517332, -0.9961946980917455], [-0.4980973490458729, -0.8627299156628209, 0.08715574274765817]], [[-0.5000000000000004, 0.8660254037844384, 0.0], [-0.0754790873051733, -0.043577871373829125, -0.9961946980917455], [-0.8627299156628206, -0.4980973490458732, 0.08715574274765817]], [[-1.8369701987210297e-16, 1.0, 0.0], [-0.08715574274765817, -1.6010250207484456e-17, -0.9961946980917455], [-0.9961946980917455, -1.82997997251843e-16, 0.08715574274765817]], [[0.5000000000000001, 0.8660254037844386, 0.0], [-0.07547908730517332, 0.04357787137382909, -0.9961946980917455], [-0.8627299156628209, 0.4980973490458729, 0.08715574274765817]], [[0.8660254037844384, 0.5000000000000004, 0.0], [-0.043577871373829125, 0.0754790873051733, -0.9961946980917455], [-0.4980973490458732, 0.8627299156628206, 0.08715574274765817]]]]",
-  "_PART": "[['Banner', <Part.STANDING: 3>], ['Barrier', <Part.STANDING: 3>], ['Bench', <Part.STANDING: 3>], ['Bicycle', <Part.MOVING: 4>], ['Bicyclist', <Part.MOVING: 4>], ['Bike Lane', <Part.GROUND: 2>], ['Bike Rack', <Part.STANDING: 3>], ['Billboard', <Part.STANDING: 3>], ['Bird', <Part.MOVING: 4>], ['Boat', <Part.MOVING: 4>], ['Bridge', <Part.BUILT: 1>], ['Building', <Part.BUILT: 1>], ['Bus', <Part.MOVING: 4>], ['CCTV Camera', <Part.STANDING: 3>], ['Car Mount', <Part.MOVING: 4>], ['Car', <Part.MOVING: 4>], ['Caravan', <Part.MOVING: 4>], ['Catch Basin', <Part.GROUND: 2>], ['Crosswalk - Plain', <Part.GROUND: 2>], ['Curb Cut', <Part.GROUND: 2>], ['Curb', <Part.GROUND: 2>], ['Ego Vehicle', <Part.MOVING: 4>], ['Fence', <Part.STANDING: 3>], ['Fire Hydrant', <Part.STANDING: 3>], ['Ground Animal', <Part.MOVING: 4>], ['Guard Rail', <Part.STANDING: 3>], ['Junction Box', <Part.STANDING: 3>], ['Lane Marking - Crosswalk', <Part.GROUND: 2>], ['Lane Marking - General', <Part.GROUND: 2>], ['Mailbox', <Part.STANDING: 3>], ['Manhole', <Part.GROUND: 2>], ['Motorcycle', <Part.MOVING: 4>], ['Motorcyclist', <Part.MOVING: 4>], ['On Rails', <Part.MOVING: 4>], ['Other Rider', <Part.MOVING: 4>], ['Other Vehicle', <Part.MOVING: 4>], ['Parking', <Part.GROUND: 2>], ['Pedestrian Area', <Part.GROUND: 2>], ['Person', <Part.MOVING: 4>], ['Phone Booth', <Part.STANDING: 3>], ['Pole', <Part.STANDING: 3>], ['Pothole', <Part.GROUND: 2>], ['Rail Track', <Part.GROUND: 2>], ['Road', <Part.GROUND: 2>], ['Sand', <Part.GROUND: 2>], ['Service Lane', <Part.GROUND: 2>], ['Sidewalk', <Part.GROUND: 2>], ['Snow', <Part.GROUND: 2>], ['Street Light', <Part.STANDING: 3>], ['Terrain', <Part.GROUND: 2>], ['Traffic Light', <Part.STANDING: 3>], ['Traffic Sign (Back)', <Part.STANDING: 3>], ['Traffic Sign (Front)', <Part.STANDING: 3>], ['Traffic Sign Frame', <Part.STANDING: 3>], ['Trailer', <Part.MOVING: 4>], ['Trash Can', <Part.STANDING: 3>], ['Truck', <Part.MOVING: 4>], ['Tunnel', <Part.BUILT: 1>], ['Utility Pole', <Part.STANDING: 3>], ['Vegetation', <Part.STANDING: 3>], ['Wall', <Part.BUILT: 1>], ['Water', <Part.GROUND: 2>], ['Wheeled Slow', <Part.MOVING: 4>]]"
+  "_PART": "[['Banner', <Part.STANDING: 3>], ['Barrier', <Part.STANDING: 3>], ['Bench', <Part.STANDING: 3>], ['Bicycle', <Part.MOVING: 4>], ['Bicyclist', <Part.MOVING: 4>], ['Bike Lane', <Part.GROUND: 2>], ['Bike Rack', <Part.STANDING: 3>], ['Billboard', <Part.STANDING: 3>], ['Bird', <Part.MOVING: 4>], ['Boat', <Part.MOVING: 4>], ['Bridge', <Part.BUILT: 1>], ['Building', <Part.BUILT: 1>], ['Bus', <Part.MOVING: 4>], ['CCTV Camera', <Part.STANDING: 3>], ['Car Mount', <Part.MOVING: 4>], ['Car', <Part.MOVING: 4>], ['Caravan', <Part.MOVING: 4>], ['Catch Basin', <Part.GROUND: 2>], ['Crosswalk - Plain', <Part.GROUND: 2>], ['Curb Cut', <Part.GROUND: 2>], ['Curb', <Part.GROUND: 2>], ['Ego Vehicle', <Part.MOVING: 4>], ['Fence', <Part.STANDING: 3>], ['Fire Hydrant', <Part.STANDING: 3>], ['Ground Animal', <Part.MOVING: 4>], ['Guard Rail', <Part.STANDING: 3>], ['Junction Box', <Part.STANDING: 3>], ['Lane Marking - Crosswalk', <Part.GROUND: 2>], ['Lane Marking - General', <Part.GROUND: 2>], ['Mailbox', <Part.STANDING: 3>], ['Manhole', <Part.GROUND: 2>], ['Motorcycle', <Part.MOVING: 4>], ['Motorcyclist', <Part.MOVING: 4>], ['On Rails', <Part.MOVING: 4>], ['Other Rider', <Part.MOVING: 4>], ['Other Vehicle', <Part.MOVING: 4>], ['Parking', <Part.GROUND: 2>], ['Pedestrian Area', <Part.GROUND: 2>], ['Person', <Part.MOVING: 4>], ['Phone Booth', <Part.STANDING: 3>], ['Pole', <Part.STANDING: 3>], ['Pothole', <Part.GROUND: 2>], ['Rail Track', <Part.GROUND: 2>], ['Road', <Part.GROUND: 2>], ['Sand', <Part.GROUND: 2>], ['Service Lane', <Part.GROUND: 2>], ['Sidewalk', <Part.GROUND: 2>], ['Snow', <Part.GROUND: 2>], ['Street Light', <Part.STANDING: 3>], ['Terrain', <Part.GROUND: 2>], ['Traffic Light', <Part.STANDING: 3>], ['Traffic Sign (Back)', <Part.STANDING: 3>], ['Traffic Sign (Front)', <Part.STANDING: 3>], ['Traffic Sign Frame', <Part.STANDING: 3>], ['Trailer', <Part.MOVING: 4>], ['Trash Can', <Part.STANDING: 3>], ['Truck', <Part.MOVING: 4>], ['Tunnel', <Part.BUILT: 1>], ['Utility Pole', <Part.STANDING: 3>], ['Vegetation', <Part.STANDING: 3>], ['Wall', <Part.BUILT: 1>], ['Water', <Part.GROUND: 2>], ['Wheeled Slow', <Part.MOVING: 4>]]",
+  "Part.BUILT": "'1'",
+  "Part.ELSE": "'0'",
+  "Part.GROUND": "'2'",
+  "Part.MOVING": "'4'",
+  "Part.STANDING": "'3'"
  },
  "flaneur.sources": {
   "MODELS_OFFLINE": "'FLANEUR_MODELS_OFFLINE'"
