@@ -26,7 +26,7 @@ import cv2
 import numpy as np
 
 from flaneur import behind, facades, match, segment
-from flaneur.sources import pinned_file
+from flaneur.sources import ModelMissing, pinned_file
 
 MODEL = "depthpro2-h"
 # file name → SHA-256 of the one file loaded (no field-of-view head: each view's focal is known)
@@ -230,6 +230,8 @@ class Depthmaps:
             if found is None and self.broken is None:
                 try:
                     found = np.array([self.estimate(v) * along for v in views], np.float32)
+                except ModelMissing:  # offline and not fetched: the whole step stops
+                    raise
                 except Exception as error:  # the walls alone, said once
                     self.broken = error
                     print(f"profondeur du modèle impossible : {error}", file=sys.stderr)
@@ -247,11 +249,11 @@ class Depthmaps:
 
     def _dp2(self, view: np.ndarray) -> np.ndarray:
         """Depth Pro 2's depth along the axis of a view (BGR, square), at its size."""
+        if "pycolmap" in sys.modules:  # their OpenMP runtimes abort one process (see match)
+            raise RuntimeError("Depth Pro 2 et pycolmap ne se chargent pas ensemble")
         import torch
 
         if self.loaded is None:
-            if "pycolmap" in sys.modules:  # their OpenMP runtimes abort one process (see match)
-                raise RuntimeError("Depth Pro 2 et pycolmap ne se chargent pas ensemble")
             from depth_pro_2 import PRESETS, create_model_and_transforms
 
             url = PRESETS[MODEL].checkpoint_uri

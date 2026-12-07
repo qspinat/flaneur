@@ -1,5 +1,7 @@
 """A model's depth of a panorama's views, scaled to today's walls where they say nothing."""
 
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -147,7 +149,7 @@ def test_depth_pro_2_is_given_a_plain_rgb_view_and_its_focal():
 
 
 def test_depth_pro_2_s_weights_missing_offline_are_refused_by_name(tmp_path, monkeypatch):
-    pytest.importorskip("torch")
+    pytest.importorskip("depth_pro_2")
     monkeypatch.setenv(MODELS_OFFLINE, "1")
     maker = depthmaps.Depthmaps(tmp_path, threading.Lock())
 
@@ -224,3 +226,25 @@ def test_a_model_that_fails_leaves_the_walls_alone_and_is_not_asked_again(tmp_pa
     assert maker.maps(_panorama(tmp_path)) is None
     assert maker.maps(_panorama(tmp_path)) is None
     assert len(calls) == 1
+
+
+def test_depth_pro_2_is_never_loaded_beside_pycolmap_torch_left_unloaded():
+    code = (
+        "import sys, threading; from pathlib import Path\n"
+        "from flaneur import depthmaps\n"
+        "sys.modules['pycolmap'] = object()\n"
+        "maker = depthmaps.Depthmaps(Path('models'), threading.Lock())\n"
+        "try:\n    maker._dp2(None)\nexcept RuntimeError:\n    print('torch' in sys.modules)"
+    )
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert run.stdout.strip() == "False"
+
+
+def test_a_model_missing_offline_stops_the_step_not_one_panorama(tmp_path):
+    def missing(view):
+        raise ModelMissing(tmp_path / "depthpro2-h.pt")
+
+    maker = depthmaps.Depthmaps(Path("models"), threading.Lock(), estimate=missing, side=SIDE)
+
+    with pytest.raises(ModelMissing):
+        maker.maps(_panorama(tmp_path))

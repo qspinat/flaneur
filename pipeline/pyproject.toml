@@ -38,6 +38,9 @@ dev = [
 ]
 
 [tool.uv]
+# a git dependency's own sources (a CUDA-only torch index, a path) are not ours to follow; this
+# project declares none of its own
+no-sources = true
 # the platforms this pipeline runs on: dependencies left out below then drop from every lock
 environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'"]
 override-dependencies = [
