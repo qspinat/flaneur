@@ -4435,7 +4435,14 @@ def _pair_in_world(
     if set(kept[1]) != now:
         named = exact.keys() | now
         both = frozenset((home.id, other.id))
-        known = [f for folder in files for f in folder.get(both, []) if set(f[1]) <= named]
+        known = next(  # in the first folder keeping one, as _today_file
+            (
+                k
+                for folder in files
+                if (k := [f for f in folder.get(both, []) if set(f[1]) <= named])
+            ),
+            [],
+        )
         kept = min(known, key=lambda f: f[1]) if known else kept
     today = _pairs_own(home, other, kept, exact)
     return _in_world(today.a, home.axes), _in_world(today.b, other.axes)

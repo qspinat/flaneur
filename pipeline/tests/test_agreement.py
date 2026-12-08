@@ -226,7 +226,19 @@ def test_corrections_kept_otherwise_are_not_taken_for_an_agreement(tmp_path):
         agreement.load(path)
 
 
-@pytest.mark.parametrize("turn", ["abc", [0.1, 0.2], [0.1, "x", 0.3]])
+@pytest.mark.parametrize(
+    "turn",
+    [
+        "abc",
+        "123",
+        ["1", "2", "3"],
+        [True, False, True],
+        [0.1, 0.2],
+        [0.1, "x", 0.3],
+        [float("nan"), 0, 0],
+        [10**400, 0, 0],
+    ],
+)
 def test_corrections_with_a_turn_not_three_angles_are_not_taken_for_an_agreement(tmp_path, turn):
     path = tmp_path / "agreed.json"
     path.write_text(json.dumps({"setup": "1", "turns": {"v": turn}, "stood": {}}))

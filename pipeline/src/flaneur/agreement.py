@@ -8,6 +8,7 @@ are set right as the walls' are (depth.set_right): a neighbour standing under 2 
 out, which E8a's refit kept (measured: 4 of its 5,361 links; their turns are the same
 otherwise)."""
 
+import math
 from collections.abc import Callable, Set
 from dataclasses import replace
 from pathlib import Path
@@ -176,6 +177,15 @@ def save(path: Path, kept: Agreement) -> None:
     write_json(path, kept._replace(turns=turns, stood=stood)._asdict())
 
 
+def _angles(turn) -> bool:
+    """Whether a turn kept is three finite numbers (degrees), as save writes it."""
+    return (
+        isinstance(turn, list)
+        and len(turn) == 3
+        and all(type(a) in (int, float) and math.isfinite(a) for a in turn)
+    )
+
+
 def load(path: Path) -> Agreement | None:
     """What `save` kept; none if nothing is. ValueError for what is not corrections kept so
     (unreadable, or kept otherwise before)."""
@@ -184,9 +194,8 @@ def load(path: Path) -> Agreement | None:
         return None
     try:
         turns, stood = ({i: tuple(v) for i, v in kept[f].items()} for f in ("turns", "stood"))
-        turns = {i: tuple(map(float, t)) for i, t in turns.items()}
-        if any(len(t) != 3 for t in turns.values()):
+        if not all(map(_angles, kept["turns"].values())):
             raise TypeError("a turn is not three angles")
         return Agreement(str(kept["setup"]), turns, stood)
-    except (KeyError, TypeError, AttributeError, ValueError) as error:
+    except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as error:
         raise ValueError(f"{path}: not corrections kept as now ({error!r})") from error
