@@ -4434,7 +4434,8 @@ def _pair_in_world(
     kept, now = _today_file(home, other, files), {_levelled_name(home), _levelled_name(other)}
     if set(kept[1]) != now:
         named = exact.keys() | now
-        known = [f for f in files[0][frozenset((home.id, other.id))] if set(f[1]) <= named]
+        both = frozenset((home.id, other.id))
+        known = [f for folder in files for f in folder.get(both, []) if set(f[1]) <= named]
         kept = min(known, key=lambda f: f[1]) if known else kept
     today = _pairs_own(home, other, kept, exact)
     return _in_world(today.a, home.axes), _in_world(today.b, other.axes)
@@ -5290,7 +5291,7 @@ def agree_panoramas() -> None:
     # names a pair after its panoramas as they stood, turned by the agreement then in force
     try:  # the last kept, held or not: the names murs gave lately, the caches kept under them
         named = agreement.applied(levelled, agreement.load(paths.AGREED), "all")
-    except (ValueError, TypeError):  # unreadable, or kept otherwise: as levelled
+    except ValueError:  # unreadable, or kept otherwise: as levelled
         named = levelled
     exact = {_levelled_name(p): p.axes for p in _panoramas(named, lambda x, y: 0.0)}
     links = agreement.links(

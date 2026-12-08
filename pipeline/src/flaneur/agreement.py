@@ -184,6 +184,9 @@ def load(path: Path) -> Agreement | None:
         return None
     try:
         turns, stood = ({i: tuple(v) for i, v in kept[f].items()} for f in ("turns", "stood"))
+        turns = {i: tuple(map(float, t)) for i, t in turns.items()}
+        if any(len(t) != 3 for t in turns.values()):
+            raise TypeError("a turn is not three angles")
         return Agreement(str(kept["setup"]), turns, stood)
-    except (KeyError, TypeError, AttributeError) as error:
+    except (KeyError, TypeError, AttributeError, ValueError) as error:
         raise ValueError(f"{path}: not corrections kept as now ({error!r})") from error

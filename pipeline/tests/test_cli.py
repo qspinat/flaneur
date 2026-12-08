@@ -1,5 +1,6 @@
 import functools
 import json
+import os
 import subprocess
 import threading
 from contextlib import closing
@@ -671,7 +672,8 @@ def test_accorder_reads_the_pair_whose_names_it_knows_exactly_before_a_later_one
     older = replace(v, azimuth=v.azimuth + 7.0)  # under names an agreement before gave
     noise = np.random.default_rng(3).normal(size=(2, 400, 3))
     later = pair.with_name(cli._pair_name(cli._levelled_name(s), cli._levelled_name(older)))
-    np.savez(later, a=noise[0], b=noise[1])  # kept since: the latest on disk
+    np.savez(later, a=noise[0], b=noise[1])
+    os.utime(later, (2e9, 2e9))  # kept since: the latest on disk
 
     result = CliRunner().invoke(app, ["accorder"])
 
@@ -693,7 +695,7 @@ def test_accorder_replaces_an_agreement_kept_with_turns_that_are_no_angles(monke
 
 def test_accorder_after_its_version_is_raised_renames_only_what_turns_anew(monkeypatch):
     _accorder_world(monkeypatch)
-    CliRunner().invoke(app, ["accorder"])
+    assert CliRunner().invoke(app, ["accorder"]).exit_code == 0
     kept = agreement.load(paths.AGREED)
     agreement.save(paths.AGREED, kept._replace(setup="old"))  # kept under another version
 
