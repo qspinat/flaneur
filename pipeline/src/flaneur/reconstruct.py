@@ -60,6 +60,12 @@ class Tile:
     members: np.ndarray  # those it is reconstructed with: the core and a margin
 
 
+def _is_sphere(height: int, width: int) -> bool:
+    """Whether a picture is a whole 360° sphere (2:1); a few are cropped at the top or bottom,
+    and reading them as spheres would mean nothing."""
+    return width == 2 * height
+
+
 def tiles(
     points: np.ndarray,
     side: float = TILE_M,
@@ -174,7 +180,7 @@ def usable(pictures: list[Picture], cache_dir: Path) -> list[Picture]:
     for p in pictures:
         try:
             with Image.open(cache_dir / f"{p.id}.jpg") as image:
-                if register.is_sphere(image.height, image.width):
+                if _is_sphere(image.height, image.width):
                     found.append(p)
         except OSError:  # not downloaded, or not a picture: left out
             continue

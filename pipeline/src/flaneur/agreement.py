@@ -162,8 +162,8 @@ def applied(pictures: list[Picture], kept: Agreement | None, taken: poses.Applie
 
 def holds(kept: Agreement, pictures: list[Picture]) -> bool:
     """Whether corrections `kept` still hold: computed as they are now (see setup), and every
-    panorama of the graph they were solved with standing as it stood (see stance; a survey fix,
-    recaler or another tilt makes it other: its pairs, and its neighbours' turns, are other).
+    panorama of the graph they were solved with standing as it stood (see stance; a survey fix
+    or another tilt makes it other: its pairs, and its neighbours' turns, are other).
     A panorama no longer known, or one come since, is not judged, nor are the pairs on disk: a
     panorama come since stands unturned, the others keep their turns, until `flaneur accorder`
     runs again (after `flaneur murs` has made its pairs)."""

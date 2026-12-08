@@ -1129,6 +1129,7 @@ const KEYS = {
 // the full help, behind « ? »: ? closes it (Escape too, the dialog's own), no other key acts while it is open
 $('help-open').addEventListener('click', () => $('help').showModal());
 $('help-close').addEventListener('click', () => $('help').close());
+const HELD_KEYS = ['ArrowRight', 'ArrowLeft', 'n', 'N', ' '];
 const SLIDER_KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'];
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;  // the browser's own (Cmd+2: another tab)
@@ -1140,6 +1141,10 @@ document.addEventListener('keydown', (e) => {
   if (e.target === $('wipe') && SLIDER_KEYS.includes(e.key)) return;  // the slider keeps its own
   const key = KEYS[e.key] || e.key.length !== 1 ? e.key : e.key.toLowerCase();  // N: Shift+N
   const act = (view === STOOD && STOOD_KEYS[key]) || KEYS[key];
+  // held, a key acts once, but those that move, turn or hold Space: an answer moves on, so a
+  // held one would answer unseen (and Enter press the button in focus again)
+  const repeats = HELD_KEYS.includes(key) || (view === STOOD && STOOD_KEYS[key]);
+  if (e.repeat && !repeats && (act || reasonsOpen())) { e.preventDefault(); return; }
   if (key === ' ' && view !== STOOD) {  // today alone while held (on a print: the street bare); no button pressed by it
     document.activeElement?.blur();
     const was = held();

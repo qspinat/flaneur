@@ -243,10 +243,6 @@ def save_locations(conn: sqlite3.Connection, locations: Iterable[dict]) -> int:
     return _save(conn, "locations", LOCATION_COLUMNS, locations)
 
 
-def save_placements(conn: sqlite3.Connection, placements: Iterable[dict]) -> int:
-    return _save(conn, "placements", PLACEMENT_COLUMNS, placements)
-
-
 def save_streets(conn: sqlite3.Connection, streets: Iterable[dict]) -> int:
     return _save(conn, "streets", STREET_COLUMNS, streets)
 

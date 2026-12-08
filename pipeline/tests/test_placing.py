@@ -158,6 +158,22 @@ def test_a_view_of_a_panorama_is_served_as_a_picture(page, one):
     assert cv2.imdecode(np.frombuffer(jpeg, np.uint8), 1).shape == (placing.SHOWN, placing.SHOWN, 3)
 
 
+def test_a_panorama_whose_picture_cannot_be_read_is_refused_saying_so_then_read_again(
+    page, one, tmp_path
+):
+    sources, _ = page
+    picture = tmp_path / "p1.jpg"
+    kept = picture.read_bytes()
+    picture.unlink()
+
+    status, said = one(sources, "GET", "/view/p1?heading=140&pitch=5&fov=75")
+    picture.write_bytes(kept)
+    again, _ = one(sources, "GET", "/view/p1?heading=140&pitch=5&fov=75")
+
+    assert status == 400 and "panorama p1" in said.decode()
+    assert again == 200
+
+
 def test_a_view_is_cut_from_the_panoramas_picture_at_full_size_when_there_is_one(page, one):
     sources, _ = page
     sources.full = lambda panorama: np.zeros((1024, 2048, 3), np.uint8)  # black, unlike its own

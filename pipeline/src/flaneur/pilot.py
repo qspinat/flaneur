@@ -26,7 +26,7 @@ from shapely.ops import unary_union
 
 from flaneur import crop, db, dedup, panoramax
 from flaneur.gazetteer import from_geojson, to_metres
-from flaneur.sources import write_json
+from flaneur.sources import write_atomic, write_json
 
 HALF_SIDE_M = 250  # each area: a 500 m square
 
@@ -116,11 +116,9 @@ def get_image(client: httpx.Client, url: str) -> Image.Image:
 
 
 def save_image(image: Image.Image, path: Path, quality: int) -> None:
-    """Write atomically: an interrupted write never leaves a truncated image."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp" + path.suffix)
-    image.save(tmp, quality=quality)
-    tmp.replace(path)
+    """Write atomically (see write_atomic): never a truncated image, nor two writers' mixed."""
+    kind = Image.registered_extensions()[path.suffix.lower()]
+    write_atomic(path, lambda out: image.save(out, format=kind, quality=quality))
 
 
 def cached_image(client: httpx.Client, url: str, path: Path) -> Image.Image:

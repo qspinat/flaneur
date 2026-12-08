@@ -64,13 +64,15 @@ def test_seconds_are_a_positive_number(tmp_path, seconds):
         placings.record(tmp_path / "p.jsonl", "pm:1", "skip", seconds)
 
 
-def test_accepted_photos_carried_from_a_photo_stay_when_it_is_answered_again(tmp_path):
+def test_a_photo_carried_from_another_keeps_where_it_came_from_when_that_one_is_answered_again(
+    tmp_path,
+):
     path = tmp_path / "placings.jsonl"
     placings.record(path, "pm:1", "fits", 5.0, **SPOT, registration=R)
     placings.record(path, "pm:2", "fits", 5.0, **SPOT, registration=R, carried_from="pm:1")
     placings.record(path, "pm:1", "far", 5.0, **SPOT)  # the photo it came from, answered again
 
-    assert placings.carried(placings.holding(path)) == {"pm:1": ["pm:2"]}
+    assert placings.holding(path)["pm:2"]["carried_from"] == "pm:1"
 
 
 @pytest.mark.parametrize(

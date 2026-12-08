@@ -29,6 +29,7 @@ from flaneur.gazetteer import angle, bearing, to_metres
 from flaneur.pilot import DOWNLOADS_AT_ONCE, cached_image, safe_name, save_image
 from flaneur.sources import cached_json, write_json
 
+SEED_FRAMINGS = "framings.json"  # beside the seeds' images: each Albert-Kahn one's plate, label
 ALBERT_KAHN = "albert_kahn:"  # its plates framed and labelled (see plates)
 DIRECTIONS = ("forward", "back", "left", "right")
 FORWARD_M = (8, 250)
@@ -431,18 +432,33 @@ def write_seeds(
     seeds: list[WalkPhoto], client: httpx.Client, cache_dir: Path, out_dir: Path
 ) -> int:
     """Write the images of photos only seeded, apart from the site's: the one size matching
-    reads, as cropped now, never published; the images of photos no longer seeds removed.
-    Returns how many are there."""
+    reads, as cropped now, never published, and (SEED_FRAMINGS) an Albert-Kahn one's plate and
+    label found as the walk finds them, so that it is framed alike seeded or shown; the images
+    of photos no longer seeds removed. Returns how many are there."""
 
-    def one(me: WalkPhoto) -> bool:
+    def one(me: WalkPhoto) -> dict | bool:
+        """Its framing (an Albert-Kahn one's: as walk.json has it), else whether it was had."""
         try:
-            _save(_framed(me, client, cache_dir), PHOTO_SIDE, out_dir / image_name(me.id))
+            framed = _framed(me, client, cache_dir)
+            _save(framed, PHOTO_SIDE, out_dir / image_name(me.id))
+            if not me.id.startswith(ALBERT_KAHN):
+                return True
+            plate, label = astuple(plates.albert_kahn(framed))
         except (httpx.HTTPError, OSError):
             return False
-        return True
+        return {"id": me.id, "plate": plate, "label": label}
 
     with ThreadPoolExecutor(DOWNLOADS_AT_ONCE) as pool:
-        there = sum(pool.map(one, seeds))
+        written = list(pool.map(one, seeds))
+    path = out_dir / SEED_FRAMINGS
+    before = {p["id"]: p for p in (json.loads(path.read_text()) if path.exists() else [])}
+    framings = [  # one not had this time keeps its own: its image stays
+        found if isinstance(found, dict) else before[me.id]
+        for me, found in zip(seeds, written, strict=True)
+        if isinstance(found, dict) or (not found and me.id in before)
+    ]
+    write_json(path, framings)
+    there = sum(bool(found) for found in written)
     kept = {image_name(me.id) for me in seeds}
     for path in (out_dir / "photos").glob("*"):
         if f"photos/{path.name}" not in kept:
