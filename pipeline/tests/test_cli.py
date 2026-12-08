@@ -660,6 +660,49 @@ def test_accorder_reads_a_pair_kept_under_names_an_earlier_agreement_gave(monkey
     np.testing.assert_allclose(found, [0.3, -0.6, 1.0], atol=0.002)
 
 
+def test_accorder_reads_the_pair_whose_names_it_knows_exactly_before_a_later_one(monkeypatch):
+    pictures, pair = _accorder_world(monkeypatch)
+    s, v = cli._panoramas(pictures, lambda x, y: 2.5)[:2]
+    stood = {p.id: agreement.stance(p) for p in pictures}
+    last = agreement.Agreement("old", {"v": (0.117, 0.204, -0.043)}, stood)
+    agreement.save(paths.AGREED, last)
+    then = cli._panoramas(agreement.applied(pictures, last, "all"), lambda x, y: 2.5)[1]
+    _kept_turned(pair, s, v, s, then)
+    older = replace(v, azimuth=v.azimuth + 7.0)  # under names an agreement before gave
+    noise = np.random.default_rng(3).normal(size=(2, 400, 3))
+    later = pair.with_name(cli._pair_name(cli._levelled_name(s), cli._levelled_name(older)))
+    np.savez(later, a=noise[0], b=noise[1])  # kept since: the latest on disk
+
+    result = CliRunner().invoke(app, ["accorder"])
+
+    assert result.exit_code == 0, result.output
+    found = agreement.load(paths.AGREED).turns["v"]
+    np.testing.assert_allclose(found, [0.3, -0.6, 1.0], atol=0.002)
+
+
+def test_accorder_replaces_an_agreement_kept_with_turns_that_are_no_angles(monkeypatch):
+    pictures, _ = _accorder_world(monkeypatch)
+    stood = {p.id: agreement.stance(p) for p in pictures}
+    agreement.save(paths.AGREED, agreement.Agreement("old", {"v": "abc"}, stood))
+
+    result = CliRunner().invoke(app, ["accorder"])
+
+    assert result.exit_code == 0, result.output
+    np.testing.assert_allclose(agreement.load(paths.AGREED).turns["v"], [0.3, -0.6, 1.0], atol=0.01)
+
+
+def test_accorder_after_its_version_is_raised_renames_only_what_turns_anew(monkeypatch):
+    _accorder_world(monkeypatch)
+    CliRunner().invoke(app, ["accorder"])
+    kept = agreement.load(paths.AGREED)
+    agreement.save(paths.AGREED, kept._replace(setup="old"))  # kept under another version
+
+    again = CliRunner().invoke(app, ["accorder"])
+
+    assert again.exit_code == 0, again.output
+    assert "aucun panorama ne prend de nouveaux angles" in again.output
+
+
 def test_accorder_leaves_out_a_file_not_named_as_a_pair_is(monkeypatch):
     _, pair = _accorder_world(monkeypatch)
     np.savez(pair.with_name("copie__ancienne.npz"), a=np.zeros((1, 3)), b=np.zeros((1, 3)))

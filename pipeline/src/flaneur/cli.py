@@ -4429,8 +4429,14 @@ def _pair_in_world(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Today's matches between two panoramas kept (see _today_file), in the world as they stand:
     read from whatever levelling they were kept under, turned from it to theirs now (see
-    _pairs_own; `exact`: the axes of names known unrounded)."""
-    today = _pairs_own(home, other, _today_file(home, other, files), exact)
+    _pairs_own; `exact`: the axes of names known unrounded): one under their names now, else
+    one whose names `exact` knows, else the latest (see _today_file)."""
+    kept, now = _today_file(home, other, files), {_levelled_name(home), _levelled_name(other)}
+    if set(kept[1]) != now:
+        named = exact.keys() | now
+        known = [f for f in files[0][frozenset((home.id, other.id))] if set(f[1]) <= named]
+        kept = min(known, key=lambda f: f[1]) if known else kept
+    today = _pairs_own(home, other, kept, exact)
     return _in_world(today.a, home.axes), _in_world(today.b, other.axes)
 
 
@@ -5279,15 +5285,13 @@ def agree_panoramas() -> None:
         area = placements.area(conn, buildings.MARGIN_M)
         pictures = panoramas.load(conn)
     levelled = _lined_up(pictures, agreed=False)  # what it wrote is not read back
-    before = _agreement_holding(levelled)  # in force until now
     spheres = _panoramas(levelled, _heights(_buildings(area), area))  # pairs set right in 3D
     files = [_pair_files(paths.PAIR_MATCHES)]  # read only, whatever their levelling: murs
     # names a pair after its panoramas as they stood, turned by the agreement then in force
-    try:
-        last = agreement.load(paths.AGREED)  # held or not: the names murs gave lately
-        named = agreement.applied(levelled, last, "all")
-    except ValueError:  # unreadable, or kept otherwise: names read back from themselves
-        named = []
+    try:  # the last kept, held or not: the names murs gave lately, the caches kept under them
+        named = agreement.applied(levelled, agreement.load(paths.AGREED), "all")
+    except (ValueError, TypeError):  # unreadable, or kept otherwise: as levelled
+        named = levelled
     exact = {_levelled_name(p): p.axes for p in _panoramas(named, lambda x, y: 0.0)}
     links = agreement.links(
         pictures,
@@ -5311,7 +5315,7 @@ def agree_panoramas() -> None:
     )
     names = [
         {s.id: _levelled_name(s) for s in _panoramas(turned, lambda x, y: 0.0)}
-        for turned in (agreement.applied(levelled, k, "all") for k in (before, kept))
+        for turned in (named, agreement.applied(levelled, kept, "all"))
     ]
     renamed = sum(name != names[0].get(i) for i, name in names[1].items())
     typer.echo(f"  écrit dans {paths.AGREED}")
