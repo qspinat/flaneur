@@ -8,9 +8,6 @@ are set right as the walls' are (depth.set_right): a neighbour standing under 2 
 out, which E8a's refit kept (measured: 4 of its 5,361 links; their turns are the same
 otherwise)."""
 
-import functools
-import hashlib
-import inspect
 from collections.abc import Callable, Set
 from dataclasses import replace
 from pathlib import Path
@@ -21,9 +18,9 @@ from scipy import sparse
 from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 
-from flaneur import depth, match, panoramas, placing, poses, register
+from flaneur import depth, match, panoramas, placing, poses, versions
 from flaneur.panoramax import Picture
-from flaneur.sources import write_json
+from flaneur.sources import read_json, write_json
 
 APPLIED: poses.Applied = "all"  # what cli._levelled takes of these: "all" or "none" (a turn is
 # all there is: no "turns"). "all" chosen 23/11 (E8a, held out by 10-fold cross-validation over
@@ -168,21 +165,9 @@ def holds(kept: Agreement, pictures: list[Picture]) -> bool:
     panorama come since stands unturned, the others keep their turns, until `flaneur accorder`
     runs again (after `flaneur murs` has made its pairs)."""
     now = {p.id: stance(p) for p in pictures if p.id in kept.stood}
-    return kept.setup == setup() and all(
+    return kept.setup == versions.AGREEMENT and all(
         poses.stands(kept.stood[i], stood) for i, stood in now.items()
     )
-
-
-@functools.cache  # the code does not change while a command runs
-def setup() -> str:
-    """How corrections are now computed: the code they come from (how a pair is set right, a
-    link measured, the walk's links gathered and averaged), its terms, and those the walk's
-    links are drawn by (panoramas.links); corrections computed otherwise no longer hold (see
-    holds). Which pairs are on disk is not: `flaneur accorder` reads them again when run."""
-    code = [inspect.getsource(f) for f in (depth.set_right, measured, links, averaged)]
-    terms = (PULL, SCALE_DEG, MOST_TURNED_DEG, depth.LEAST_MATCHES, depth.WIDEST_DEG)
-    terms += (depth.ROBUST_DEG, depth.NEAR_M, panoramas.LINK_M, panoramas.SECTOR_DEG)
-    return hashlib.sha1(repr((code, terms)).encode()).hexdigest()[:8]
 
 
 def save(path: Path, kept: Agreement) -> None:
@@ -194,7 +179,7 @@ def save(path: Path, kept: Agreement) -> None:
 def load(path: Path) -> Agreement | None:
     """What `save` kept; none if nothing is. ValueError for what is not corrections kept so
     (unreadable, or kept otherwise before)."""
-    kept = register.load(path)
+    kept = read_json(path)
     if not kept:
         return None
     try:

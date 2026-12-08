@@ -1,12 +1,11 @@
 """Models kept offline (the night's steps, see sources.models_offline): what would download a
 model refuses instead, naming the file (sources.ModelMissing). Installed once when a command
-starts (cli.main): each route is patched at runtime, when its module is imported, so the
-modules' source is left as it is (match.py and segment.py are part of cache keys).
+starts (cli.main): each route is patched at runtime, when its module is imported.
 
-The routes: torch.hub's downloads (LoMa-G's weights go through sources.pinned_file, which
-refuses too), kornia's for LightGlue's weights (its own, not torch.hub's), match.fetch_models
-(DISK). Hugging Face's models are kept offline by HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE, set
-with the flag (cli.OFFLINE); the segmenter's failing to load then is a ModelMissing too."""
+The routes: torch.hub's downloads, kornia's for LightGlue's weights (its own, not torch.hub's).
+DISK's model and LoMa-G's weights go through sources.pinned_file, which refuses too. Hugging
+Face's models are kept offline by HF_HUB_OFFLINE / TRANSFORMERS_OFFLINE, set
+with the flag (nightly.OFFLINE); the segmenter's failing to load then is a ModelMissing too."""
 
 import importlib.abc
 import importlib.machinery
@@ -27,7 +26,6 @@ def install() -> None:
         return
     _after_import("torch.hub", _torch_hub)
     _after_import("kornia.feature.lightglue", _lightglue)
-    _after_import("flaneur.match", _match)
     _after_import("flaneur.segment", _segment)
 
 
@@ -99,18 +97,6 @@ def _lightglue(module: ModuleType) -> None:
         return load(url, *args, **kwargs)
 
     _patch(module, "load_state_dict_from_url", load_state_dict_from_url)
-
-
-def _match(match: ModuleType) -> None:
-    fetch = match.fetch_models
-
-    def fetch_models(client, folder: Path) -> Path:
-        for name in match.MODELS:
-            if not (folder / name).exists():
-                raise ModelMissing(folder / name)
-        return fetch(client, folder)
-
-    _patch(match, "fetch_models", fetch_models)
 
 
 def _segment(segment: ModuleType) -> None:

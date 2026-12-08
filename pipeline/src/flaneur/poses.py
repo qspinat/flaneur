@@ -15,7 +15,6 @@ the distances to its neighbours that its pairs' depths come from, and its walls 
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, NamedTuple
@@ -24,7 +23,7 @@ import httpx
 import numpy as np
 from scipy import ndimage
 
-from flaneur.sources import write_atomic
+from flaneur.sources import read_json, write_atomic
 
 LEAST_TURN_DEG = 3.0  # with turns only, a turn this large at least (see to_apply)
 ABOVE_STREET_M = 3.0  # LiDAR's surface this far above the street: a building (or a tree)
@@ -154,9 +153,7 @@ def surface(
 
 
 def load(path: Path) -> dict[str, Verdict]:
-    if not path.exists():
-        return {}
-    rows = json.loads(path.read_text())
+    rows = read_json(path)
     return {
         i: Verdict(
             *(_correction(r[k]) for k in ("correction", "bdtopo")),
@@ -200,7 +197,7 @@ def to_apply(
     verdicts: dict[str, Verdict], placed: dict[str, tuple[float, float, float]], applied: Applied
 ) -> dict[str, tuple[float, float, float]]:
     """The fixes (east, north, change of heading: compass degrees, clockwise) that set panoramas
-    right, as register.applied takes them: the corrections by the RULE of now of those still
+    right, as fixing.applied takes them: the corrections by the RULE of now of those still
     `placed` (see at) where they were judged; `applied` (see APPLIED) "turns": the turn only,
     "none": none. A correction turns counter-clockwise on the plan: the heading by its
     opposite."""

@@ -9,7 +9,7 @@ import pytest
 from test_tirages import PHOTO, SIZE, _deg, _image, _registration, _row, _sphere, _uv, _views
 from test_tirages import _world as _tirages_world
 
-from flaneur import chain, cli, match, print_proposals, prints, registration
+from flaneur import chain, cli, match, paths, print_proposals, prints, registration
 
 SCENE = "s"
 SHOWN_IN_3D = cli._shown_in_3d  # as it is, before a world fakes it
@@ -66,7 +66,7 @@ def _at(sphere, n: tuple[int, int], **turned) -> tuple:
 
 
 def _proposed(path=None) -> dict:
-    return json.loads((path or cli.PRINT_PROPOSALS).read_text())
+    return json.loads((path or paths.PRINT_PROPOSALS).read_text())
 
 
 def _rows(path, rows: list[dict]) -> None:
@@ -169,7 +169,9 @@ def _placed_at(x: float, said: list[dict]) -> None:
     inputs = f"{SCENE}:{cli._image(PHOTO)}"
     camera = {"x": x, "y": 0.0, "heading": 90.0}
     whole = {**camera, "fov": 60.0, "horizon": 0.5, "above_street": 2.4}
-    cli.write_json(cli.MATCHES, {PHOTO: {"inputs": inputs, **camera, "fov": 60.0, "horizon": 0.5}})
+    cli.write_json(
+        paths.MATCHES, {PHOTO: {"inputs": inputs, **camera, "fov": 60.0, "horizon": 0.5}}
+    )
     rows = [
         {
             "photo_id": PHOTO,
@@ -180,7 +182,7 @@ def _placed_at(x: float, said: list[dict]) -> None:
         | ({"reason": row["reason"]} if "reason" in row else {})
         for row in said
     ]
-    _rows(cli.ANCHORS, rows)
+    _rows(paths.ANCHORS, rows)
 
 
 def test_a_photo_said_near_is_proposed_only_within_25_m_of_its_camera(tmp_path, monkeypatch):
@@ -238,13 +240,13 @@ def test_the_proposals_are_kept_as_they_were_when_the_verdicts_cannot_be_read(
     _two(tmp_path, monkeypatch, far=(100.0, 0.0))
     _placed_at(20.0, [{"verdict": "near"}])
     cli.propose_prints()
-    before = cli.PRINT_PROPOSALS.read_text()
-    with cli.ANCHORS.open("a") as anchors:
+    before = paths.PRINT_PROPOSALS.read_text()
+    with paths.ANCHORS.open("a") as anchors:
         anchors.write("{pas du json\n")
 
     cli.propose_prints()
 
-    assert cli.PRINT_PROPOSALS.read_text() == before and '"a"' in before
+    assert paths.PRINT_PROPOSALS.read_text() == before and '"a"' in before
     assert "illisibles" in capsys.readouterr().err
 
 
@@ -252,8 +254,8 @@ def test_answers_and_proposals_written_without_what_they_were_made_from_are_not_
     tmp_path, monkeypatch
 ):
     _two(tmp_path, monkeypatch)
-    _rows(cli.PRINT_ANSWERS, [{"photo_id": PHOTO, "answer": "no", "panorama": "b"}])
-    cli.write_json(cli.PRINT_PROPOSALS, {PHOTO: {"panorama": "a"}})
+    _rows(paths.PRINT_ANSWERS, [{"photo_id": PHOTO, "answer": "no", "panorama": "b"}])
+    cli.write_json(paths.PRINT_PROPOSALS, {PHOTO: {"panorama": "a"}})
 
     cli.propose_prints()
 
@@ -278,11 +280,11 @@ def test_a_print_said_no_is_not_proposed_again_until_what_it_is_made_from_change
     cli.propose_prints()
     first = _proposed()[PHOTO]
     no = {"photo_id": PHOTO, "made": first["made"], "answer": "no", "panorama": "b"}
-    _rows(cli.PRINT_ANSWERS, [no])
+    _rows(paths.PRINT_ANSWERS, [no])
 
     cli.propose_prints()
     refused = _proposed()[PHOTO]
-    _rows(cli.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 8}])  # cut otherwise
+    _rows(paths.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 8}])  # cut otherwise
     cli.propose_prints()
 
     assert (first["panorama"], refused["panorama"]) == ("b", "a")
@@ -295,7 +297,7 @@ def test_a_print_said_yes_to_is_kept_as_it_was_while_the_answer_holds(tmp_path, 
     before = _proposed()[PHOTO]
     key = cli.placing.print_key(before["registration"])
     yes = {"photo_id": PHOTO, "made": before["made"], "answer": "yes", "panorama": "b"}
-    _rows(cli.PRINT_ANSWERS, [{**yes, "answer": "no", "print": key}, {**yes, "print": key}])
+    _rows(paths.PRINT_ANSWERS, [{**yes, "answer": "no", "print": key}, {**yes, "print": key}])
     _placed_at(5.0, [{"verdict": "no"}])  # its place said no since: listed still, to take back
 
     cli.propose_prints()
@@ -308,7 +310,7 @@ def test_a_yes_to_another_print_does_not_keep_the_one_proposed_now(tmp_path, mon
     cli.propose_prints()
     made = _proposed()[PHOTO]["made"]
     yes = {"photo_id": PHOTO, "made": made, "answer": "yes", "panorama": "b", "print": ["b", 1.0]}
-    _rows(cli.PRINT_ANSWERS, [yes])
+    _rows(paths.PRINT_ANSWERS, [yes])
     _placed_at(5.0, [{"verdict": "no"}])  # both panoramas refused since
 
     cli.propose_prints()
@@ -320,8 +322,8 @@ def test_the_confirmer_opens_without_prints_when_the_proposals_cannot_be_read(
     tmp_path, monkeypatch, capsys
 ):
     monkeypatch.setattr(cli, "_home_prints", dict)
-    cli.PRINT_PROPOSALS.parent.mkdir(parents=True, exist_ok=True)
-    cli.PRINT_PROPOSALS.write_text("{pas du json")
+    paths.PRINT_PROPOSALS.parent.mkdir(parents=True, exist_ok=True)
+    paths.PRINT_PROPOSALS.write_text("{pas du json")
 
     offered, spheres = cli._prints_shown({"a"}, {"a": "", "b": ""})
 
@@ -360,7 +362,7 @@ def test_a_print_folding_is_not_proposed_and_says_why(tmp_path, monkeypatch):
 
 def test_a_plate_with_too_few_points_has_no_print_proposed(tmp_path, monkeypatch):
     _two(tmp_path, monkeypatch)
-    _rows(cli.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 790}])  # no detail left
+    _rows(paths.PLATE_CUTS, [{"photo_id": PHOTO, "side": "left", "pixels": 790}])  # no detail left
 
     cli.propose_prints()
 
@@ -385,7 +387,7 @@ def test_proposals_are_written_where_asked(tmp_path, monkeypatch):
     cli.propose_prints(sortie=tmp_path / "essai.json")
 
     assert _proposed(tmp_path / "essai.json")[PHOTO]["panorama"] == "b"
-    assert not cli.PRINT_PROPOSALS.exists()
+    assert not paths.PRINT_PROPOSALS.exists()
 
 
 # --- on the confirmation page ------------------------------------------------------------------
@@ -486,7 +488,7 @@ def _said_yes_to_print(tmp_path, monkeypatch) -> dict:
         "answer": "yes",
         "at": "2026-12-06T10:00:00",
     }
-    _rows(cli.PRINT_ANSWERS, [yes])
+    _rows(paths.PRINT_ANSWERS, [yes])
     return row
 
 
@@ -494,8 +496,8 @@ def test_a_print_said_yes_to_places_its_photo_until_a_later_no(tmp_path, monkeyp
     row = _said_yes_to_print(tmp_path, monkeypatch)
 
     placed = cli._placed_photos(write=True)[PHOTO]
-    yes = json.loads(cli.PRINT_ANSWERS.read_text())
-    _rows(cli.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
+    yes = json.loads(paths.PRINT_ANSWERS.read_text())
+    _rows(paths.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
     cli._printed_now.cache_clear()  # the next run
 
     assert (placed.source, placed.registration, placed.flipped) == (
@@ -503,7 +505,7 @@ def test_a_print_said_yes_to_places_its_photo_until_a_later_no(tmp_path, monkeyp
         row["registration"],
         False,
     )
-    assert not cli.PLACINGS.exists()  # never the placing page's answer
+    assert not paths.PLACINGS.exists()  # never the placing page's answer
     assert PHOTO not in cli._placed_photos()  # gone from the 3D walk, its copies with it
 
 
@@ -538,8 +540,8 @@ def test_a_print_said_yes_to_stays_proposed_as_it_was_while_it_places_its_photo(
 
     cli.propose_prints()
     kept, placed = _proposed().get(PHOTO), set(cli._placed_photos())
-    yes = json.loads(cli.PRINT_ANSWERS.read_text())
-    _rows(cli.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
+    yes = json.loads(paths.PRINT_ANSWERS.read_text())
+    _rows(paths.PRINT_ANSWERS, [yes, {**yes, "answer": "no"}])
     cli._printed_now.cache_clear()  # the next run
 
     assert kept == row and PHOTO in placed
@@ -562,7 +564,7 @@ def test_answers_to_prints_that_cannot_be_read_place_nothing_and_say_so(
     tmp_path, monkeypatch, capsys
 ):
     _said_yes_to_print(tmp_path, monkeypatch)
-    with cli.PRINT_ANSWERS.open("a") as answers:
+    with paths.PRINT_ANSWERS.open("a") as answers:
         answers.write('{"photo_id": "pm:1", "ans')  # cut short
 
     assert cli._printed_now() == {} and PHOTO not in cli._placed_photos()
@@ -577,6 +579,6 @@ def test_the_latest_of_a_print_said_yes_to_and_far_on_the_placing_page_holds(
 ):
     _said_yes_to_print(tmp_path, monkeypatch)
     far = {"photo_id": PHOTO, "answer": "far", "lon": 2.35, "lat": 48.85, "heading": None}
-    _rows(cli.PLACINGS, [{**far, "flipped": False, "at": far_at}])
+    _rows(paths.PLACINGS, [{**far, "flipped": False, "at": far_at}])
 
     assert (PHOTO in cli._placed_photos()) == placed_by_print

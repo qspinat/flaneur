@@ -23,7 +23,7 @@ from PIL import Image  # noqa: E402
 
 from flaneur import match  # noqa: E402
 from flaneur.match import KEYPOINTS, Features  # noqa: E402
-from flaneur.sources import pinned_file  # noqa: E402
+from flaneur.sources import ModelRefused, pinned_file  # noqa: E402
 
 WEIGHTS = {  # file name → SHA-256, of every file LoMa-G loads
     "loma_G.pth": "9d925dc9861fb8e52489a1d2d2354780d5d38e34cbe0c6b10830d0ebe6055941",
@@ -40,7 +40,7 @@ def pinned(url: str, folder: Path, map_location=None) -> dict:
     is the one pinned), then loaded only if it is."""
     name = url.rsplit("/", 1)[-1]
     if name not in WEIGHTS:
-        raise RuntimeError(f"poids non épinglés, refusés : {url}")
+        raise ModelRefused(f"poids non épinglés, refusés : {url}")
     path = pinned_file(
         folder / name,
         WEIGHTS[name],

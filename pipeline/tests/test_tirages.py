@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 import pytest
 
-from flaneur import cli, export, match, registration
+from flaneur import cli, export, match, paths, registration
 from flaneur.registration import ViewOf
 
 SIZE = (600, 800)  # the photo's height and width, as exported and as matched
@@ -105,7 +105,7 @@ def _blind() -> list:
 
 
 def _image(seed: int = 0, photo: str = PHOTO) -> None:
-    path = cli.WEB_DATA / export.image_name(photo)
+    path = paths.WEB_DATA / export.image_name(photo)
     path.parent.mkdir(parents=True, exist_ok=True)
     noise = np.random.default_rng(seed).integers(0, 255, (*SIZE, 3), dtype=np.uint8)
     cv2.imwrite(str(path), noise)
@@ -149,7 +149,7 @@ def _world(tmp_path, monkeypatch, spheres, shown, copies=None, seen=None, uv=Non
         }
         for k, c in (copies or {}).items()
     }
-    cli.write_json(cli.CARRIED, carried)
+    cli.write_json(paths.CARRIED, carried)
     _image()
     for sphere in spheres:  # their pictures, for what is drawn in their views
         picture = np.random.default_rng(len(sphere.id)).integers(0, 255, (256, 512, 3), np.uint8)
@@ -163,7 +163,7 @@ def _row(r: registration.Registration, flipped: bool = False) -> dict:
 
 def _paired(home: match.Panorama, copy: match.Panorama, a=None, b=None) -> None:
     """Today's matches between two panoramas kept, under their names as levelled then."""
-    path = cli.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(copy))
+    path = paths.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(copy))
     path.parent.mkdir(parents=True, exist_ok=True)
     unit = np.random.default_rng(5).normal(size=(2, 50, 3))
     unit /= np.linalg.norm(unit, axis=2, keepdims=True)
@@ -177,7 +177,7 @@ def _deg(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 
 def _direct(photo: str, panorama: str, matcher: str) -> dict:
-    with np.load(cli.PRINT_MATCHES / matcher / f"{photo.replace(':', '_')}__{panorama}.npz") as z:
+    with np.load(paths.PRINT_MATCHES / matcher / f"{photo.replace(':', '_')}__{panorama}.npz") as z:
         return {k: z[k] for k in z.files}
 
 
@@ -231,7 +231,7 @@ def test_disk_matches_a_photo_only_where_lomag_keeps_too_few_pairs(tmp_path, mon
     cli.match_prints()
 
     assert loaded == [cli.LOMAG, cli.DISK]
-    assert not (cli.PRINT_MATCHES / cli.DISK / "pm_1__h.npz").exists()
+    assert not (paths.PRINT_MATCHES / cli.DISK / "pm_1__h.npz").exists()
     assert len(_direct(PHOTO, "c", cli.DISK)["keys"]) >= 300
 
 
@@ -250,9 +250,9 @@ def test_today_pairs_missing_are_made_once_a_pair_apart_from_the_walls(
     _image(photo="pm:2")
     turned = cli._levelled_name(_sphere(tmp_path, "o", azimuth=12.5))  # under another levelling
     _paired(home, other)
-    (cli.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(other))).rename(
-        cli.PAIR_MATCHES / cli._pair_name(turned, cli._levelled_name(home))
-    )
+    (
+        paths.PAIR_MATCHES / cli._pair_name(cli._levelled_name(home), cli._levelled_name(other))
+    ).rename(paths.PAIR_MATCHES / cli._pair_name(turned, cli._levelled_name(home)))
     made = []
 
     def matched(a, b, views):
@@ -268,11 +268,11 @@ def test_today_pairs_missing_are_made_once_a_pair_apart_from_the_walls(
 
     assert made == [{"c", "h"}, {"h", "x"}, {"h", "x"}]
     assert "x" in capsys.readouterr().err
-    [path] = cli.PRINT_PAIRS.glob("*.npz")  # beside the walls' pairs, never among them
+    [path] = paths.PRINT_PAIRS.glob("*.npz")  # beside the walls' pairs, never among them
     assert {cli._named(n)[0] for n in cli._pair_halves(path)} == {"c", "h"}
     with np.load(path) as z:
         assert z["a"].shape == (7, 3) and z["a"].dtype == np.float32
-    assert len(list(cli.PAIR_MATCHES.glob("*.npz"))) == 1
+    assert len(list(paths.PAIR_MATCHES.glob("*.npz"))) == 1
 
 
 def test_a_panorama_whose_views_cannot_be_had_keeps_no_direct_match(tmp_path, monkeypatch, capsys):
@@ -284,14 +284,14 @@ def test_a_panorama_whose_views_cannot_be_had_keeps_no_direct_match(tmp_path, mo
     cli.match_prints()  # tried again
 
     assert loaded == [cli.LOMAG, cli.DISK] * 2
-    assert not list(cli.PRINT_MATCHES.rglob("*.npz")) and "h" in capsys.readouterr().err
+    assert not list(paths.PRINT_MATCHES.rglob("*.npz")) and "h" in capsys.readouterr().err
 
 
 # --- tirages ---------------------------------------------------------------------------------
 
 
 def _printed(panorama: str, photo: str = PHOTO) -> dict:
-    return json.loads(cli.PRINTS.read_text())[photo]["panoramas"][panorama]
+    return json.loads(paths.PRINTS.read_text())[photo]["panoramas"][panorama]
 
 
 def _off(row: dict, r: registration.Registration) -> float:
@@ -371,9 +371,9 @@ def test_a_copy_s_print_carries_the_home_s_points_through_today_s_matches(
     )
     _paired(copy, then, a=own_c @ copy.axes, b=own_h @ then.axes)  # the other way round
     if made_for_prints:  # by tirages-paires
-        cli.PRINT_PAIRS.mkdir(parents=True)
-        for path in cli.PAIR_MATCHES.glob("*.npz"):
-            path.rename(cli.PRINT_PAIRS / path.name)
+        paths.PRINT_PAIRS.mkdir(parents=True)
+        for path in paths.PAIR_MATCHES.glob("*.npz"):
+            path.rename(paths.PRINT_PAIRS / path.name)
     cli.match_prints()
 
     cli.fit_prints()
@@ -440,8 +440,8 @@ def test_a_print_is_fitted_again_only_when_what_it_is_made_from_changes(tmp_path
     cli.fit_prints()
     cli.fit_prints()  # nothing changed
     row = {"photo_id": PHOTO, "side": "left", "pixels": 400}  # a mount's edge set by eye
-    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
-    cli.PLATE_CUTS.write_text(json.dumps(row) + "\n")
+    paths.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    paths.PLATE_CUTS.write_text(json.dumps(row) + "\n")
     cli.fit_prints()
 
     assert len(fitted) == 2
@@ -457,14 +457,14 @@ def test_a_copy_no_longer_carried_from_the_answer_that_holds_has_no_print(tmp_pa
     _paired(home, copy)
     cli.match_prints()
     cli.fit_prints()
-    before = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    before = json.loads(paths.PRINTS.read_text())[PHOTO]["panoramas"]
     assert [(p["home"], p["metres"]) for p in before.values()] == [(True, 0.0), (False, 5.0)]
     shown[PHOTO]["registration"]["view"]["heading"] = 141.0  # placed again: carried a night late
 
     cli.fit_prints()
 
     assert set(before) == {"h", "c"} and set(
-        json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+        json.loads(paths.PRINTS.read_text())[PHOTO]["panoramas"]
     ) == {"h"}
 
 
@@ -473,15 +473,6 @@ def test_prints_are_matched_then_fitted_each_night_after_porter():
 
     assert steps.index(("tirages-paires",)) == steps.index(("porter",)) + 1
     assert steps.index(("tirages",)) == steps.index(("tirages-paires",)) + 1
-
-
-def test_the_code_a_print_is_made_by_covers_every_helper_it_calls():
-    fitting, matching = cli._used(*cli.PRINT_FITTING), cli._used(*cli.DIRECT_MATCHING)
-
-    assert {"_plate_cuts", "_plate_of", "_fit_on_plate", "_read_pair", "_own"} <= set(fitting)
-    assert "_direct_agreeing" in fitting
-    assert {"_matched_directly", "_own", "_features"} <= set(matching)
-    assert "fit_prints" not in fitting and "_shown_in_3d" not in fitting  # what it reads aside
 
 
 def _fitting(monkeypatch) -> list:
@@ -500,7 +491,7 @@ def test_a_print_is_fitted_again_when_its_direct_match_is_made_again(tmp_path, m
     cli.match_prints()
     fitted = _fitting(monkeypatch)
     cli.fit_prints()
-    (cli.PRINT_MATCHES / cli.LOMAG / "pm_1__h.npz").unlink()  # lost, matched again alike
+    (paths.PRINT_MATCHES / cli.LOMAG / "pm_1__h.npz").unlink()  # lost, matched again alike
     seen[cli.LOMAG]["h"] = [replace(v, keypoints=v.keypoints + 0.25) for v in views]
     cli.match_prints()
 
@@ -524,16 +515,16 @@ def test_a_photo_that_fails_keeps_its_print_and_none_is_written_when_all_fail(
 
     monkeypatch.setattr(cli, "_plate_of", unread)
     cli.fit_prints()
-    nothing = cli.PRINTS.exists()
+    nothing = paths.PRINTS.exists()
     monkeypatch.setattr(cli, "_plate_of", plate_of)
     cli.fit_prints()
-    kept = cli.PRINTS.read_text()
+    kept = paths.PRINTS.read_text()
     _image(seed=1)  # to fit again
     monkeypatch.setattr(cli, "_plate_of", unread)
 
     cli.fit_prints()
 
-    assert not nothing and cli.PRINTS.read_text() == kept
+    assert not nothing and paths.PRINTS.read_text() == kept
     assert "illisible" in capsys.readouterr().err
 
 
@@ -592,7 +583,7 @@ def test_the_walk_takes_the_prints_still_made_from_what_they_are_made_from(tmp_p
     _image(seed=1)  # cropped otherwise since: until tirages runs again
     stale = cli._prints_holding(shown, spheres, cli._carried(shown, {}), {})
 
-    kept = json.loads(cli.PRINTS.read_text())[PHOTO]
+    kept = json.loads(paths.PRINTS.read_text())[PHOTO]
     assert holding == {PHOTO: {k: kept[k] for k in ("plate", "label", "panoramas")}}
     assert stale == {}
 
@@ -602,13 +593,13 @@ def test_a_print_keeps_its_plate_cut_as_the_scan_is_for_a_flipped_photo_too(tmp_
     at_home = _registration(home)
     seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
     _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home, flipped=True)}, seen=seen)
-    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
-    cli.PLATE_CUTS.write_text(json.dumps({"photo_id": PHOTO, "side": "left", "pixels": 400}))
+    paths.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    paths.PLATE_CUTS.write_text(json.dumps({"photo_id": PHOTO, "side": "left", "pixels": 400}))
     cli.match_prints()
 
     cli.fit_prints()
 
-    kept = json.loads(cli.PRINTS.read_text())[PHOTO]
+    kept = json.loads(paths.PRINTS.read_text())[PHOTO]
     assert (kept["plate"], kept["label"]) == ([0.5, 0.0, 1.0, 1.0], None)  # the scan's right half
     assert kept["panoramas"]["h"]["points"] == 150  # read mirrored: the left half of its points
 
@@ -618,14 +609,14 @@ def test_a_photo_whose_plate_is_cut_to_nothing_has_no_print_and_says_why(tmp_pat
     at_home = _registration(home)
     seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
     _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
-    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    paths.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
     rows = [{"photo_id": PHOTO, "side": s, "pixels": 500} for s in ("left", "right")]
-    cli.PLATE_CUTS.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    paths.PLATE_CUTS.write_text("".join(json.dumps(r) + "\n" for r in rows))
     cli.match_prints()
 
     cli.fit_prints()
 
-    kept = json.loads(cli.PRINTS.read_text())[PHOTO]
+    kept = json.loads(paths.PRINTS.read_text())[PHOTO]
     assert kept["plate"] is None and kept["panoramas"]["h"]["registration"] is None
     assert kept["panoramas"]["h"]["why"]
 
@@ -638,9 +629,9 @@ def test_a_print_kept_in_another_shape_is_stale(tmp_path, monkeypatch):
     _world(tmp_path, monkeypatch, [home], shown, seen=seen)
     cli.match_prints()
     cli.fit_prints()
-    kept = json.loads(cli.PRINTS.read_text())
+    kept = json.loads(paths.PRINTS.read_text())
     old = {PHOTO: {"made": kept[PHOTO]["made"], "panoramas": kept[PHOTO]["panoramas"]}}
-    cli.write_json(cli.PRINTS, old)  # as kept before prints had a plate: the same key
+    cli.write_json(paths.PRINTS, old)  # as kept before prints had a plate: the same key
     monkeypatch.setattr(cli, "PRINTS_FORMAT", cli.PRINTS_FORMAT + 1)
 
     assert cli._prints_holding(shown, {"h": home}, cli._carried(shown, {}), {}) == {}
@@ -661,7 +652,7 @@ def test_a_photo_placed_by_hand_keeps_its_registration_at_home_its_copies_fitted
     cli.fit_prints()
     cli.fit_prints()  # a later night: nothing redone, nothing changed
 
-    kept = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    kept = json.loads(paths.PRINTS.read_text())[PHOTO]["panoramas"]
     assert kept["h"]["registration"] is None and kept["h"]["why"]
     assert _off(kept["c"], there) <= 0.1 and len(fitted) == 2  # the home's proposed, the copy
 
@@ -671,8 +662,8 @@ def test_the_placing_page_draws_a_photo_cut_as_the_walk_will(tmp_path, monkeypat
     at_home = _registration(home)
     seen = {cli.LOMAG: {"h": _views(home, at_home, _uv())}}
     _world(tmp_path, monkeypatch, [home], {PHOTO: _row(at_home)}, seen=seen)
-    cli.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
-    cli.PLATE_CUTS.write_text(json.dumps({"photo_id": PHOTO, "side": "left", "pixels": 400}))
+    paths.PLATE_CUTS.parent.mkdir(parents=True, exist_ok=True)
+    paths.PLATE_CUTS.write_text(json.dumps({"photo_id": PHOTO, "side": "left", "pixels": 400}))
     cli.match_prints()
     cli.fit_prints()
 
@@ -696,7 +687,7 @@ def test_a_photo_placed_by_hand_is_proposed_its_print_where_that_is_drawn_otherw
 
     cli.fit_prints()
 
-    kept = json.loads(cli.PRINTS.read_text())
+    kept = json.loads(paths.PRINTS.read_text())
     far, near = (kept[k]["panoramas"]["h"]["proposed"] for k in (PHOTO, "pm:2"))
     assert kept[PHOTO]["panoramas"]["h"]["registration"] is None  # the walk keeps the hand's
     assert _off({"registration": far["registration"]}, at_home) <= 0.1
@@ -712,7 +703,7 @@ def test_a_print_proposed_is_offered_on_the_placing_page_as_tirages_kept_it(tmp_
     _world(tmp_path, monkeypatch, [home], shown, seen=seen)
     cli.match_prints()
     cli.fit_prints()
-    proposed = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]["h"]["proposed"]
+    proposed = json.loads(paths.PRINTS.read_text())[PHOTO]["panoramas"]["h"]["proposed"]
 
     offered = cli._placing_prints(None)[PHOTO]["print"]
 
@@ -736,7 +727,7 @@ def test_a_proposal_that_fails_leaves_the_copies_fitted(tmp_path, monkeypatch, c
 
     cli.fit_prints()
 
-    kept = json.loads(cli.PRINTS.read_text())[PHOTO]["panoramas"]
+    kept = json.loads(paths.PRINTS.read_text())[PHOTO]["panoramas"]
     assert "proposed" not in kept["h"] and _off(kept["c"], there) <= 0.1
     assert "trop grand" in capsys.readouterr().err
 
@@ -748,8 +739,8 @@ def test_the_placing_page_opens_though_the_prints_cannot_be_read(tmp_path, monke
         [_sphere(tmp_path, "h")],
         {PHOTO: _row(_registration(_sphere(tmp_path, "h")))},
     )
-    cli.PRINTS.parent.mkdir(parents=True, exist_ok=True)
-    cli.PRINTS.write_text("{")  # written wrong
+    paths.PRINTS.parent.mkdir(parents=True, exist_ok=True)
+    paths.PRINTS.write_text("{")  # written wrong
 
     assert cli._placing_prints(None) == {} and capsys.readouterr().err
 

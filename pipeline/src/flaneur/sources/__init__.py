@@ -9,7 +9,10 @@ import secrets
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO
+
+if TYPE_CHECKING:
+    import httpx
 
 
 def write_atomic(path: Path, write: Callable[[BinaryIO], None]) -> None:
@@ -44,11 +47,20 @@ MODELS_OFFLINE = "FLANEUR_MODELS_OFFLINE"  # set (the night's steps): no model i
 
 
 class ModelMissing(RuntimeError):
-    """A model's file missing while models are offline: refused, never downloaded. It fails
-    the whole step, never one panorama or photo (a model missing for one is for all)."""
+    """A model's file missing while models are offline (refused, never downloaded), or a
+    pinned file refused (ModelRefused). It fails the whole step, never one panorama or photo
+    (a model missing for one is for all)."""
 
     def __init__(self, missing: object):
         super().__init__(f"modèle absent, hors ligne ({MODELS_OFFLINE}) : {missing}")
+
+
+class ModelRefused(ModelMissing):
+    """A pinned file (see pinned_file) other than its SHA-256 says: refused, and as a model
+    missing, it fails the whole step."""
+
+    def __init__(self, said: str):
+        RuntimeError.__init__(self, said)
 
 
 def models_offline() -> bool:
@@ -65,9 +77,10 @@ def pinned_file(
     path: Path, digest: str, download: Callable[[Path], None], source: str = ""
 ) -> Path:
     """`path`, fetched once by `download(part)` (from `source`, named if an error) and kept
-    only if its SHA-256 is `digest`; one kept that no longer has it is refused (to delete by
-    hand). Models offline (see models_offline), one missing is refused (ModelMissing): only
-    the night sets it, and what it pins there is a model (LoMa-G's weights)."""
+    only if its SHA-256 is `digest`; one fetched or kept other than that is refused (to delete
+    by hand), failing the whole step (ModelRefused). Models offline (see models_offline), one
+    missing is refused (ModelMissing): only the night sets it, where what is pinned is a model
+    (DISK's, LoMa-G's weights)."""
     if not path.exists():
         if models_offline():
             raise ModelMissing(path)
@@ -76,10 +89,10 @@ def pinned_file(
         download(part)
         if sha256(part) != digest:
             part.unlink()
-            raise RuntimeError(f"{source or path.name} : SHA-256 inattendu, non gardé")
+            raise ModelRefused(f"{source or path.name} : SHA-256 inattendu, non gardé")
         part.replace(path)
     elif sha256(path) != digest:
-        raise RuntimeError(f"{path} : SHA-256 inattendu, refusé (à effacer)")
+        raise ModelRefused(f"{path} : SHA-256 inattendu, refusé (à effacer)")
     return path
 
 
@@ -117,6 +130,27 @@ def rows(path: Path) -> list[dict]:
 
 def write_json(path: Path, data: Any) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False))
+
+
+def download(client: "httpx.Client", url: str, path: Path) -> None:
+    """What `url` serves, written into `path` as it comes (followed through redirects)."""
+    with client.stream("GET", url, follow_redirects=True) as response:
+        response.raise_for_status()
+        with path.open("wb") as out:
+            for chunk in response.iter_bytes():
+                out.write(chunk)
+
+
+def median(values: list[float]) -> float:
+    """The median of `values`, 0 when there are none."""
+    import numpy as np  # here: most readers of sources need no numpy
+
+    return float(np.median(values)) if len(values) else 0.0
+
+
+def read_json(path: Path) -> Any:
+    """A JSON file's content; none there: an empty mapping."""
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def cached_json(path: Path, fetch: Callable[[], Any]) -> Any:

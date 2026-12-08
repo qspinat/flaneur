@@ -1,4 +1,5 @@
-"""Old photos placed by old photos already placed: chaining, round after round.
+"""Old photos placed by old photos already placed: one photo from its anchors, and the store
+of what was found (the rounds and their check: chaining.py).
 
 A photo B that today's panoramas alone cannot place is matched with the old photos placed
 near it (its anchors), which share far more with it than today does. An anchor A gives B
@@ -19,9 +20,9 @@ from pathlib import Path
 
 import numpy as np
 
-from flaneur import match, register
+from flaneur import match
 from flaneur.pilot import safe_name
-from flaneur.sources import write_atomic, write_json
+from flaneur.sources import read_json, write_atomic, write_json
 
 TRANSFER_PX = 0.5  # a detail matched in an anchor is one of its points within this
 CHAIN_M = 80  # a photo is chained to old photos placed this near its caption's place
@@ -182,7 +183,7 @@ class Store:
         )
 
     def points(self, photo_id: str, inputs: str) -> match.Points | None:
-        kept = register.load(self._path("points", photo_id, ".json"))
+        kept = read_json(self._path("points", photo_id, ".json"))
         if kept.get("inputs") != inputs:
             return None
         return match.Points(

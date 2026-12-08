@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from flaneur import cli, match, segment, sources
+from flaneur import match, nightly, segment, sources
 from flaneur.sources import ModelMissing
 
 SRC = Path(sources.__file__).parents[2]
@@ -102,7 +102,7 @@ for fetch in (
 print(said)
 """
     )
-    env = {**cli._offline(), "PYTHONPATH": str(SRC)}
+    env = {**nightly.offline_env(), "PYTHONPATH": str(SRC)}
     done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
 
     assert done.returncode == 0, done.stderr
@@ -128,7 +128,7 @@ except Exception as error:
 print(json.dumps(said))
 """
     )
-    env = {**cli._offline(), "HF_HOME": str(tmp_path / "hf"), "PYTHONPATH": str(SRC)}
+    env = {**nightly.offline_env(), "HF_HOME": str(tmp_path / "hf"), "PYTHONPATH": str(SRC)}
     done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
 
     assert done.returncode == 0, done.stderr

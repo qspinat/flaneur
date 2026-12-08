@@ -23,7 +23,7 @@ import numpy as np
 from shapely.geometry import Point
 
 from flaneur.gazetteer import key, keys, lambert
-from flaneur.sources import pinned_file
+from flaneur.sources import download, pinned_file
 
 DEPOSIT_URL = "https://zenodo.org/records/16994482/files/paper_dhq_2024-v.1.0.1.zip?download=1"
 DEPOSIT_SHA256 = "dec49bbe3961bfaa662bf9ea7dfd5dea0dfd73b60e4134596bf681ed1a5b2f3b"
@@ -85,14 +85,14 @@ class Addresses:
         deposit = pinned_file(
             folder / "soduco_paper_dhq_2024-v1.0.1.zip",
             DEPOSIT_SHA256,
-            lambda part: _download(client, DEPOSIT_URL, part),
+            lambda part: download(client, DEPOSIT_URL, part),
             DEPOSIT_URL,
         )
         ban = max(folder.glob("ban-75-*.csv.gz"), default=None)
         if ban is None:
             ban = folder / f"ban-75-{date.today().isoformat()}.csv.gz"
             part = ban.with_name(f"{ban.name}.part")
-            _download(client, BAN_URL, part)
+            download(client, BAN_URL, part)
             if not readable_ban(part):
                 part.unlink()
                 raise RuntimeError(f"{BAN_URL} : fichier illisible, non gardé")
@@ -151,11 +151,3 @@ def readable_ban(path: Path) -> bool:
     except (OSError, EOFError, UnicodeDecodeError, StopIteration, csv.Error):
         return False
     return BAN_COLUMNS <= set(header)
-
-
-def _download(client: httpx.Client, url: str, path: Path) -> None:
-    with client.stream("GET", url, follow_redirects=True) as response:
-        response.raise_for_status()
-        with path.open("wb") as out:
-            for chunk in response.iter_bytes():
-                out.write(chunk)

@@ -8,7 +8,6 @@ within 2° in 98 % of 3,276 tries, the bearing within 1 m in 97 %; through 1 to 
 85, 81, 76 % within 2° of the survey's own answer. The map (BD TOPO, LiDAR) only checks: fitted
 on its own it agreed with the survey 58 % of the time."""
 
-import json
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
@@ -18,7 +17,7 @@ from typing import NamedTuple
 import numpy as np
 
 from flaneur.poses import Applied
-from flaneur.sources import write_json
+from flaneur.sources import read_json, write_json
 
 PRODUCER = "Immergis pour la Ville de Paris"  # the survey
 APPLIED: Applied = "all"  # what reads panoramas' poses takes of these (cli._placed): "all",
@@ -126,7 +125,7 @@ def crossing(origins: list[np.ndarray], toward: list[np.ndarray]) -> np.ndarray 
 
 
 def fixes(found: dict[str, SetRight], applied: Applied) -> dict[str, tuple[float, float, float]]:
-    """The panoramas to move and turn, as register.applied takes them (east, north, change of
+    """The panoramas to move and turn, as fixing.applied takes them (east, north, change of
     compass heading: clockwise, the turn's opposite): those turned beyond LEAST_TURN_DEG;
     `applied` (see APPLIED) "turns": not moved, "none": none."""
     if applied == "none":
@@ -145,9 +144,7 @@ def save(path: Path, found: dict[str, SetRight], where: dict[str, tuple]) -> Non
 
 def load(path: Path) -> dict[str, tuple[SetRight, tuple]]:
     """What `save` kept: each panorama set right, and where it stood."""
-    if not path.exists():
-        return {}
-    rows = json.loads(path.read_text())
+    rows = read_json(path)
     return {
         i: (
             SetRight(r["turn"], r["shift"] and tuple(r["shift"]), r["hops"], r["references"]),

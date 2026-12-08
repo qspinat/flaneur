@@ -12,7 +12,6 @@ leaning otherwise, on a slanting facade or a ramp, set aside), which are undone,
 left measured again from the views then cut. A picture whose views do not give one lean
 surely enough leans as the pictures taken near it in the same run, if they do (borrowed)."""
 
-import hashlib
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -20,9 +19,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from flaneur import match, register
+from flaneur import match, versions
 from flaneur.panoramax import Picture
-from flaneur.sources import write_json
+from flaneur.sources import median, read_json, write_json
 
 HEADINGS = np.arange(0, 360, 30)  # views all around (degrees from the picture's centre)
 FOV, SIDE = 60.0, 600  # finer than the picture: edges read to a tenth of a degree more
@@ -114,22 +113,18 @@ def _lean(view: np.ndarray) -> float | None:
     return float(lean[order][np.searchsorted(weight, weight[-1] / 2)])
 
 
-def setup() -> str:
-    """How tilts are now measured: those measured otherwise are measured again."""
-    return hashlib.sha1(Path(__file__).read_bytes()).hexdigest()[:8]
-
-
 def kept(path: Path) -> dict[str, list[float] | None]:
     """The tilts kept in `path` (see measure), by panorama id."""
-    return register.load(path).get("tilts", {})
+    return read_json(path).get("tilts", {})
 
 
 def measure(pictures: dict[str, Path], out: Path) -> dict[str, list[float] | None]:
     """The roll and pitch of each panorama's picture (by id; None: not measured, see tilt),
     kept in `out` as they come; those already there, measured the same way, are not
     measured again."""
-    now = setup()
-    done = kept(out) if register.load(out).get("setup") == now else {}
+    now = versions.LEVEL
+    was = read_json(out)
+    done = was.get("tilts", {}) if was.get("setup") == now else {}
     todo = [(i, path) for i, path in pictures.items() if i not in done]
     if todo:
         with ProcessPoolExecutor() as pool:
@@ -153,7 +148,7 @@ def summary(tilts: dict[str, list[float] | None]) -> dict[str, float]:
     return {
         "panoramas": len(tilts),
         "measured": len(leaning),
-        "median_deg": register.median(leaning),
+        "median_deg": median(leaning),
         "p90_deg": float(np.percentile(leaning, 90)) if leaning else 0.0,
     }
 
@@ -183,4 +178,4 @@ def borrowed(
 
 def current(path: Path) -> bool:
     """Whether the tilts kept in `path` were measured as tilts are now (or none are kept)."""
-    return not path.exists() or register.load(path).get("setup") == setup()
+    return not path.exists() or read_json(path).get("setup") == versions.LEVEL

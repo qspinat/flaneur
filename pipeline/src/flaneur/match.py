@@ -3,7 +3,7 @@
 The photo is matched against views cut from the panoramas near its placement (DISK keypoints,
 an ONNX export run by onnxruntime: LightGlue-ONNX, Apache-2.0; LightGlue matching, by kornia
 on PyTorch). A point matched in a panorama's view is cast onto today's buildings from where
-that panorama was taken (lined up by flaneur.register): a point in space. From those points
+that panorama was taken (lined up: see flaneur.fixing): a point in space. From those points
 and where they are in the old photo, its camera is solved: position, heading, width of view
 and horizon. Several panoramas seeing the same facades from different places make it hold;
 where the buildings are gone, little matches and the photo keeps its placement."""
@@ -11,7 +11,8 @@ where the buildings are gone, little matches and the photo keeps its placement."
 import functools
 import heapq
 import sys
-from collections.abc import Callable, Sequence, Set
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence, Set
 from dataclasses import dataclass, field, fields, replace
 from operator import itemgetter
 from pathlib import Path
@@ -24,10 +25,13 @@ import onnxruntime as ort
 
 from flaneur.blocks import MOST_PAIRS
 from flaneur.gazetteer import angle
-from flaneur.sources import write_atomic
+from flaneur.sources import download, pinned_file, write_atomic
 
-MODELS = {
-    "disk.onnx": "https://github.com/fabio-sim/LightGlue-ONNX/releases/download/v1.0.0/disk.onnx",
+MODELS = {  # each with its SHA-256 (the copy every match was made with, downloaded 2026-10-30)
+    "disk.onnx": (
+        "https://github.com/fabio-sim/LightGlue-ONNX/releases/download/v1.0.0/disk.onnx",
+        "f02f18e254bd52d978981c715a4e7961f15afaa23290379b9b357f6745df12c4",
+    ),
 }
 KEYPOINTS = 2048  # the strongest kept, in each picture
 PHOTO_SIDE = 800  # the old photo is matched at this size (longest side)
@@ -72,15 +76,11 @@ MIN_REFINED = 10  # a guess with fewer points agreeing is not refined (6 unknown
 
 
 def fetch_models(client: httpx.Client, folder: Path) -> Path:
-    """The models, downloaded once into `folder`."""
-    for name, url in MODELS.items():
-        path = folder / name
-        if not path.exists():
-            response = client.get(url, follow_redirects=True)
-            response.raise_for_status()
-            folder.mkdir(parents=True, exist_ok=True)
-            path.with_suffix(".tmp").write_bytes(response.content)
-            path.with_suffix(".tmp").replace(path)
+    """The models, downloaded once into `folder`, each kept only with its SHA-256 (see
+    pinned_file)."""
+
+    for name, (url, digest) in MODELS.items():
+        pinned_file(folder / name, digest, lambda part, url=url: download(client, url, part), url)
     return folder
 
 
@@ -585,6 +585,18 @@ class Trace:
     points: int = 0
     candidates: list[Candidate] = field(default_factory=list)
     verdict: str = ""
+
+
+def funnel(rows: Iterable[dict]) -> str:
+    """How many photos stopped at each step, from their traces (as cli's _traced keeps them)."""
+    verdicts = Counter(row["verdict"] for row in rows)
+    return " ; ".join(f"{verdict} {n}" for verdict, n in verdicts.most_common())
+
+
+# The gate before matching real photos: views of panoramas, taken for old photos, found
+# within this of their true camera (median).
+CHECK_M = 1.0
+CHECK_DEG = 2.0
 
 
 # A landmark, marked by hand to a few degrees, tells which way the camera looked, never where
@@ -1096,23 +1108,6 @@ class Found(NamedTuple):
 Depth = Callable[["Panorama", np.ndarray], tuple[np.ndarray, np.ndarray]]
 
 
-def locate(
-    photo: np.ndarray,
-    near: list[Panorama],
-    blocks,
-    views: Views,
-    where: Where,
-    trace: Trace | None = None,
-    origin_z: float = 0.0,
-    depth: Depth | None = None,
-) -> Found:
-    """The camera of an old `photo` (BGR), from the panoramas `near` it, standing `where` it
-    could (`trace` keeps how far it got; `origin_z`, `depth`: see observe)."""
-    trace = Trace() if trace is None else trace
-    seen = observe(photo, near, blocks, views, where, trace, origin_z=origin_z, depth=depth)
-    return place(seen, where, trace)
-
-
 def observe(
     photo: np.ndarray,
     near: list[Panorama],
@@ -1351,10 +1346,9 @@ def _sample(picture: np.ndarray, u: np.ndarray, v: np.ndarray) -> np.ndarray:
 
 
 HIDDEN_M = 0.5  # a spot is seen from a panorama if nothing stands this much before it
-SEES_M = 200  # the walls a camera can meet, for the views of today
+SEES_M = 200  # how far a ray is followed to meet the street (see to_street)
 FIRST_STEP_M = 0.5  # where a ray meets the street: looked for at 0.5, 1, 2, 4… m
 GROUND_ROUNDS = 10  # then narrowed down by halves this many times
-UNSEEN, SKY = -1, -2  # the source of a pixel no panorama sees, and of the sky
 
 
 def real_view(
@@ -1366,7 +1360,7 @@ def real_view(
     return _cut(picture, panorama.axes, directions, size)
 
 
-def _to_street(
+def to_street(
     eye: np.ndarray, ahead: np.ndarray, street_z: Callable[[np.ndarray, np.ndarray], np.ndarray]
 ) -> np.ndarray:
     """How far each ray from `eye` goes before it meets the street (inf: up, or never within
@@ -1397,50 +1391,16 @@ def _to_street(
     return to_street
 
 
-def today_from(
-    view: View,
-    size: tuple[int, int],
-    panoramas: list[tuple[Panorama, np.ndarray]],
-    blocks,
-    street_z: Callable[[np.ndarray, np.ndarray], np.ndarray],
-) -> tuple[np.ndarray, np.ndarray]:
-    """Today's street as the old camera saw it (a picture of `size`, height and width), made
-    from the panoramas around (each with its picture, BGR), and for each pixel which of them
-    gave it. Each pixel's ray ends on today's facades, on the
-    street (its height at any point: `street_z`) or in the sky; of the panoramas that see
-    that spot with nothing before it, the one looking at it most nearly as the camera does
-    gives its colour (`SKY`: the sky, from the first panorama; `UNSEEN`: none sees it)."""
-    h, w = size
-    ahead = rays(pixels_of(size), size, view.fov, view.horizon, view.heading)
-    eye = np.array([view.x, view.y, view.z])
-    points, edge = blocks.near(view.x, view.y, SEES_M).hit(eye, ahead)
-    to_wall = np.where(edge >= 0, np.linalg.norm(points - eye, axis=1), np.inf)
-    to_street = _to_street(eye, ahead, street_z)
-    reach = np.minimum(to_wall, to_street)
-    sky = ~np.isfinite(reach)
-    spot = eye + np.where(sky, 0, reach)[:, None] * ahead
-    best = np.full(len(ahead), np.inf)  # the angle of the panorama chosen so far
-    source = np.where(sky, SKY, UNSEEN)
-    out = np.zeros((len(ahead), 3), np.uint8)
-    # the sky: the same direction from every panorama, taken from the first
-    first_panorama, first_picture = panoramas[0]
-    u, v = _in_panorama(ahead[sky], first_panorama.axes, first_picture.shape[:2])
-    out[sky] = _sample(first_picture, u, v)
-    for k, (panorama, picture) in enumerate(panoramas):
-        origin = np.array([panorama.x, panorama.y, panorama.z])
-        towards = spot - origin
-        distance = np.linalg.norm(towards, axis=1)
-        with np.errstate(invalid="ignore"):  # the sky's spots are the eye itself
-            towards /= distance[:, None]
-            angle = np.arccos(np.clip((towards * ahead).sum(axis=1), -1, 1))
-        could = np.flatnonzero(~sky & (angle < best))  # only where it would do better
-        blocked, met = blocks.near(panorama.x, panorama.y, SEES_M).hit(origin, towards[could])
-        first = np.where(met >= 0, np.linalg.norm(blocked - origin, axis=1), np.inf)
-        seen = could[first >= distance[could] - HIDDEN_M]
-        if not len(seen):
-            continue
-        u, v = _in_panorama(towards[seen], panorama.axes, picture.shape[:2])
-        out[seen] = _sample(picture, u, v)
-        best[seen] = angle[seen]
-        source[seen] = k
-    return out.reshape(h, w, 3), source.reshape(h, w)
+class LoadedWhenNeeded:
+    """A matcher made only when first asked for features or pairs (its model is loaded then):
+    those kept are read without it. `precision`: the made matcher's (lomag.LoMaGMatcher's
+    for LOMAG), which names the folder its pairs are kept in."""
+
+    def __init__(self, precision: str, make: Callable[[], Matcher]) -> None:
+        self.precision, self._matcher = precision, functools.cache(make)
+
+    def features(self, bgr: np.ndarray) -> Features:
+        return self._matcher().features(bgr)
+
+    def match(self, a: Features, b: Features) -> tuple[np.ndarray, np.ndarray]:
+        return self._matcher().match(a, b)
