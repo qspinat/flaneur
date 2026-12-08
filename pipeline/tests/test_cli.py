@@ -633,6 +633,43 @@ def test_accorder_turns_the_volunteers_by_the_pairs_on_disk_alone(monkeypatch):
     assert "1 panorama(s) prennent de nouveaux angles" in result.output  # v: 0.6° of tilt
 
 
+def _kept_turned(pair, s, v, then_s, then_v) -> None:
+    """The world's pair kept again as murs keeps it once `s` and `v` stand as `then_s` and
+    `then_v`: the same pixels, the views cut at their axes, under their names (v's first)."""
+    with np.load(pair) as kept:
+        a, b = kept["a"] @ s.axes.T @ then_s.axes, kept["b"] @ v.axes.T @ then_v.axes
+    pair.unlink()
+    names = (cli._levelled_name(then_v), cli._levelled_name(then_s))
+    np.savez(pair.with_name(cli._pair_name(*names)), a=b, b=a)
+
+
+def test_accorder_reads_a_pair_kept_under_names_an_earlier_agreement_gave(monkeypatch):
+    pictures, pair = _accorder_world(monkeypatch)
+    s, v = cli._panoramas(pictures, lambda x, y: 2.5)[:2]
+    stood = {p.id: agreement.stance(p) for p in pictures}
+    earlier = agreement.Agreement("old", {"v": (0.117, 0.204, -0.043)}, stood)  # names round it
+    agreement.save(paths.AGREED, earlier)  # kept, no longer holding
+    then = cli._panoramas(agreement.applied(pictures, earlier, "all"), lambda x, y: 2.5)[1]
+    _kept_turned(pair, s, v, s, then)
+
+    result = CliRunner().invoke(app, ["accorder"])
+
+    assert result.exit_code == 0, result.output
+    assert "liens mesurés : 1 ;" in result.output
+    found = agreement.load(paths.AGREED).turns["v"]
+    np.testing.assert_allclose(found, [0.3, -0.6, 1.0], atol=0.002)
+
+
+def test_accorder_leaves_out_a_file_not_named_as_a_pair_is(monkeypatch):
+    _, pair = _accorder_world(monkeypatch)
+    np.savez(pair.with_name("copie__ancienne.npz"), a=np.zeros((1, 3)), b=np.zeros((1, 3)))
+
+    result = CliRunner().invoke(app, ["accorder"])
+
+    assert result.exit_code == 0, result.output
+    assert "liens mesurés : 1 ;" in result.output
+
+
 def test_accorder_run_again_on_the_same_pairs_turns_no_panorama_anew(monkeypatch):
     _accorder_world(monkeypatch)
     CliRunner().invoke(app, ["accorder"])
