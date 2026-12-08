@@ -1,5 +1,6 @@
 """Volunteers' panoramas turned to agree with their neighbours, on built scenes."""
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -220,6 +221,36 @@ def test_no_corrections_kept_reads_none(tmp_path):
 def test_corrections_kept_otherwise_are_not_taken_for_an_agreement(tmp_path):
     path = tmp_path / "agreed.json"
     path.write_text('{"setup": "1", "panoramas": {"v": {"rotation": [0, 0, 1]}}}')
+
+    with pytest.raises(ValueError):
+        agreement.load(path)
+
+
+def test_a_turn_not_three_finite_angles_is_not_kept(tmp_path):
+    with pytest.raises(ValueError):
+        agreement.save(
+            tmp_path / "agreed.json", agreement.Agreement("1", {"v": (np.nan, 0, 0)}, {})
+        )
+
+    assert not (tmp_path / "agreed.json").exists()
+
+
+@pytest.mark.parametrize(
+    "turn",
+    [
+        "abc",
+        "123",
+        ["1", "2", "3"],
+        [True, False, True],
+        [0.1, 0.2],
+        [0.1, "x", 0.3],
+        [float("nan"), 0, 0],
+        [10**400, 0, 0],
+    ],
+)
+def test_corrections_with_a_turn_not_three_angles_are_not_taken_for_an_agreement(tmp_path, turn):
+    path = tmp_path / "agreed.json"
+    path.write_text(json.dumps({"setup": "1", "turns": {"v": turn}, "stood": {}}))
 
     with pytest.raises(ValueError):
         agreement.load(path)

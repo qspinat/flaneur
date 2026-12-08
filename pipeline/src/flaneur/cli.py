@@ -415,10 +415,10 @@ def _levelled(
     `corrected` and `agreed`, turned to agree with their neighbours as `flaneur accorder` found
     (agreement.APPLIED of it), while that holds (see agreement.holds): computed otherwise, a
     panorama solved with standing otherwise since, or kept unreadably, none is applied and that
-    is said once (their unturned caches are still on disk: `flaneur murs` makes a moved one's
-    pairs, then `flaneur accorder` agrees them again). accorder reads them as levelled before
-    (`agreed` False): what it wrote never feeds what it computes. A panorama turned so has
-    caches of its own (_levelled_name)."""
+    is said once (their unturned caches are still on disk: `flaneur accorder` agrees them
+    again, from their pairs under whatever names they were kept). accorder reads them as
+    levelled before (`agreed` False): what it wrote never feeds what it computes. A panorama
+    turned so has caches of its own (_levelled_name)."""
     placed = _placed(pictures, corrected)
     tilts = level.borrowed(level.kept(paths.TILTS), placed)
     levelled = [
@@ -446,8 +446,7 @@ def _agreement_holding(levelled: list[Picture]) -> agreement.Agreement | None:
 def _not_agreed() -> None:
     typer.echo(
         f"{paths.AGREED.name} ne tient plus (calculé autrement, un panorama a bougé depuis, ou "
-        "illisible) : panoramas lus sans l'accord ; lancer `flaneur murs` puis "
-        "`flaneur accorder`",
+        "illisible) : panoramas lus sans l'accord ; lancer `flaneur accorder`",
         err=True,
     )
 
@@ -610,10 +609,7 @@ class _Scenes:
         A pair is matched once: kept the other way round, it is read so (as good: measured
         16/11, a neighbour held out)."""
         if stored := self._stored(home, other):
-            path, back = stored
-            with np.load(path) as found:
-                a, b = found["a"].astype(float), found["b"].astype(float)
-            return (b, a) if back else (a, b)
+            return _read_pair(*stored)
         path = self._path(home, other)
         with self.lock:
             rays_a, rays_b = (
@@ -866,19 +862,19 @@ def _pair_halves_in(folder: Path) -> Iterator[tuple[Path, tuple[str, str]]]:
             yield path, halves
 
 
-def _read_pair(path: Path, back: bool) -> tuple[np.ndarray, np.ndarray]:
-    """A pair's matched rays as kept (see _Scenes._rays), the other way round when `back`."""
-    with np.load(path) as found:
-        a, b = found["a"].astype(float), found["b"].astype(float)
-    return (b, a) if back else (a, b)
-
-
 def _keep_pair(path: Path, home: match.Panorama, other: match.Panorama, views: match.Views) -> None:
     """A pair's rays matched (see depth.matched), kept whole at `path` as _Scenes keeps
     them (float32), unless a picture was not read."""
     rays_a, rays_b = (r.astype(np.float32) for r in depth.matched(home, other, views))
     if len(rays_a):
         write_atomic(path, lambda out: np.savez(out, a=rays_a, b=rays_b))
+
+
+def _read_pair(path: Path, back: bool) -> tuple[np.ndarray, np.ndarray]:
+    """A pair's matched rays as kept (see _Scenes._rays), the other way round when `back`."""
+    with np.load(path) as found:
+        a, b = found["a"].astype(float), found["b"].astype(float)
+    return (b, a) if back else (a, b)
 
 
 def _street_facades(features: list[dict]) -> Callable[[float, float], list[facades.Segment]]:
@@ -4280,7 +4276,11 @@ def _pair_files(folder: Path) -> dict[frozenset[str], list[tuple[Path, tuple[str
     levelling: each file and the levelled names it is named by (see _pair_name)."""
     found: dict[frozenset[str], list[tuple[Path, tuple[str, str]]]] = {}
     for path, halves in _pair_halves_in(folder):
-        found.setdefault(frozenset(_named(name)[0] for name in halves), []).append((path, halves))
+        try:
+            ids = frozenset(_named(name)[0] for name in halves)
+        except ValueError:  # not named as a pair is (see _pair_name): not one
+            continue
+        found.setdefault(ids, []).append((path, halves))
     return found
 
 
@@ -4421,22 +4421,63 @@ def _today_file(
     return None
 
 
+def _pair_in_world(
+    home: match.Panorama,
+    other: match.Panorama,
+    files: Sequence[dict],
+    exact: dict[str, np.ndarray],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Today's matches between two panoramas kept (see _today_file), in the world as they stand:
+    read from whatever levelling they were kept under, turned from it to theirs now (see
+    _pairs_own; `exact`: the axes of names known unrounded): one under their names now, else
+    one whose names `exact` knows, else the latest (see _today_file)."""
+    kept, now = _today_file(home, other, files), {_levelled_name(home), _levelled_name(other)}
+    if set(kept[1]) != now:
+        named = exact.keys() | now
+        both = frozenset((home.id, other.id))
+        known = next(  # the first folder keeping one under known names (they outrank order)
+            (
+                k
+                for folder in files
+                if (k := [f for f in folder.get(both, []) if set(f[1]) <= named])
+            ),
+            [],
+        )
+        kept = min(known, key=lambda f: f[1]) if known else kept
+    today = _pairs_own(home, other, kept, exact)
+    return _in_world(today.a, home.axes), _in_world(today.b, other.axes)
+
+
 @functools.lru_cache(maxsize=16)  # photos are fitted home by home: a pair read once
 def _today_pairs(
     home: match.Panorama, copy: match.Panorama, kept: tuple[Path, tuple[str, str]]
 ) -> prints.TodayPairs:
-    """Today's matches between a photo's home and a panorama it is carried to, read from
-    `kept` (see _today_file), in each one's own frame: their rays are in the world as each
-    was levelled, as now when the file is named so, else as its name says."""
+    """Today's matches between a photo's home and a panorama it is carried to (see _pairs_own)."""
+    return _pairs_own(home, copy, kept, {})
+
+
+def _pairs_own(
+    home: match.Panorama,
+    copy: match.Panorama,
+    kept: tuple[Path, tuple[str, str]],
+    exact: dict[str, np.ndarray],
+) -> prints.TodayPairs:
+    """Today's matches between two panoramas, read from `kept` (see _today_file), in each one's
+    own frame: their rays are in the world as each was levelled, as now when the file is named
+    so, else by `exact`'s axes for that name, else as its name says (rounded: 0.1° of azimuth,
+    0.01° of roll and pitch). No better than the name in any case: the views a pair is matched
+    from are kept under it (match.Views), cut at the axes that name had when they were made."""
     path, (name_a, name_b) = kept
     back = _named(name_a)[0] != home.id  # kept the other way round
     a, b = _read_pair(path, back)
-    name_a, name_b = (name_b, name_a) if back else (name_a, name_b)
+    if back:
+        name_a, name_b = name_b, name_a
+    known = {**exact, **{_levelled_name(p): p.axes for p in (home, copy)}}  # unrounded
 
-    def axes(name: str, sphere: match.Panorama) -> np.ndarray:
-        return sphere.axes if name == _levelled_name(sphere) else _named(name)[1]
+    def axes(name: str) -> np.ndarray:
+        return known[name] if name in known else _named(name)[1]
 
-    return prints.TodayPairs(_own(a, axes(name_a, home)), _own(b, axes(name_b, copy)))
+    return prints.TodayPairs(_own(a, axes(name_a)), _own(b, axes(name_b)))
 
 
 class _Shown(NamedTuple):
@@ -5244,26 +5285,28 @@ def agree_panoramas() -> None:
     paires et murs par `flaneur murs`), et périme les places de `match` qui les emploient (son
     contrôle repasse). Un panorama du graphe recalé ou remis à niveau depuis (relevé,
     level) fait lire tous les panoramas sans l'accord (dit une fois) jusqu'à relancer
-    `flaneur murs` puis `flaneur accorder` ; un panorama arrivé depuis reste non tourné, les
-    autres gardent leur rotation, jusqu'à relancer `flaneur accorder` une fois ses paires faites
-    par `flaneur murs`."""
+    `flaneur accorder`, qui lit chaque paire sous le nom qu'elle a, quel que soit l'accord
+    d'alors (les angles exacts du dernier accord gardé, sinon ceux du nom, arrondis) ; un
+    panorama arrivé depuis reste non tourné, les autres gardent leur rotation, jusqu'à
+    relancer `flaneur accorder` une fois ses paires faites par `flaneur murs`."""
     with closing(db.connect(paths.DB_PATH)) as conn:
         area = placements.area(conn, buildings.MARGIN_M)
         pictures = panoramas.load(conn)
     levelled = _lined_up(pictures, agreed=False)  # what it wrote is not read back
-    before = _agreement_holding(levelled)  # in force until now
     spheres = _panoramas(levelled, _heights(_buildings(area), area))  # pairs set right in 3D
-    scenes = _Scenes(  # the pairs on disk (listed once), read only: no matcher, no walls fitted
+    files = [_pair_files(paths.PAIR_MATCHES)]  # read only, whatever their levelling: murs
+    # names a pair after its panoramas as they stood, turned by the agreement then in force
+    try:  # the last kept, held or not: the names murs gave lately, the caches kept under them
+        named = agreement.applied(levelled, agreement.load(paths.AGREED), "all")
+    except ValueError:  # unreadable, or kept otherwise: as levelled
+        named = levelled
+    exact = {_levelled_name(p): p.axes for p in _panoramas(named, lambda x, y: 0.0)}
+    links = agreement.links(
+        pictures,
         spheres,
-        set(),
-        _no_matcher,
-        threading.Lock(),
-        lambda x, y: [],
-        paths.WALLS,
-        paths.PAIR_MATCHES,
-        made=frozenset(p.name for p in paths.PAIR_MATCHES.glob("*.npz")),
+        lambda h, o: frozenset((h.id, o.id)) in files[0],
+        lambda h, o: _pair_in_world(h, o, files, exact),
     )
-    links = agreement.links(pictures, spheres, scenes._made, scenes._rays)
     held = {p.id for p in pictures if p.producer == survey.PRODUCER}
     found = agreement.averaged(links, held)
     graph = {i for i, j, _ in links} | {j for i, j, _ in links}
@@ -5280,7 +5323,7 @@ def agree_panoramas() -> None:
     )
     names = [
         {s.id: _levelled_name(s) for s in _panoramas(turned, lambda x, y: 0.0)}
-        for turned in (agreement.applied(levelled, k, "all") for k in (before, kept))
+        for turned in (named, agreement.applied(levelled, kept, "all"))
     ]
     renamed = sum(name != names[0].get(i) for i, name in names[1].items())
     typer.echo(f"  écrit dans {paths.AGREED}")
