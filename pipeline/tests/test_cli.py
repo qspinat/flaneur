@@ -685,7 +685,8 @@ def test_accorder_reads_the_pair_whose_names_it_knows_exactly_before_a_later_one
 def test_accorder_replaces_an_agreement_kept_with_turns_that_are_no_angles(monkeypatch):
     pictures, _ = _accorder_world(monkeypatch)
     stood = {p.id: agreement.stance(p) for p in pictures}
-    agreement.save(paths.AGREED, agreement.Agreement("old", {"v": "abc"}, stood))
+    paths.AGREED.parent.mkdir(parents=True, exist_ok=True)
+    paths.AGREED.write_text(json.dumps({"setup": "old", "turns": {"v": "abc"}, "stood": stood}))
 
     result = CliRunner().invoke(app, ["accorder"])
 

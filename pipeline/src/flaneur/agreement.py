@@ -172,12 +172,15 @@ def holds(kept: Agreement, pictures: list[Picture]) -> bool:
 
 
 def save(path: Path, kept: Agreement) -> None:
-    """The corrections solved together (see Agreement)."""
+    """The corrections solved together (see Agreement); ValueError for a turn not three finite
+    angles (load would refuse it)."""
     turns, stood = (dict(sorted(d.items())) for d in (kept.turns, kept.stood))
+    if not all(_angles([float(a) for a in t]) for t in turns.values()):
+        raise ValueError("a turn is not three finite angles: not kept")
     write_json(path, kept._replace(turns=turns, stood=stood)._asdict())
 
 
-def _angles(turn) -> bool:
+def _angles(turn: object) -> bool:
     """Whether a turn kept is three finite numbers (degrees), as save writes it."""
     return (
         isinstance(turn, list)
@@ -193,9 +196,10 @@ def load(path: Path) -> Agreement | None:
     if not kept:
         return None
     try:
-        turns, stood = ({i: tuple(v) for i, v in kept[f].items()} for f in ("turns", "stood"))
+        stood = {i: tuple(v) for i, v in kept["stood"].items()}
         if not all(map(_angles, kept["turns"].values())):
             raise TypeError("a turn is not three angles")
+        turns = {i: tuple(float(a) for a in t) for i, t in kept["turns"].items()}
         return Agreement(str(kept["setup"]), turns, stood)
     except (KeyError, TypeError, AttributeError, ValueError, OverflowError) as error:
         raise ValueError(f"{path}: not corrections kept as now ({error!r})") from error

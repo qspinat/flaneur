@@ -226,6 +226,15 @@ def test_corrections_kept_otherwise_are_not_taken_for_an_agreement(tmp_path):
         agreement.load(path)
 
 
+def test_a_turn_not_three_finite_angles_is_not_kept(tmp_path):
+    with pytest.raises(ValueError):
+        agreement.save(
+            tmp_path / "agreed.json", agreement.Agreement("1", {"v": (np.nan, 0, 0)}, {})
+        )
+
+    assert not (tmp_path / "agreed.json").exists()
+
+
 @pytest.mark.parametrize(
     "turn",
     [

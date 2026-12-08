@@ -4435,7 +4435,7 @@ def _pair_in_world(
     if set(kept[1]) != now:
         named = exact.keys() | now
         both = frozenset((home.id, other.id))
-        known = next(  # in the first folder keeping one, as _today_file
+        known = next(  # the first folder keeping one under known names (they outrank order)
             (
                 k
                 for folder in files
