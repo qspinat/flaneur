@@ -4821,25 +4821,6 @@ def _looking_at(m: np.ndarray, plate: Crop, axes: np.ndarray, fov: float) -> reg
     return registration.ViewOf(round(heading, 3), round(pitch, 3), fov)
 
 
-def _fit_on_plate(
-    pairs: prints.Pairs, plate: Crop, aspect: np.ndarray, axes: np.ndarray
-) -> tuple[np.ndarray | None, prints.Pairs, str | None]:
-    """A print fitted to the pairs inside its plate (see prints.fit_print; `aspect`: the
-    scan's, `axes`: the panorama's levelling as the walk takes it), those pairs, and why
-    there is none: under MIN_POINTS of them, when it folds or when it leans more than LEAN_MAX
-    (see prints.leans)."""
-    x0, y0, x1, y1 = plate
-    u, v = pairs.uv[:, 0], pairs.uv[:, 1]
-    inside = pairs[(u >= x0) & (u <= x1) & (v >= y0) & (v <= y1)]
-    if len(inside) < prints.MIN_POINTS:
-        return None, inside, f"{len(inside)} points sur le tirage"
-    if (m := prints.fit_print(pairs, plate, aspect, axes)) is None:
-        return None, inside, "le tirage se replie"
-    if (lean := prints.leans(axes.T @ m, plate)) > prints.LEAN_MAX:
-        return None, inside, f"le tirage penche de {lean:.1f}° (plus de {prints.LEAN_MAX:.0f}°)"
-    return m, inside, None
-
-
 def _print_in(
     photo: _Shown,
     plate: tuple[prints.Cut, np.ndarray],
@@ -4868,7 +4849,7 @@ def _print_in(
     if cut.plate is None:
         return {"registration": None, **where, "points": 0, "sources": {}, "why": "plaque vide"}
     axes, found = _shown_axes(sphere), None
-    m, inside, why = _fit_on_plate(pairs, cut.plate, aspect, axes)
+    m, inside, why = prints.fit_on_plate(pairs, cut.plate, aspect, axes)
     row = {
         **where,
         "points": len(inside),
@@ -4880,6 +4861,8 @@ def _print_in(
     if where["home"] and photo.row.get("source") in placed.KEPT_HOME:  # the walk keeps it
         if photo.row["source"] == placed.PRINT:  # as said yes to: nothing proposed
             return {"registration": None, **row, "why": "tirage dit oui"}
+        if photo.row.get("fitted_as") == "print":  # kept as the walk fits it: nothing proposed
+            return {"registration": None, **row, "why": "placée à la main, comme la balade"}
         try:
             proposed = found and _proposed(photo, scan, cut, sphere, found)
         except Exception as error:  # the proposal alone left out: the copies fitted all the same
@@ -5179,7 +5162,7 @@ def _own_pairs(
 def _proposal(photo: _Unplaced, spheres: dict[str, match.Panorama]) -> dict:
     """The print proposed for a photo (see print_proposals): in the panorama allowed (see
     _allowed) with the most agreeing pairs, K at least, fitted to its own pairs there inside
-    its plate (see _fit_on_plate; not flipped), registered with the panorama's axes as the
+    its plate (see prints.fit_on_plate; not flipped), registered with the panorama's axes as the
     walk levels it, in a view toward it as wide as its plate's spread; none (and why) under
     K, under MIN_POINTS inside the plate, when it folds or leans more than LEAN_MAX, or for a
     photo said not a street view."""
@@ -5200,7 +5183,7 @@ def _proposal(photo: _Unplaced, spheres: dict[str, match.Panorama]) -> dict:
     if cut.plate is None:
         return no("plaque vide")
     axes = _shown_axes(sphere)
-    m, _, why = _fit_on_plate(_own_pairs(agreed, sphere), cut.plate, aspect, axes)
+    m, _, why = prints.fit_on_plate(_own_pairs(agreed, sphere), cut.plate, aspect, axes)
     if why:
         return no(why)
     look = _looking_at(m, cut.plate, axes, match.VIEW_FOV)

@@ -306,6 +306,25 @@ def fit_print(pairs: Pairs, plate: Crop, aspect: np.ndarray, axes: np.ndarray) -
     return axes @ m
 
 
+def fit_on_plate(
+    pairs: Pairs, plate: Crop, aspect: np.ndarray, axes: np.ndarray
+) -> tuple[np.ndarray | None, Pairs, str | None]:
+    """A print fitted to the pairs inside its plate (see fit_print; `aspect`: the
+    scan's, `axes`: the panorama's levelling as the walk takes it), those pairs, and why
+    there is none: under MIN_POINTS of them, when it folds or when it leans more than LEAN_MAX
+    (see leans)."""
+    x0, y0, x1, y1 = plate
+    u, v = pairs.uv[:, 0], pairs.uv[:, 1]
+    inside = pairs[(u >= x0) & (u <= x1) & (v >= y0) & (v <= y1)]
+    if len(inside) < MIN_POINTS:
+        return None, inside, f"{len(inside)} points sur le tirage"
+    if (m := fit_print(pairs, plate, aspect, axes)) is None:
+        return None, inside, "le tirage se replie"
+    if (lean := leans(axes.T @ m, plate)) > LEAN_MAX:
+        return None, inside, f"le tirage penche de {lean:.1f}° (plus de {LEAN_MAX:.0f}°)"
+    return m, inside, None
+
+
 def plate_cut(
     scan: np.ndarray,
     framing: Crop | None,

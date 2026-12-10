@@ -260,7 +260,7 @@
 <script src="map.js"></script>
 <script>
 const CONE_HALF_ANGLE = 25, CONE_LENGTH_M = 25;
-let rules = { min_points: 2, min_standing: 6, view_step: 30, view_fov: 75, near_m: 40 };  // as the server sends them
+let rules = { min_points: 2, min_standing: 6, view_step: 30, view_fov: 75, print_points: 6, near_m: 40 };  // as the server sends them
 const $ = (id) => document.getElementById(id);
 const say = (text) => { $('message').textContent = text || ''; refreshChrome(); };
 let chromeQueued = false;
@@ -1145,7 +1145,9 @@ async function fitPairs(deep = true) {
     const found = await post(route, sent);
     if (mine !== fitting) return;  // the pairs changed meanwhile: a newer fit is on its way
     fitted = { ...found, start: found.standing ? start : null, asked };  // the pairs it was made from
-    proposal = fitted.registration; made = 'points'; say(done);
+    proposal = fitted.registration; made = 'points';
+    say([done, found.not_as_walk && `Calée par sa caméra, pas encore comme la balade (${found.not_as_walk}, ${rules.print_points} au moins)`]
+      .filter(Boolean).join(' '));
     drawDots(); help();
     const drawn = await post('/api/composite', { photo_id: photo.id, registration: proposal, flipped }); // as the walk draws it
     if (mine === fitting) shown($('view-laid'), drawn); else URL.revokeObjectURL(drawn);
@@ -1169,6 +1171,7 @@ async function answer(kind) {
   const body = { photo_id: photo.id, answer: kind, seconds: (Date.now() - shownAt) / 1000, flipped };
   if (kind !== 'skip') Object.assign(body, { lon: spot.lon, lat: spot.lat, heading: spot.heading });
   if (kind === 'fits' || kind === 'points') body.registration = proposal;
+  if (kind === 'points') body.fitted_as = fitted?.fitted_as ?? null;  // as the walk fits it, or not
   if (kind === 'fits' && carried) body.carried_from = carried;
   if (kind === 'points' && fitted) {  // the pairs of the fit shown (not those clicked since)
     const { photo_px, view_px, view: seen, second_clicks, neighbours } = fitted.asked;

@@ -2367,6 +2367,7 @@ def test_only_the_photos_placed_with_a_registration_go_to_3d(monkeypatch):
             "unchecked_area": False,
             "proposed_marks": False,
             "unsure_sources": False,
+            "fitted_as": None,
         }
     }
 

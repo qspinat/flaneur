@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point
 
-from flaneur import depth, depthmaps, facades, match, placing, placings, registration
+from flaneur import depth, depthmaps, facades, match, placing, placings, prints, registration
 from flaneur.gazetteer import to_degrees, to_metres
 from flaneur.registration import ViewOf
 
@@ -121,22 +121,61 @@ def test_points_bunched_are_refused_with_the_reason(page, one):
     assert status == 400 and "groupés" in reason.decode()
 
 
-def test_points_clicked_give_the_registration_back(page, one):
-    sources, proposal = page
-    seen = cv2.perspectiveTransform(SPREAD[None], H)[0]
-    body = {
+def seen_through_h(points: np.ndarray) -> np.ndarray:
+    """Where the view shows the photo's points ([0, 1]²) through H, in its pixels as shown."""
+    return cv2.perspectiveTransform(points[None], H)[0] * placing.SHOWN
+
+
+def _clicked(points: np.ndarray = SPREAD) -> dict:
+    """Pairs clicked through H: the photo's points (80 × 60) and the view's, as shown."""
+    return {
         "photo_id": "pm:1",
         "panorama": "p1",
         "view": {"heading": 140.0},
-        "photo_px": (SPREAD * [80, 60]).tolist(),
-        "view_px": (seen * placing.SHOWN).tolist(),  # clicked in the view as shown
+        "photo_px": (points * [80, 60]).tolist(),
+        "view_px": seen_through_h(points).tolist(),  # clicked in the view as shown
     }
 
-    status, answer = one(sources, "POST", "/api/fit", body)
+
+def test_points_clicked_are_laid_as_the_walk_fits_its_print(page, one):
+    sources, _ = page
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked())
 
     assert status == 200
-    found = json.loads(answer)["registration"]
-    assert np.allclose(registration.from_json(found).matrix, proposal.matrix)
+    found = json.loads(answer)
+    assert found["fitted_as"] == "print" and found["not_as_walk"] is None
+    # the walk's print, kept near a similarity (prints.SIM_PULL): through H within a few percent
+    assert max(found["errors"]) < 0.05
+    camera = registration.fit(
+        SPREAD * [80, 60],
+        seen_through_h(SPREAD),
+        (60, 80),
+        placing.SHOWN,
+        "p1",
+        ViewOf(140.0),
+        sources.spheres[0].axes,
+    )[0]
+    assert not np.allclose(registration.from_json(found["registration"]).matrix, camera.matrix)
+
+
+def test_fewer_points_than_a_print_needs_are_laid_by_the_camera_and_said(page, one):
+    sources, proposal = page
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked(SPREAD[:5]))
+
+    found = json.loads(answer)
+    assert status == 200 and found["fitted_as"] == "camera"
+    assert found["not_as_walk"] == "5 points sur le tirage"
+
+
+def test_points_off_the_photo_s_plate_do_not_make_its_print(page, one):
+    sources, _ = page
+    sources.photos["pm:1"]["plate"] = (0.0, 0.0, 0.6, 1.0)  # its right side the mount's
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked())
+
+    assert json.loads(answer)["fitted_as"] == "camera"  # 3 of the 6 points on the plate
 
 
 def test_the_proposal_and_the_panoramas_near_are_given(page, one):
@@ -216,6 +255,7 @@ def test_the_page_is_told_the_rules_it_shows():
         "min_standing": registration.MIN_STANDING,
         "view_step": 30,
         "view_fov": match.VIEW_FOV,
+        "print_points": prints.MIN_POINTS,
         "near_m": placing.NEAR_M,
     }
 
