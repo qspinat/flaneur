@@ -256,3 +256,37 @@ def test_the_rays_of_a_photo_with_landmarks_marked_move_with_their_panorama_not_
     home = np.array(_halves("next")) == "home"
     at = np.array([100.0, 200.0, 2.5])
     np.testing.assert_allclose(r.observed.rays.casts[home], at + (FACADE[home] - at) @ turn)
+
+
+def test_only_the_details_of_a_photo_s_bands_move_with_their_panorama_not_cast_again():
+    kept = _kept("pm:1")
+    path = _store()._path("observed", "pm:1", ".npz")
+    own = 12  # its own details, then those of a band zoomed on a landmark
+    with np.load(path) as observed:
+        np.savez(path, **{**dict(observed), "own": own})
+    seating = _seating(*_both(5.0))._replace(zoomed=frozenset({"pm:1"}))
+
+    r = cli._reseated("pm:1", kept, seating)
+
+    casts = r.observed.rays.casts
+    on_a_facade = np.isclose(casts[:, 1], 215.0) | np.isclose(casts[:, 0], 107.0)
+    home = np.array(_halves("next")) == "home"
+    assert on_a_facade[:own].all()  # cast again
+    assert not on_a_facade[own:][home[own:]].any()  # moved with HOME, off the facade
+
+
+def test_a_point_its_rays_no_longer_make_moves_with_its_panorama():
+    kept = _kept("pm:1")
+    store = _store()
+    points = store.points("pm:1", "scene:img")
+    known = np.array([[95.0, 215.0, 6.0]])  # a point focus kept as known: no ray of its own
+    pixels = np.vstack([points.pixels, [[1.5, 2.5]]])
+    seen = np.append(points.seen, frozenset({"home"}))
+    store.save_points(
+        "pm:1", "scene:img", match.Points(pixels, np.vstack([points.world, known]), seen)
+    )
+
+    r = cli._reseated("pm:1", kept, _seating(*_both(5.0)))
+
+    turn, at = HOME.axes.T @ _turned(HOME, 5.0).axes, np.array([100.0, 200.0, 2.5])
+    np.testing.assert_allclose(r.points.world[-1], at + (known[0] - at) @ turn, atol=1e-9)

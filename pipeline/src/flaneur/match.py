@@ -1085,6 +1085,7 @@ class Observed:
     size: tuple[int, int]
     rays: Rays
     views: int = 0
+    own: int = 0  # the photo's own details, before its bands' (0: not said)
 
 
 @dataclass(frozen=True)
@@ -1174,7 +1175,8 @@ def observe(
         )
         found += [replace(r, keys=r.keys + sum(map(len, pixels))) for r in rays]
         pixels.append(band)
-    return Observed(np.concatenate(pixels), small.shape[:2], Rays.of(found), len(best))
+    own = len(mine.keypoints)  # then the bands' details, cast on their landmark
+    return Observed(np.concatenate(pixels), small.shape[:2], Rays.of(found), len(best), own)
 
 
 def _cast(
@@ -1296,7 +1298,11 @@ def focus(
         photo, near, blocks, views, replace(where, sights=()), again, mine, origin_z, depth
     )
     both = Observed(
-        observed.pixels, observed.size, Rays.of([rays, more.rays]), observed.views + more.views
+        observed.pixels,
+        observed.size,
+        Rays.of([rays, more.rays]),
+        observed.views + more.views,
+        observed.own,
     )
     # a detail's rays must all meet (see placed): one ray of theirs matched wrongly would take
     # away the point the first pass had, so it is kept, as known, and with it its wall

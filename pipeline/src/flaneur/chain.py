@@ -174,6 +174,7 @@ class Store:
             pixels=observed.pixels,
             size=observed.size,
             views=observed.views,
+            own=observed.own,
             stood_ids=np.array(ids, str),
             stood_axes=np.array([stood[i][0] for i in ids]).reshape(-1, 3, 3),
             stood_at=np.array([stood[i][1] for i in ids]).reshape(-1, 3),
@@ -208,7 +209,8 @@ class Store:
             rays["sources"] = rays["sources"].astype(object)
             size = tuple(int(v) for v in kept["size"])
             views = int(kept["views"]) if "views" in kept else 0
-            return match.Observed(kept["pixels"], size, match.Rays(**rays), views)
+            own = int(kept["own"]) if "own" in kept else 0
+            return match.Observed(kept["pixels"], size, match.Rays(**rays), views, own)
 
     def save_points(self, photo_id: str, inputs: str, points: match.Points) -> None:
         write_json(
