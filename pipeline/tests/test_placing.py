@@ -216,7 +216,6 @@ def test_the_page_is_told_the_rules_it_shows():
         "min_standing": registration.MIN_STANDING,
         "view_step": 30,
         "view_fov": match.VIEW_FOV,
-        "view_pitch": match.VIEW_PITCH,
         "near_m": placing.NEAR_M,
     }
 
@@ -1606,7 +1605,7 @@ def test_pairs_are_proposed_in_the_view_shown(page, one):
     photo_px, view_px = _seen_twice(60)
     shown = {}
 
-    def matched(photo, today):  # the matches in the photo as shown (80 × 60), the view's
+    def matched(photo, flipped, today, photo_id):  # in the photo as shown (80 × 60), the view
         shown["sizes"] = (photo.shape[:2], today.shape[:2])
         return photo_px * 0.1, view_px, np.ones(len(photo_px))
 
