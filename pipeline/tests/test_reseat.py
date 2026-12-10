@@ -16,6 +16,7 @@ from flaneur.gazetteer import angle
 SIZE = (600, 800)  # the old photo's height and width
 # a panorama, and a camera 0.5 m beside it facing north (heading 0), level
 HOME = match.Panorama("home", 100.0, 200.0, 2.5, 0.0, Path("home.jpg"))
+NEXT = match.Panorama("next", 100.3, 200.0, 2.5, 0.0, Path("next.jpg"))  # 30 cm from it
 BESIDE = match.Panorama("beside", 108.0, 200.0, 2.5, 0.0, Path("beside.jpg"))
 CAMERA = match.View(100.5, 200.0, 2.5, 0.0, 0.5, 60.0)
 # a building 15 m north (BD TOPO's: it stands in the world), details across its facade
@@ -36,15 +37,20 @@ def _turned(p: match.Panorama, degrees: float) -> match.Panorama:
     return replace(p, azimuth=p.azimuth + degrees)
 
 
+def _both(degrees: float) -> tuple[match.Panorama, match.Panorama]:
+    """HOME and NEXT, the panoramas a camera is found from, both turned by `degrees`."""
+    return _turned(HOME, degrees), _turned(NEXT, degrees)
+
+
 def _seating(*now: match.Panorama, places=None) -> cli._Seating:
     return cli._Seating({p.id: p for p in now}, lambda x, y: 0.0, BUILDING, None, places or {})
 
 
-def _kept(photo: str, stood: list[match.Panorama], by=None) -> dict:
+def _kept(photo: str, stood=(HOME, NEXT), by=None) -> dict:
     """A placement said yes to: its camera, and its observation and points kept in DISK's
-    store as the panoramas `stood` (`by`: each detail's panorama; all HOME by default), each
-    detail cast onto the building."""
-    by = by or ["home"] * len(FACADE)
+    store as the panoramas `stood` (`by`: each detail's panorama; HOME's and NEXT's by
+    default), each detail cast onto the building."""
+    by = by or _halves("next")
     at = {p.id: np.array([p.x, p.y, p.z]) for p in stood}
     origins = np.array([at[i] for i in by])
     directions = (FACADE - origins) / np.linalg.norm(FACADE - origins, axis=1, keepdims=True)
@@ -79,9 +85,9 @@ def _said_yes(monkeypatch, kept: dict) -> dict:
     return {"pm:1": dict(kept)}
 
 
-def _halves() -> list[str]:
-    """Each detail's panorama: HOME's west of the street's middle, BESIDE's east."""
-    return ["home" if x < 100 else "beside" for x in FACADE[:, 0]]
+def _halves(other: str) -> list[str]:
+    """Each detail's panorama: HOME's west of the street's middle, `other`'s east."""
+    return ["home" if x < 100 else other for x in FACADE[:, 0]]
 
 
 def _store() -> chain.Store:
@@ -96,7 +102,7 @@ def _forget_how_they_stood(photo: str) -> None:
 
 
 def test_an_observation_says_how_its_panoramas_stood():
-    _kept("pm:1", [HOME])
+    _kept("pm:1")
 
     axes, at = _store().stood("pm:1", "scene:img")["home"]
 
@@ -105,16 +111,16 @@ def test_an_observation_says_how_its_panoramas_stood():
 
 
 def test_an_observation_kept_before_it_said_how_its_panoramas_stood_says_nothing():
-    _kept("pm:1", [HOME])
+    _kept("pm:1")
     _forget_how_they_stood("pm:1")
 
     assert _store().stood("pm:1", "scene:img") is None
 
 
 def test_a_camera_said_yes_to_turns_with_the_panorama_it_was_found_from():
-    kept = _kept("pm:1", [HOME])
+    kept = _kept("pm:1")
 
-    r = cli._reseated("pm:1", kept, _seating(_turned(HOME, 5.0)))
+    r = cli._reseated("pm:1", kept, _seating(*_both(5.0)))
 
     assert abs(angle(r.kept["heading"], 5.0)) < 0.3
     assert np.hypot(r.kept["x"] - CAMERA.x, r.kept["y"] - CAMERA.y) < 0.2  # where it stood
@@ -122,10 +128,10 @@ def test_a_camera_said_yes_to_turns_with_the_panorama_it_was_found_from():
 
 
 def test_its_rays_turn_with_their_panorama_and_meet_the_facade_again():
-    kept = _kept("pm:1", [HOME])
-    now = _turned(HOME, 5.0)
+    kept = _kept("pm:1")
+    now, beside = _both(5.0)
 
-    r = cli._reseated("pm:1", kept, _seating(now))
+    r = cli._reseated("pm:1", kept, _seating(now, beside))
 
     rays, seen = r.observed.rays, FACADE[0] - [100, 200, 2.5]
     turned = seen / np.linalg.norm(seen) @ HOME.axes.T @ now.axes
@@ -135,9 +141,9 @@ def test_its_rays_turn_with_their_panorama_and_meet_the_facade_again():
 
 
 def test_a_camera_whose_panoramas_did_not_move_is_left_as_it_is():
-    kept = _kept("pm:1", [HOME])
+    kept = _kept("pm:1")
 
-    assert cli._reseated("pm:1", kept, _seating(HOME)) is None
+    assert cli._reseated("pm:1", kept, _seating(HOME, NEXT)) is None
 
 
 def test_a_camera_re_seated_far_beyond_its_panoramas_moves_is_not_explained():
@@ -149,26 +155,26 @@ def test_a_camera_re_seated_far_beyond_its_panoramas_moves_is_not_explained():
 
 
 def test_a_panorama_moved_too_little_to_re_seat_keeps_how_it_stood():
-    kept = _kept("pm:1", [HOME, BESIDE], by=_halves())
-    barely = replace(BESIDE, azimuth=BESIDE.azimuth + 0.005)
+    kept = _kept("pm:1")
+    barely = replace(NEXT, azimuth=NEXT.azimuth + 0.005)
 
     r = cli._reseated("pm:1", kept, _seating(_turned(HOME, 2.0), barely))
 
-    np.testing.assert_allclose(r.stood["beside"][0], BESIDE.axes)  # its drift, to come
+    np.testing.assert_allclose(r.stood["next"][0], NEXT.axes)  # its drift, to come
     np.testing.assert_allclose(r.stood["home"][0], _turned(HOME, 2.0).axes)
 
 
 def test_a_camera_re_seated_is_as_far_from_its_caption_as_it_stands():
-    kept = _kept("pm:1", [HOME])
+    kept = _kept("pm:1")
 
-    r = cli._reseated("pm:1", kept, _seating(_turned(HOME, 5.0), places={"pm:1": (100.0, 190.0)}))
+    r = cli._reseated("pm:1", kept, _seating(*_both(5.0), places={"pm:1": (100.0, 190.0)}))
 
     assert r.kept["moved_m"] == round(np.hypot(r.kept["x"] - 100.0, r.kept["y"] - 190.0), 1)
 
 
 def test_reseating_writes_the_camera_then_its_rays_as_the_panoramas_stand(monkeypatch):
-    found = _said_yes(monkeypatch, _kept("pm:1", [HOME]))
-    seating = _seating(_turned(HOME, 2.0))  # a turn its points still fit within a pixel of
+    found = _said_yes(monkeypatch, _kept("pm:1"))
+    seating = _seating(*_both(2.0))  # a turn its points still fit within a pixel of
 
     cli._reseat_said_yes(found, cli._Judged(), seating)
 
@@ -181,7 +187,7 @@ def test_reseating_writes_the_camera_then_its_rays_as_the_panoramas_stand(monkey
 
 
 def test_a_camera_whose_panoramas_turned_apart_is_left_as_it_is(monkeypatch, capsys):
-    kept = _kept("pm:1", [HOME, BESIDE], by=_halves())
+    kept = _kept("pm:1", (HOME, BESIDE), by=_halves("beside"))
     found = _said_yes(monkeypatch, kept)
 
     cli._reseat_said_yes(
@@ -193,38 +199,60 @@ def test_a_camera_whose_panoramas_turned_apart_is_left_as_it_is(monkeypatch, cap
 
 
 def test_a_camera_the_yes_would_no_longer_hold_for_is_left_as_it_is(capsys):
-    kept = _kept("pm:1", [HOME])
+    kept = _kept("pm:1")
     found = {"pm:1": dict(kept)}
     judged = SimpleNamespace(holds=lambda k, placed: placed["heading"] == 0.0)  # that camera only
 
-    cli._reseat_said_yes(found, judged, _seating(_turned(HOME, 2.0)))  # it fits, explained
+    cli._reseat_said_yes(found, judged, _seating(*_both(2.0)))  # it fits, explained
 
     assert found["pm:1"] == kept and "pm:1" in capsys.readouterr().out
 
 
 def test_a_camera_whose_points_would_fit_worse_is_left_as_it_is(monkeypatch, capsys):
-    kept = _kept("pm:1", [HOME])
+    kept = _kept("pm:1")
     found = _said_yes(monkeypatch, kept)
 
-    cli._reseat_said_yes(found, cli._Judged(), _seating(_turned(HOME, 5.0)))  # 1.1 px worse
+    cli._reseat_said_yes(found, cli._Judged(), _seating(*_both(12.0)))  # over a pixel worse
 
     assert found["pm:1"] == kept and "pm:1" in capsys.readouterr().out
 
 
 def test_cameras_said_yes_to_that_cannot_be_re_seated_are_counted(monkeypatch, capsys):
-    found = _said_yes(monkeypatch, _kept("pm:1", [HOME]))
+    found = _said_yes(monkeypatch, _kept("pm:1"))
     _forget_how_they_stood("pm:1")
 
-    cli._reseat_said_yes(found, cli._Judged(), _seating(_turned(HOME, 5.0)))
+    cli._reseat_said_yes(found, cli._Judged(), _seating(*_both(5.0)))
 
     assert "1 caméras dites justes sans trace" in capsys.readouterr().out
 
 
 def test_a_camera_moved_beyond_what_its_panoramas_explain_is_left_as_it_is(monkeypatch, capsys):
-    kept = _kept("pm:1", [HOME])
+    kept = _kept("pm:1")
     found = _said_yes(monkeypatch, kept)
     monkeypatch.setattr(cli, "_explained", lambda view, seated, moved: False)
 
-    cli._reseat_said_yes(found, cli._Judged(), _seating(_turned(HOME, 2.0)))  # it fits
+    cli._reseat_said_yes(found, cli._Judged(), _seating(*_both(2.0)))  # it fits
 
     assert found["pm:1"] == kept and "pm:1" in capsys.readouterr().out
+
+
+def test_a_camera_left_with_too_few_points_is_left_as_it_is(monkeypatch, capsys):
+    kept = _kept("pm:1")
+    found = _said_yes(monkeypatch, kept)
+    monkeypatch.setattr(cli.match, "MIN_AGREE", len(FACADE) + 1)  # one more than it has
+
+    cli._reseat_said_yes(found, cli._Judged(), _seating(*_both(2.0)))
+
+    assert found["pm:1"] == kept and "pm:1" in capsys.readouterr().out
+
+
+def test_the_rays_of_a_photo_with_landmarks_marked_move_with_their_panorama_not_cast_again():
+    kept = _kept("pm:1")
+    seating = _seating(*_both(5.0))._replace(zoomed=frozenset({"pm:1"}))
+
+    r = cli._reseated("pm:1", kept, seating)
+
+    turn = HOME.axes.T @ _turned(HOME, 5.0).axes
+    home = np.array(_halves("next")) == "home"
+    at = np.array([100.0, 200.0, 2.5])
+    np.testing.assert_allclose(r.observed.rays.casts[home], at + (FACADE[home] - at) @ turn)
