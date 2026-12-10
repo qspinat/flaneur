@@ -170,48 +170,47 @@ def laid(
     sphere: match.Panorama,
     size: tuple,
     plate: Crop = WHOLE,
-    fallback: bool = True,
-) -> tuple[registration.Registration | None, str | None]:
+    camera: registration.Registration | None = None,
+) -> tuple[registration.Registration, str | None]:
     """The photo laid through pairs clicked in a view shown at SHOWN, as the 3D walk fits its
-    print (see prints.fit_on_plate, on the photo's `plate` as shown), and why not: refused there
-    (under prints.MIN_POINTS pairs on it, folded or leaning), by its camera (registration.fit;
-    none without `fallback`)."""
-    h, w = size
-    seen = np.column_stack([np.asarray(view_px, float) / SHOWN, np.ones(len(view_px))])
-    rays = seen @ registration._to_camera(view, sphere.axes).T  # the panorama's own directions
-    pairs = prints.Pairs(
-        np.asarray(photo_px, float) / [w, h],
-        rays / np.linalg.norm(rays, axis=1, keepdims=True),
-        np.full(len(seen), "page", object),
-    )
-    aspect = np.array([w, h], float) / max(w, h)
-    m, _, why = prints.fit_on_plate(pairs, plate, aspect, sphere.axes)
-    if m is not None:
-        return registration.of(sphere.id, m, view, sphere.axes), None
-    if not fallback:
-        return None, why
-    camera, _ = registration.fit(photo_px, view_px, size, SHOWN, sphere.id, view, sphere.axes)
-    return camera, why
+    print (see print_laid), and why not: refused there (under prints.MIN_POINTS pairs on the
+    plate, folded or leaning), by its camera (`camera`, else registration.fit)."""
+    try:
+        return print_laid(photo_px, view_px, view, sphere, size, plate), None
+    except registration.NotFitted as refused:
+        if camera is None:
+            camera, _ = registration.fit(
+                photo_px, view_px, size, SHOWN, sphere.id, view, sphere.axes
+            )
+        return camera, str(refused)
 
 
-def _held_out_print(
+def print_laid(
     photo_px: np.ndarray,
     view_px: np.ndarray,
     view: ViewOf,
     sphere: match.Panorama,
     size: tuple,
-    plate: Crop,
-) -> np.ndarray:
-    """Each pair's error by the walk's print fitted without it (infinite when it is refused)."""
-    found = np.full(len(photo_px), np.inf)
-    for i in range(len(photo_px)):
-        others = np.arange(len(photo_px)) != i
-        r, _ = laid(photo_px[others], view_px[others], view, sphere, size, plate, fallback=False)
-        if r is not None:
-            found[i] = registration.errors_flat(
-                r, photo_px[[i]], view_px[[i]], size, SHOWN, view, sphere.axes
-            )[0]
-    return found
+    plate: Crop = WHOLE,
+) -> registration.Registration:
+    """The walk's print through pairs clicked in a view shown at SHOWN (see prints.fit_on_plate,
+    on the photo's `plate` as shown); NotFitted saying why when it refuses it."""
+    h, w = size
+    pairs = prints.Pairs(
+        np.asarray(photo_px, float) / [w, h],
+        registration.own_directions(view_px, view, sphere.axes, SHOWN),
+        np.full(len(photo_px), "page", object),
+    )
+    aspect = np.array([w, h], float) / max(w, h)
+    m, _, why = prints.fit_on_plate(pairs, plate, aspect, sphere.axes)
+    if m is None:
+        raise registration.NotFitted(why)
+    return registration.of(sphere.id, m, view, sphere.axes)
+
+
+def _how(why: str | None) -> dict:
+    """How a photo was laid, as the page says it (see laid)."""
+    return {"fitted_as": "camera" if why else "print", "not_as_walk": why}
 
 
 def flat(
@@ -221,24 +220,32 @@ def flat(
     sphere: match.Panorama,
     size: tuple,
     plate: Crop = WHOLE,
+    camera: registration.Registration | None = None,
 ) -> tuple[dict, registration.Registration]:
     """The photo laid at the panorama from pairs clicked in a view shown at SHOWN, as the 3D walk
     fits it when it can (see laid): as the page has it (each pair's error, fitted and held out,
     how it was fitted and why not as the walk), and the fit."""
     photo_px, view_px = np.asarray(photo_px, float), np.asarray(view_px, float)
-    fitted, why = laid(photo_px, view_px, view, sphere, size, plate)
+    fitted, why = laid(photo_px, view_px, view, sphere, size, plate, camera)
     errors = registration.errors_flat(fitted, photo_px, view_px, size, SHOWN, view, sphere.axes)
-    held_out = (
-        _held_out_print(photo_px, view_px, view, sphere, size, plate)
-        if why is None
-        else registration.held_out_flat(photo_px, view_px, size, SHOWN, view, sphere.axes)
-    )
+    if why is None:  # each pair's error by the walk's print fitted without it
+        others = ~np.eye(len(photo_px), dtype=bool)
+        held_out = registration._held_out(
+            np.ones(len(photo_px), bool),
+            lambda i: print_laid(
+                photo_px[others[i]], view_px[others[i]], view, sphere, size, plate
+            ),
+            lambda r, i: registration.errors_flat(
+                r, photo_px[[i]], view_px[[i]], size, SHOWN, view, sphere.axes
+            )[0],
+        )
+    else:
+        held_out = registration.held_out_flat(photo_px, view_px, size, SHOWN, view, sphere.axes)
     found = {
         "registration": registration.to_json(fitted),
         "errors": _listed(errors),
         "held_out": _listed(held_out),
-        "fitted_as": "camera" if why else "print",
-        "not_as_walk": why,
+        **_how(why),
     }
     return found, fitted
 
@@ -404,11 +411,8 @@ def parallax(
     from, and its error, fitted and held out (both fits; `held_out` False, none: when only the
     camera is wanted)."""
     start, _ = registration.fit(photo_px, view_px, size, SHOWN, sphere.id, view, sphere.axes)
-    if held_out:  # what is laid and kept: as the walk fits it when it can
-        shown, kept = flat(photo_px, view_px, view, sphere, size, plate)
-    else:
-        kept, why = laid(photo_px, view_px, view, sphere, size, plate)
-        shown = {"fitted_as": "camera" if why else "print", "not_as_walk": why}
+    if held_out:  # what is laid and kept: as the walk fits it when it can (see flat)
+        shown, kept = flat(photo_px, view_px, view, sphere, size, plate, start)
     try:
         s = _standing(photo_px, view_px, view, sphere, size, scene, pin, start, seconds, fill=fill)
     except registration.NotFitted as refused:
@@ -417,9 +421,10 @@ def parallax(
         raise registration.NotFitted(f"{refused} ; {_no_walls(scene)}") from refused
     lon, lat = _degrees(*s.camera.position[:2])
     return {
-        "registration": registration.to_json(kept),  # the flat fit, which an answer keeps too
-        "fitted_as": shown["fitted_as"],
-        "not_as_walk": shown["not_as_walk"],
+        # the flat fit, which an answer keeps too (not asked: only the camera is wanted)
+        "registration": held_out and registration.to_json(kept),
+        "fitted_as": held_out and shown["fitted_as"],
+        "not_as_walk": held_out and shown["not_as_walk"],
         "standing": registration.standing_to_json(s.camera),
         "lon": lon,
         "lat": lat,
@@ -944,6 +949,10 @@ def serve(sources: Sources, port: int) -> HTTPServer:
         about = sources.photos[photo_id]
         return prints.Cut.drawn(None, (about.get("plate"), about.get("label")), flipped)
 
+    def plate_of(body: dict) -> Crop:
+        """The plate of the photo a request is about, as shown (mirrored or not)."""
+        return cut_of(body["photo_id"], bool(body.get("flipped"))).plate or WHOLE
+
     def clicked(body: dict, photo_id: str) -> tuple[np.ndarray, np.ndarray, ViewOf, tuple]:
         """The pairs a request sends, the view they were clicked in, and the photo's size."""
         size = photo_image(photo_id, bool(body.get("flipped"))).shape[:2]
@@ -1092,19 +1101,8 @@ def serve(sources: Sources, port: int) -> HTTPServer:
         start = _metres(body["parallax"]["lon"], body["parallax"]["lat"])
         scene = scene_of(sphere, body)
         seconds = seconds_of(body["pairs"], view, sphere)
-        plate = cut_of(photo_id, bool(body.get("flipped"))).plate or WHOLE
         found = parallax(
-            photo_px,
-            view_px,
-            view,
-            sphere,
-            size,
-            scene,
-            start,
-            False,
-            seconds,
-            fill_of(scene),
-            plate,
+            photo_px, view_px, view, sphere, size, scene, start, False, seconds, fill=fill_of(scene)
         )
         return {
             "camera": found["standing"],
@@ -1239,8 +1237,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                 elif self.path == "/api/fit":
                     sphere = here(sphere)
                     photo_px, view_px, view, size = clicked(body, photo_id)
-                    plate = cut_of(photo_id, bool(body.get("flipped"))).plate or WHOLE
-                    self._json(flat(photo_px, view_px, view, sphere, size, plate)[0])
+                    self._json(flat(photo_px, view_px, view, sphere, size, plate_of(body))[0])
                 elif self.path == "/api/depth":
                     self._json(walls_shown(here(sphere), body))
                 elif self.path == "/api/walls":  # the panorama's own walls drawn and removed
@@ -1302,7 +1299,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             True,
                             seconds,
                             fill=fill_of(scene),
-                            plate=cut_of(photo_id, bool(body.get("flipped"))).plate or WHOLE,
+                            plate=plate_of(body),
                         )
                     )
                 elif self.path == "/api/composite":  # as the 3D walk will draw it
