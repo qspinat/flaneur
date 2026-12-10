@@ -353,6 +353,19 @@ class Situated:
             self.x, self.y, street + self.above_street, self.heading, self.horizon, self.fov
         )
 
+    def seated(self, view: View, street: float) -> "Situated":
+        """This placement with its camera as `view` (`street`: the street's height under it),
+        kept as `of` keeps one."""
+        return replace(
+            self,
+            x=round(view.x, 2),
+            y=round(view.y, 2),
+            above_street=round(view.z - street, 2),
+            heading=round(view.heading % 360, 2),
+            horizon=round(view.horizon, 3),
+            fov=view.fov,
+        )
+
 
 def meet(origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, float]:
     """The point nearest to rays (from `origins` along unit `directions`), and how far the
@@ -425,22 +438,30 @@ class _Level:
 
 
 def refine_level(
-    view: View, world: np.ndarray, pixels: np.ndarray, size: tuple[int, int], steps: int = 30
+    view: View,
+    world: np.ndarray,
+    pixels: np.ndarray,
+    size: tuple[int, int],
+    steps: int = 30,
+    lens: bool = True,
 ) -> View:
     """The level camera (position, heading, width of view, horizon) that sees `world` at
-    `pixels` best, from a first guess (Gauss-Newton, residuals beyond 3 px weighing less)."""
+    `pixels` best, from a first guess (Gauss-Newton, residuals beyond 3 px weighing less);
+    without `lens`, its width of view and horizon kept as they are."""
     fit = _Level(world, pixels, size)
     p = fit.pack(view)
+    free = slice(None) if lens else slice(0, 4)  # position and heading: the first four
     settled = np.array([1e-3, 1e-3, 1e-3, 1e-3, 1e-2, 1e-2])  # moves this small: done
     damping = 1e-3
     r = fit.residuals(p)
     weight = np.sqrt(np.minimum(1, 3 / np.maximum(np.abs(r), 1e-9)))  # Huber at 3 px
     for _ in range(steps):
-        a, b = fit.jacobian(p, r) * weight[:, None], r * weight
+        a, b = fit.jacobian(p, r)[:, free] * weight[:, None], r * weight
         normal = a.T @ a
         # Levenberg-Marquardt: a step that does not help is tried again, shorter
         while damping < 1e8:
-            move = np.linalg.lstsq(
+            move = np.zeros_like(p)
+            move[free] = np.linalg.lstsq(
                 normal + damping * np.diag(np.diag(normal) + 1e-9), -a.T @ b, rcond=None
             )[0]
             trial = fit.residuals(p + move)
@@ -1064,6 +1085,7 @@ class Observed:
     size: tuple[int, int]
     rays: Rays
     views: int = 0
+    own: int = 0  # the photo's own details, before its bands' (0: not said)
 
 
 @dataclass(frozen=True)
@@ -1153,7 +1175,8 @@ def observe(
         )
         found += [replace(r, keys=r.keys + sum(map(len, pixels))) for r in rays]
         pixels.append(band)
-    return Observed(np.concatenate(pixels), small.shape[:2], Rays.of(found), len(best))
+    own = len(mine.keypoints)  # then the bands' details, cast on their landmark
+    return Observed(np.concatenate(pixels), small.shape[:2], Rays.of(found), len(best), own)
 
 
 def _cast(
@@ -1275,7 +1298,11 @@ def focus(
         photo, near, blocks, views, replace(where, sights=()), again, mine, origin_z, depth
     )
     both = Observed(
-        observed.pixels, observed.size, Rays.of([rays, more.rays]), observed.views + more.views
+        observed.pixels,
+        observed.size,
+        Rays.of([rays, more.rays]),
+        observed.views + more.views,
+        observed.own,
     )
     # a detail's rays must all meet (see placed): one ray of theirs matched wrongly would take
     # away the point the first pass had, so it is kept, as known, and with it its wall
