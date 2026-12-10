@@ -33,6 +33,12 @@ KEPT = 128  # photos' features kept in memory (about 1 MB each)
 Stood = dict[str, tuple[np.ndarray, np.ndarray]]
 
 
+def stood_of(panoramas: Iterable[match.Panorama], ids: Iterable[str]) -> Stood:
+    """How panoramas stand now (see Stood), those of `ids`."""
+    wanted = set(ids)
+    return {p.id: (p.axes, np.array([p.x, p.y, p.z])) for p in panoramas if p.id in wanted}
+
+
 @dataclass(frozen=True)
 class Anchor:
     """An old photo placed: its id, its camera, its own details (the keypoints of the photo
@@ -153,23 +159,24 @@ class Store:
         photo_id: str,
         inputs: str,
         observed: match.Observed,
-        stood: Iterable[match.Panorama] = (),
+        stood: Stood | None = None,
+        near: Iterable[match.Panorama] = (),
     ) -> None:
-        """A photo's observation, and how the panoramas its rays come from stood (`stood`: each
-        one's axes and place, see Stood): its rays are in the world as they stood then."""
+        """A photo's observation, and how the panoramas its rays come from stood (`stood`; else
+        as `near` stand now, see stood_of): its rays are in the world as they stood then."""
         rays = {f.name: getattr(observed.rays, f.name) for f in fields(match.Rays)}
         rays["sources"] = rays["sources"].astype(str)
-        seen = set(rays["sources"])
-        stood = [p for p in stood if p.id in seen]
+        stood = stood or stood_of(near, rays["sources"])
+        ids = sorted(set(rays["sources"]) & stood.keys())
         _savez(
             self._path("observed", photo_id, ".npz"),
             inputs=inputs,
             pixels=observed.pixels,
             size=observed.size,
             views=observed.views,
-            stood_ids=np.array([p.id for p in stood], str),
-            stood_axes=np.array([p.axes for p in stood]).reshape(-1, 3, 3),
-            stood_at=np.array([[p.x, p.y, p.z] for p in stood]).reshape(-1, 3),
+            stood_ids=np.array(ids, str),
+            stood_axes=np.array([stood[i][0] for i in ids]).reshape(-1, 3, 3),
+            stood_at=np.array([stood[i][1] for i in ids]).reshape(-1, 3),
             **rays,
         )
 

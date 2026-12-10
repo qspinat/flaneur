@@ -937,7 +937,7 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
         monkeypatch.setattr(cli, name, value)
     monkeypatch.setattr(cli.db, "connect", lambda path: SimpleNamespace(close=lambda: None))
     monkeypatch.setattr(cli.export, "photos", lambda *args: photos)
-    nothing = lambda *a: None  # noqa: E731
+    nothing = lambda *a, **k: None  # noqa: E731
     no_store = SimpleNamespace(
         features=nothing, save_observed=nothing, save_points=nothing, stood=nothing
     )

@@ -438,22 +438,30 @@ class _Level:
 
 
 def refine_level(
-    view: View, world: np.ndarray, pixels: np.ndarray, size: tuple[int, int], steps: int = 30
+    view: View,
+    world: np.ndarray,
+    pixels: np.ndarray,
+    size: tuple[int, int],
+    steps: int = 30,
+    lens: bool = True,
 ) -> View:
     """The level camera (position, heading, width of view, horizon) that sees `world` at
-    `pixels` best, from a first guess (Gauss-Newton, residuals beyond 3 px weighing less)."""
+    `pixels` best, from a first guess (Gauss-Newton, residuals beyond 3 px weighing less);
+    without `lens`, its width of view and horizon kept as they are."""
     fit = _Level(world, pixels, size)
     p = fit.pack(view)
+    free = slice(None) if lens else slice(0, 4)  # position and heading: the first four
     settled = np.array([1e-3, 1e-3, 1e-3, 1e-3, 1e-2, 1e-2])  # moves this small: done
     damping = 1e-3
     r = fit.residuals(p)
     weight = np.sqrt(np.minimum(1, 3 / np.maximum(np.abs(r), 1e-9)))  # Huber at 3 px
     for _ in range(steps):
-        a, b = fit.jacobian(p, r) * weight[:, None], r * weight
+        a, b = fit.jacobian(p, r)[:, free] * weight[:, None], r * weight
         normal = a.T @ a
         # Levenberg-Marquardt: a step that does not help is tried again, shorter
         while damping < 1e8:
-            move = np.linalg.lstsq(
+            move = np.zeros_like(p)
+            move[free] = np.linalg.lstsq(
                 normal + damping * np.diag(np.diag(normal) + 1e-9), -a.T @ b, rcond=None
             )[0]
             trial = fit.residuals(p + move)

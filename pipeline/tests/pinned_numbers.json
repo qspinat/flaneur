@@ -120,6 +120,8 @@
   "RAY_FAR_M": "100.0",
   "RESEAT_DEG": "0.01",
   "RESEAT_M": "0.01",
+  "RESEAT_SLACK_DEG": "1.0",
+  "RESEAT_SLACK_M": "0.5",
   "RESEAT_WORSE_PX": "1.0",
   "RIGHT_DEG": "5.0",
   "RIGHT_M": "3.0",
