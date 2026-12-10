@@ -353,6 +353,19 @@ class Situated:
             self.x, self.y, street + self.above_street, self.heading, self.horizon, self.fov
         )
 
+    def seated(self, view: View, street: float) -> "Situated":
+        """This placement with its camera as `view` (`street`: the street's height under it),
+        kept as `of` keeps one."""
+        return replace(
+            self,
+            x=round(view.x, 2),
+            y=round(view.y, 2),
+            above_street=round(view.z - street, 2),
+            heading=round(view.heading % 360, 2),
+            horizon=round(view.horizon, 3),
+            fov=view.fov,
+        )
+
 
 def meet(origins: np.ndarray, directions: np.ndarray) -> tuple[np.ndarray, float]:
     """The point nearest to rays (from `origins` along unit `directions`), and how far the

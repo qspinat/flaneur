@@ -28,6 +28,7 @@ import typer
 from dotenv import load_dotenv
 from PIL import Image
 from scipy.spatial import cKDTree
+from scipy.spatial.transform import Rotation
 from shapely.geometry import Point
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import unary_union
@@ -3585,10 +3586,16 @@ def _moved_since(
         if (p := now.get(i)) is None:
             continue
         turn, there = axes.T @ p.axes, placing._at(p)
-        turned = np.degrees(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1.0, 1.0)))
+        turned = np.degrees(Rotation.from_matrix(turn).magnitude())
         if turned > RESEAT_DEG or np.linalg.norm(there - at) > RESEAT_M:
             moved[i] = (turn, at, there)
     return moved
+
+
+def _move(at: np.ndarray, move: tuple[np.ndarray, np.ndarray, np.ndarray]) -> np.ndarray:
+    """Points (rows) seen from a panorama, moved with it (see _moved_since): turned about it."""
+    turn, then, now = move
+    return now + (at - then) @ turn
 
 
 def _rays_moved(rays: match.Rays, moved: dict) -> match.Rays:
@@ -3596,11 +3603,10 @@ def _rays_moved(rays: match.Rays, moved: dict) -> match.Rays:
     its panorama, and where it met a wall (none: NaN) with it."""
     origins, directions, casts = rays.origins.copy(), rays.directions.copy(), rays.casts.copy()
     sources = rays.sources.astype(str)
-    for i, (turn, at, there) in moved.items():
+    for i, move in moved.items():
         mine = sources == i
-        directions[mine] = directions[mine] @ turn
-        casts[mine] = there + (casts[mine] - at) @ turn
-        origins[mine] = there
+        directions[mine] = directions[mine] @ move[0]
+        casts[mine], origins[mine] = _move(casts[mine], move), _move(origins[mine], move)
     return replace(rays, origins=origins, directions=directions, casts=casts)
 
 
@@ -3613,9 +3619,7 @@ def _points_moved(points: match.Points, moved: dict, stood: chain.Stood) -> matc
         if sights:
             world[k] = np.mean(
                 [
-                    moved[s][2] + (points.world[k] - moved[s][1]) @ moved[s][0]
-                    if s in moved
-                    else points.world[k]
+                    _move(points.world[k], moved[s]) if s in moved else points.world[k]
                     for s in sights
                 ],
                 axis=0,
@@ -3647,18 +3651,10 @@ def _reseated(
     if observed is None or points is None:
         return None
     points_now = _points_moved(points, moved, stood)
-    view = match.View(m.x, m.y, street(m.x, m.y) + m.above_street, m.heading, m.horizon, m.fov)
+    view = m.view(street(m.x, m.y))
     seated = match.refine_level(view, points_now.world, points.pixels, observed.size)
-    camera = {
-        "x": round(float(seated.x), 2),
-        "y": round(float(seated.y), 2),
-        "above_street": round(float(seated.z - street(seated.x, seated.y)), 2),
-        "heading": round(float(seated.heading) % 360, 2),
-        "horizon": round(float(seated.horizon), 4),
-        "fov": round(float(seated.fov), 2),
-    }
     return _Reseated(
-        {**kept, **camera},
+        {**kept, **asdict(m.seated(seated, street(seated.x, seated.y)))},
         replace(observed, rays=_rays_moved(observed.rays, moved)),
         points_now,
         store,

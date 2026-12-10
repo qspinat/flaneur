@@ -56,6 +56,15 @@ def _kept(photo: str, stood: list[match.Panorama], world=FACADE, by=None) -> dic
     )
 
 
+def _said_yes(monkeypatch, kept: dict) -> dict:
+    """pm:1 said yes to as `kept`: matches as found then."""
+    yes = {"photo_id": "pm:1", "verdict": "yes", "inputs": kept["inputs"], "camera": {}}
+    paths.ANCHORS.parent.mkdir(parents=True, exist_ok=True)
+    paths.ANCHORS.write_text(json.dumps(yes) + "\n")
+    monkeypatch.setattr(cli, "_photo_part", lambda photo_id: "img")
+    return {"pm:1": dict(kept)}
+
+
 def _level(_x, _y) -> float:
     return 0.0
 
@@ -71,18 +80,11 @@ def test_an_observation_says_how_its_panoramas_stood():
 
 
 def test_an_observation_kept_before_it_said_how_its_panoramas_stood_says_nothing():
+    _kept("pm:1", [HOME])
     store = chain.Store(cli.MATCHERS[cli.DISK].photos, None)
-    rays = match.Rays.of([])
-    store._path("observed", "pm:1", ".npz").parent.mkdir(parents=True, exist_ok=True)
-    np.savez(
-        store._path("observed", "pm:1", ".npz"),
-        inputs="scene:img",
-        pixels=np.empty((0, 2)),
-        size=SIZE,
-        views=0,
-        **{k: getattr(rays, k) for k in ("keys", "origins", "directions", "casts", "walls")},
-        sources=rays.sources.astype(str),
-    )
+    path = store._path("observed", "pm:1", ".npz")
+    with np.load(path) as kept:  # as kept before: without how its panoramas stood
+        np.savez(path, **{k: v for k, v in kept.items() if not k.startswith("stood_")})
 
     assert store.stood("pm:1", "scene:img") is None
 
@@ -103,15 +105,9 @@ def test_its_rays_and_points_turn_with_their_panorama():
 
     r = cli._reseated("pm:1", kept, {"home": now}, _level)
 
-    rays = r.observed.rays
-    np.testing.assert_allclose(
-        rays.directions[0],
-        (FACADE[0] - [100, 200, 2.5])
-        / np.linalg.norm(FACADE[0] - [100, 200, 2.5])
-        @ HOME.axes.T
-        @ now.axes,
-        atol=1e-12,
-    )
+    rays, seen = r.observed.rays, FACADE[0] - [100, 200, 2.5]
+    expected = seen / np.linalg.norm(seen) @ HOME.axes.T @ now.axes
+    np.testing.assert_allclose(rays.directions[0], expected, atol=1e-12)
     np.testing.assert_allclose(r.points.world, rays.casts, atol=1e-9)
 
 
@@ -121,13 +117,8 @@ def test_a_camera_whose_panoramas_did_not_move_is_left_as_it_is():
     assert cli._reseated("pm:1", kept, {"home": HOME}, _level) is None
 
 
-def test_reseating_writes_the_camera_then_its_rays_as_the_panoramas_stand(monkeypatch, tmp_path):
-    kept = _kept("pm:1", [HOME])
-    yes = {"photo_id": "pm:1", "verdict": "yes", "inputs": "scene:img", "camera": {}}
-    paths.ANCHORS.parent.mkdir(parents=True, exist_ok=True)
-    paths.ANCHORS.write_text(json.dumps(yes) + "\n")
-    monkeypatch.setattr(cli, "_photo_part", lambda photo_id: "img")
-    found = {"pm:1": dict(kept)}
+def test_reseating_writes_the_camera_then_its_rays_as_the_panoramas_stand(monkeypatch):
+    found = _said_yes(monkeypatch, _kept("pm:1", [HOME]))
     now = [_turned(HOME, 5.0)]
 
     cli._reseat_said_yes(found, cli._Judged(), now, _level)
@@ -144,11 +135,7 @@ def test_a_camera_whose_panoramas_turned_apart_is_left_as_it_is(monkeypatch, cap
     beside = match.Panorama("beside", 108.0, 200.0, 2.5, 0.0, Path("beside.jpg"))
     by = ["home" if x < 100 else "beside" for x in FACADE[:, 0]]
     kept = _kept("pm:1", [HOME, beside], by=by)
-    yes = {"photo_id": "pm:1", "verdict": "yes", "inputs": "scene:img", "camera": {}}
-    paths.ANCHORS.parent.mkdir(parents=True, exist_ok=True)
-    paths.ANCHORS.write_text(json.dumps(yes) + "\n")
-    monkeypatch.setattr(cli, "_photo_part", lambda photo_id: "img")
-    found = {"pm:1": dict(kept)}
+    found = _said_yes(monkeypatch, kept)
 
     cli._reseat_said_yes(
         found, cli._Judged(), [_turned(HOME, 12.0), _turned(beside, -12.0)], _level
