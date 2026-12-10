@@ -150,7 +150,6 @@ def settings() -> dict:
         "min_standing": registration.MIN_STANDING,
         "view_step": 360 // len(match.VIEW_HEADINGS),
         "view_fov": match.VIEW_FOV,
-        "print_points": prints.MIN_POINTS,  # on the plate, for the walk's fit
         "near_m": NEAR_M,
     }
 
@@ -175,6 +174,7 @@ def laid(
     """The photo laid through pairs clicked in a view shown at SHOWN, as the 3D walk fits its
     print (see print_laid), and why not: refused there (under prints.MIN_POINTS pairs on the
     plate, folded or leaning), by its camera (`camera`, else registration.fit)."""
+    registration.clicked_ok(photo_px, view_px, size, SHOWN)  # refused by both fits alike
     try:
         return print_laid(photo_px, view_px, view, sphere, size, plate), None
     except registration.NotFitted as refused:
@@ -202,7 +202,9 @@ def print_laid(
         np.full(len(photo_px), "page", object),
     )
     aspect = np.array([w, h], float) / max(w, h)
-    m, _, why = prints.fit_on_plate(pairs, plate, aspect, sphere.axes)
+    m, inside, why = prints.fit_on_plate(pairs, plate, aspect, sphere.axes)
+    if len(inside) < prints.MIN_POINTS:
+        why = f"{why}, {prints.MIN_POINTS} au moins"
     if m is None:
         raise registration.NotFitted(why)
     return registration.of(sphere.id, m, view, sphere.axes)
@@ -228,10 +230,11 @@ def flat(
     photo_px, view_px = np.asarray(photo_px, float), np.asarray(view_px, float)
     fitted, why = laid(photo_px, view_px, view, sphere, size, plate, camera)
     errors = registration.errors_flat(fitted, photo_px, view_px, size, SHOWN, view, sphere.axes)
-    if why is None:  # each pair's error by the walk's print fitted without it
+    on_plate = prints.on_plate(plate, photo_px / [size[1], size[0]])
+    if why is None and on_plate.sum() > prints.MIN_POINTS:  # by the print fitted without it
         others = ~np.eye(len(photo_px), dtype=bool)
         held_out = registration._held_out(
-            np.ones(len(photo_px), bool),
+            on_plate,  # one off the plate is in no print: none
             lambda i: print_laid(
                 photo_px[others[i]], view_px[others[i]], view, sphere, size, plate
             ),
@@ -239,7 +242,7 @@ def flat(
                 r, photo_px[[i]], view_px[[i]], size, SHOWN, view, sphere.axes
             )[0],
         )
-    else:
+    else:  # by the camera (with the least on the plate, any one left out refuses the print)
         held_out = registration.held_out_flat(photo_px, view_px, size, SHOWN, view, sphere.axes)
     found = {
         "registration": registration.to_json(fitted),
@@ -422,9 +425,9 @@ def parallax(
     lon, lat = _degrees(*s.camera.position[:2])
     return {
         # the flat fit, which an answer keeps too (not asked: only the camera is wanted)
-        "registration": held_out and registration.to_json(kept),
-        "fitted_as": held_out and shown["fitted_as"],
-        "not_as_walk": held_out and shown["not_as_walk"],
+        "registration": registration.to_json(kept) if held_out else None,
+        "fitted_as": shown["fitted_as"] if held_out else None,
+        "not_as_walk": shown["not_as_walk"] if held_out else None,
         "standing": registration.standing_to_json(s.camera),
         "lon": lon,
         "lat": lat,
@@ -944,10 +947,21 @@ def serve(sources: Sources, port: int) -> HTTPServer:
             raise ValueError("le panorama où poser la photo manque")
         return sphere
 
+    @lru_cache(maxsize=64)
+    def walk_cut(photo_id: str) -> prints.Cut:
+        """What the walk cuts of a photo: as its prints were fitted on (`cut`, see
+        cli._placing_prints), else as tirages will cut it (prints.plate_cut: the walk's framing,
+        `plate` and `label`, less its margins and mount, the mount's edges set by eye)."""
+        about = sources.photos[photo_id]
+        if about.get("cut"):
+            return prints.Cut.drawn(about["cut"], (None, None))
+        scan = _read(about["image"], f"l'image de la photo {photo_id}")
+        return prints.plate_cut(scan, about.get("plate"), about.get("label"), about.get("mount"))
+
     def cut_of(photo_id: str, flipped: bool) -> prints.Cut:
         """What the walk cuts of a photo, as shown (mirrored or not): its plate, its label."""
-        about = sources.photos[photo_id]
-        return prints.Cut.drawn(None, (about.get("plate"), about.get("label")), flipped)
+        found = walk_cut(photo_id)
+        return found.mirrored() if flipped else found
 
     def plate_of(body: dict) -> Crop:
         """The plate of the photo a request is about, as shown (mirrored or not)."""
@@ -1163,6 +1177,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             raise ValueError("une réponse en parallaxe garde ses paires")
                         standing = answered_in_parallax(body, photo_id, kept)
                     saved = None if pairs is None else kept_pairs(pairs, kept, spheres)
+                    fitted_as = body.get("fitted_as") if found else None
                     held = placings.holding(sources.placings, sources.now).get(photo_id)
                     if (  # saved again on the same fit (reopened, its cone turned): kept
                         saved is None
@@ -1172,6 +1187,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                         and placings.registration_of(held) == found
                     ):
                         saved, standing = held["pairs"], held.get("standing")
+                        fitted_as = held.get("fitted_as")
                     self._json(
                         placings.record(
                             sources.placings,
@@ -1188,7 +1204,7 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                             pairs=saved,
                             standing=standing,
                             panorama_at=kept and poses.at(kept.x, kept.y, kept.azimuth),
-                            fitted_as=body.get("fitted_as") if found else None,
+                            fitted_as=fitted_as,
                         )
                     )
                     if body.get("answer") in placings.PLACED and photo_id in proposed_prints(

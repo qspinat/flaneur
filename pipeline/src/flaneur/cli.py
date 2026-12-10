@@ -4765,6 +4765,8 @@ def _print_made(
     kept = [_today_file(home, spheres[p], files) for p in panoramas[1:] if home and p in spheres]
     today = [k and [k[0].parent.name, k[0].name] for k in kept]
     answer = [_answered_as(photo.row), photo.row.get("source")]
+    if fitted := photo.row.get("fitted_as"):  # kept as the walk fits it, or not (none before)
+        answer.append(fitted)
     made = [_image(photo.id), answer, carried and carried["made"], photo.drawn]
     placement = photo.placement and _registered_as(photo.placement)
     return _digest([PRINTS_FORMAT, *made, photo.cut_by, placement, directs, today, versions.PRINTS])
@@ -5703,6 +5705,7 @@ def place_photos(
         fixed = _fixed_by_colmap(panoramas.load(conn), read_json(paths.FIXES))  # trusted first
     site = paths.WEB_DATA / "walk.json"
     framed = {p["id"]: p for p in json.loads(site.read_text())["photos"]} if site.exists() else {}
+    mounts = _plate_cuts()
     photos = {
         me.id: {
             "title": me.title,
@@ -5713,13 +5716,15 @@ def place_photos(
             "image": _exported(me.id),
             "inputs": _image(me.id),  # answers say which image they were made on
             **_framing(me.id, framed.get(me.id, {})),
+            "mount": mounts.get(me.id),  # its edges set by eye, as tirages cuts its plate
         }
         for me in walk
         if _exported(me.id).exists()
     }
     for photo_id, laid in _placing_prints(answering).items():  # laid as the walk will
         if photo_id in photos:
-            photos[photo_id].update(laid)
+            photos[photo_id]["cut"] = {k: laid[k] for k in ("plate", "label")}
+            photos[photo_id].update({k: v for k, v in laid.items() if k not in ("plate", "label")})
     if live:  # at their heights (parallax needs them), BD TOPO's facades read
         spheres, segments = _placing_world()
     else:

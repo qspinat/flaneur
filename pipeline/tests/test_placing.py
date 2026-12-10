@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point
 
-from flaneur import depth, depthmaps, facades, match, placing, placings, prints, registration
+from flaneur import depth, depthmaps, facades, match, placing, placings, registration
 from flaneur.gazetteer import to_degrees, to_metres
 from flaneur.registration import ViewOf
 
@@ -22,7 +22,7 @@ def page(tmp_path):
     picture = tmp_path / "p1.jpg"
     cv2.imwrite(str(picture), np.random.default_rng(0).integers(0, 255, (256, 512, 3), np.uint8))
     photo = tmp_path / "pm_1.jpg"
-    cv2.imwrite(str(photo), np.full((60, 80, 3), 200, np.uint8))
+    cv2.imwrite(str(photo), np.random.default_rng(2).integers(0, 255, (60, 80, 3), np.uint8))
     sphere = match.Panorama("p1", 652_058.0, 6_861_530.0, 0.0, 198.0, picture, 6.9, -8.4)
     photos = {
         "pm:1": {
@@ -166,12 +166,12 @@ def test_fewer_points_than_a_print_needs_are_laid_by_the_camera_and_said(page, o
 
     found = json.loads(answer)
     assert status == 200 and found["fitted_as"] == "camera"
-    assert found["not_as_walk"] == "5 points sur le tirage"
+    assert found["not_as_walk"] == "5 points sur le tirage, 6 au moins"
 
 
 def test_points_off_the_photo_s_plate_do_not_make_its_print(page, one):
     sources, _ = page
-    sources.photos["pm:1"]["plate"] = (0.0, 0.0, 0.6, 1.0)  # its right side the mount's
+    sources.photos["pm:1"]["cut"] = {"plate": [0.0, 0.0, 0.6, 1.0], "label": None}  # as tirages
 
     status, answer = one(sources, "POST", "/api/fit", _clicked())
 
@@ -255,7 +255,6 @@ def test_the_page_is_told_the_rules_it_shows():
         "min_standing": registration.MIN_STANDING,
         "view_step": 30,
         "view_fov": match.VIEW_FOV,
-        "print_points": prints.MIN_POINTS,
         "near_m": placing.NEAR_M,
     }
 
@@ -902,7 +901,7 @@ def test_an_answer_in_parallax_refits_from_the_pin_it_started_from(page, one):
 
 def test_the_photo_is_previewed_as_the_walk_draws_it_cut_to_its_plate(page, one, monkeypatch):
     sources, proposal = page
-    sources.photos["pm:1"].update(plate=[0.1, 0.2, 0.7, 0.9], label=[0.5, 0.8, 0.7, 0.9])
+    sources.photos["pm:1"]["cut"] = {"plate": [0.1, 0.2, 0.7, 0.9], "label": [0.5, 0.8, 0.7, 0.9]}
     laid = []
     composite = registration.composite
     monkeypatch.setattr(
@@ -1019,7 +1018,7 @@ def test_an_answer_kept_in_parallax_is_compared_from_the_pin_its_fit_started_fro
     )
 
 
-def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_and_camera(page, one):
+def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_camera_and_fit(page, one):
     sources, proposal = page
     sphere = sources.spheres[0]
     _, _, photo_px, view_px, scene = _street(sphere)
@@ -1033,6 +1032,7 @@ def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_and_camera(page, 
         "lat": pin["lat"],
         "parallax": {"lon": pin["lon"], "lat": pin["lat"]},
         "pairs": {"photo_px": photo_px.tolist(), "view_px": view_px.tolist(), "view": pin["view"]},
+        "fitted_as": "print",
     }
     one(sources, "POST", "/api/answer", first)
     reopened = {
@@ -1047,6 +1047,7 @@ def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_and_camera(page, 
     row = placings.holding(sources.placings)["pm:1"]
     assert status == 200 and row["heading"] == 120.0
     assert row["pairs"] is not None and row["fit"] == "parallax" and placings.standing_of(row)
+    assert row["fitted_as"] == "print"  # how it was fitted, kept with its pairs
 
 
 # --- the hand choices: neighbours, walls, a pair's depth by a second click
@@ -1674,3 +1675,40 @@ def test_a_matcher_that_fails_says_why(page, one):
     status, answer = one(sources, "POST", "/api/suggest", body)
 
     assert status == 500 and "le modèle manque" in answer.decode()
+
+
+def test_a_photo_s_plate_is_cut_as_tirages_will_before_it_has_run(page, one):
+    sources, _ = page
+    scan = np.random.default_rng(1).integers(0, 255, (60, 80, 3), np.uint8)
+    scan[:, 48:] = 255  # its right side a blank mount
+    cv2.imwrite(str(sources.photos["pm:1"]["image"]), scan)
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked())
+
+    assert status == 200 and json.loads(answer)["fitted_as"] == "camera"  # 3 of 6 on the plate
+
+
+def test_pairs_bunched_are_refused_by_the_print_as_by_the_camera(page, one):
+    sources, _ = page
+    bunched = 0.5 + (SPREAD - 0.5) * 0.05
+
+    status, reason = one(sources, "POST", "/api/fit", _clicked(bunched))
+
+    assert status == 400 and "groupés" in reason.decode()
+
+
+def test_each_pair_s_held_out_error_is_by_the_print_without_it_off_the_plate_none(page, one):
+    sources, _ = page
+    eight = np.vstack([SPREAD, [[0.7, 0.2], [0.95, 0.5]]])  # 7 on the plate, 1 off
+    sources.photos["pm:1"]["cut"] = {"plate": [0.0, 0.0, 0.92, 1.0], "label": None}
+
+    _, at_least = one(sources, "POST", "/api/fit", _clicked(SPREAD))
+    _, more = one(sources, "POST", "/api/fit", _clicked(eight))
+
+    assert "refusé" not in json.loads(at_least)["held_out"]  # the camera's, at the least
+    held = json.loads(more)["held_out"]
+    assert (
+        json.loads(more)["fitted_as"] == "print"
+        and held[-1] is None
+        and all(isinstance(e, float) for e in held[:-1])
+    )

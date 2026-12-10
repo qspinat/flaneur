@@ -157,16 +157,28 @@ def fit(
         if h is None:
             raise NotFitted("ces points ne donnent aucune déformation de la photo")
     else:
-        if len(photo) < MIN_POINTS:
-            raise NotFitted(f"il faut au moins {MIN_POINTS} paires de points")
-        apart = np.linalg.norm(photo_px[:, None] - photo_px[None], axis=2).max()
-        if apart < MIN_SPREAD * np.hypot(*photo_size):
-            raise NotFitted("points trop groupés : les écarter sur la photo")
+        clicked_ok(photo_px, view_px, photo_size, side)
         h = _clicked(photo_px, view_px, photo_size, side, view)
     in_unit = np.diag([1 / side, 1 / side, 1.0]) @ h @ np.diag([photo_size[1], photo_size[0], 1.0])
     if not frame_ok(in_unit):
         raise NotFitted("la photo se replie, se retourne ou sort presque de la vue")
     return of(panorama, _to_camera(view, axes) @ in_unit, view, axes), kept
+
+
+def clicked_ok(
+    photo_px: np.ndarray, view_px: np.ndarray, photo_size: tuple[int, int], side: int
+) -> None:
+    """Pairs clicked by hand that a fit may take (NotFitted saying why not): inside the photo and
+    the view, at least MIN_POINTS, spread over MIN_SPREAD of the photo's diagonal."""
+    photo = np.asarray(photo_px, float) / [photo_size[1], photo_size[0]]
+    view_px = np.asarray(view_px, float)
+    if np.any((photo < 0) | (photo > 1)) or np.any((view_px < 0) | (view_px > side)):
+        raise NotFitted("des points tombent hors de la photo ou de la vue")
+    if len(photo) < MIN_POINTS:
+        raise NotFitted(f"il faut au moins {MIN_POINTS} paires de points")
+    apart = np.linalg.norm(photo_px[:, None] - photo_px[None], axis=2).max()
+    if apart < MIN_SPREAD * np.hypot(*photo_size):
+        raise NotFitted("points trop groupés : les écarter sur la photo")
 
 
 def agreeing(photo_px: np.ndarray, view_px: np.ndarray) -> tuple[np.ndarray | None, np.ndarray]:
