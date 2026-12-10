@@ -290,3 +290,26 @@ def test_a_point_its_rays_no_longer_make_moves_with_its_panorama():
 
     turn, at = HOME.axes.T @ _turned(HOME, 5.0).axes, np.array([100.0, 200.0, 2.5])
     np.testing.assert_allclose(r.points.world[-1], at + (known[0] - at) @ turn, atol=1e-9)
+
+
+def test_a_camera_whose_own_panoramas_did_not_move_keeps_it_its_rays_brought_to_now(
+    monkeypatch, capsys
+):
+    kept = _kept("pm:1", (HOME, NEXT, BESIDE), by=_halves("beside"))
+    store = _store()
+    points = store.points("pm:1", "scene:img")
+    home = np.array(_halves("beside")) == "home"  # its points: HOME's only; BESIDE's rays
+    store.save_points(
+        "pm:1",
+        "scene:img",
+        match.Points(points.pixels[home], points.world[home], points.seen[home]),
+    )
+    found = _said_yes(monkeypatch, kept)
+
+    cli._reseat_said_yes(found, cli._Judged(), _seating(HOME, NEXT, _turned(BESIDE, 3.0)))
+
+    assert found["pm:1"] == kept and not paths.MATCHES.exists()
+    assert "recalées" not in capsys.readouterr().out
+    np.testing.assert_allclose(
+        store.stood("pm:1", "scene:img")["beside"][0], _turned(BESIDE, 3.0).axes
+    )

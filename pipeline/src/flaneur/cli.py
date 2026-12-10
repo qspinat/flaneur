@@ -3598,6 +3598,7 @@ class _Reseated(NamedTuple):
     fit_px: tuple[float, float]
     explained: bool
     enough: bool  # points agreeing with it, from enough panoramas: as match.solve asks
+    moved: bool = True  # its camera re-seated (else only its rays: its own panoramas still)
 
 
 def _moved_since(
@@ -3646,28 +3647,31 @@ def _rays_moved(rays: match.Rays, moved: dict, seating: _Seating, band: np.ndarr
 
 def _points_again(
     points: match.Points, observed: match.Observed, moved: dict, stood: chain.Stood
-) -> match.Points:
+) -> tuple[match.Points, match.Points, np.ndarray]:
     """A camera's points made again from its observation's rays (see match.placed), as match
-    makes them; one its rays no longer make (a point focus kept as known, see match.focus) is
-    moved with the panoramas that saw it, on average (one that did not move, where it is)."""
+    makes them, and every point those rays make (the details' pixels, where, seen from what);
+    one of its points the rays no longer make (a point focus kept as known, see match.focus) is
+    moved with the panoramas that saw it, on average (one that did not move, where it is), and
+    which of its points those are."""
     rays = observed.rays
-    world, details, _, _ = match.placed(
+    world, details, _, seen = match.placed(
         rays.keys, rays.sources, rays.origins, rays.directions, rays.casts
     )
+    every = match.Points(observed.pixels[details].astype(float), world, seen)
     row_of = {int(k): row for row, k in enumerate(details)}
-    again = points.world.copy()
+    again, sights = points.world.copy(), points.seen.copy()
+    known = np.zeros(len(points.world), bool)
     for i, k in enumerate(bridging._keys_of(points.pixels, observed)):
         if (row := row_of.get(int(k))) is not None:
-            again[i] = world[row]
-        elif sights := [s for s in points.seen[i] if s in stood]:
+            again[i], sights[i] = world[row], seen[row]
+            continue
+        known[i] = True
+        if mine := [s for s in points.seen[i] if s in stood]:
             again[i] = np.mean(
-                [
-                    _move(points.world[i], moved[s]) if s in moved else points.world[i]
-                    for s in sights
-                ],
+                [_move(points.world[i], moved[s]) if s in moved else points.world[i] for s in mine],
                 axis=0,
             )
-    return replace(points, world=again)
+    return replace(points, world=again, seen=sights), every, known
 
 
 def _fit_px(view: match.View, points: match.Points, size: tuple[int, int]) -> float:
@@ -3712,18 +3716,27 @@ def _reseated(photo_id: str, kept: dict, seating: _Seating) -> _Reseated | None:
     zoomed = photo_id in seating.zoomed  # its bands' details after its own (none said: all)
     band = keys >= observed.own if observed.own else np.full(len(keys), zoomed)
     observed_now = replace(observed, rays=_rays_moved(observed.rays, moved, seating, band))
-    points_now = _points_again(points, observed_now, moved, stood)
+    points_now, every, known = _points_again(points, observed_now, moved, stood)
     stood_now = stood | {i: (seating.now[i].axes, move[2]) for i, move in moved.items()}
-    view = m.view(seating.street(m.x, m.y))
     mine = {i: v for i, v in moved.items() if any(i in seen for seen in points.seen)}
-    seated = (  # the photo's lens is the same: only where it stood; its panoramas still: there
-        match.refine_level(view, points_now.world, points_now.pixels, observed.size, lens=False)
-        if mine
-        else view
+    if not mine:  # its own panoramas did not move: its rays as they stand, the camera there
+        fit = _fit_px(m.view(seating.street(m.x, m.y)), points, observed.size)
+        return _Reseated(
+            kept, observed_now, points_now, store, inputs, stood_now, (fit, fit), True, True, False
+        )
+    view = m.view(seating.street(m.x, m.y))
+    seated = match.refine_level(  # the photo's lens is the same: only where it stood
+        view, points_now.world, points_now.pixels, observed.size, lens=False
     )
-    off = match.project(seated, points_now.world, observed.size) - points_now.pixels
-    agree = np.nan_to_num(np.linalg.norm(off, axis=1), nan=np.inf) <= match.REPROJECTION_PX
-    sources = {s for seen in points_now.seen[agree] for s in seen if not s.startswith(match.VIA)}
+    # as match.solve counts them: every point its rays make, and those focus kept as known
+    counted = match.Points(
+        np.vstack([every.pixels, points_now.pixels[known]]),
+        np.vstack([every.world, points_now.world[known]]),
+        np.concatenate([every.seen, points_now.seen[known]]),
+    )
+    off = match.project(seated, counted.world, observed.size) - counted.pixels
+    agree = np.nan_to_num(np.linalg.norm(off, axis=1), nan=np.inf) < match.REPROJECTION_PX
+    sources = {s for seen in counted.seen[agree] for s in seen if not s.startswith(match.VIA)}
     camera = m.seated(seated, seating.street(seated.x, seated.y))
     now = {**kept, **asdict(camera), "agree": int(agree.sum()), "panoramas": len(sources)}
     if (place := seating.places.get(photo_id)) is not None:
@@ -3735,10 +3748,11 @@ def _reseated(photo_id: str, kept: dict, seating: _Seating) -> _Reseated | None:
         store,
         inputs,
         stood_now,  # those that moved less than RESEAT_M, RESEAT_DEG: as they stood, to come
-        # the same details: the camera as it was, as re-seated (as match.solve counts them)
+        # the same details: the camera as it was, as re-seated
         (_fit_px(view, points, observed.size), _fit_px(seated, points_now, observed.size)),
         _explained(view, seated, mine),
         agree.sum() >= match.MIN_AGREE and len(sources) >= match.MIN_SOURCES,
+        True,
     )
 
 
@@ -3753,15 +3767,20 @@ def _reseat_said_yes(found: dict, judged: "_Judged", seating: _Seating) -> None:
     """Re-seats every placement said yes to whose panoramas moved since (see _reseated), in
     `found` and on disk: matches.json first, then each one's observation and points, kept as the
     panoramas stand now (a stop between: re-seated again, from where it now stands). One that
-    would fit its points worse than RESEAT_WORSE_PX, move more than its panoramas explain, or
-    no longer be the camera the yes was given to (see _Judged.on), is left as it is, and said;
-    those whose observation does not say how their panoramas stood are counted."""
-    seated, off, few, unknown = [], [], [], 0
+    would fit its points worse than RESEAT_WORSE_PX, move more than its panoramas explain, no
+    longer be the camera the yes was given to (see _Judged.on), or keep too few points agreeing
+    with it (as match.solve asks), is left as it is, and said; one whose own panoramas did not
+    move keeps its camera, its rays only as they stand; those whose observation does not say how
+    their panoramas stood are counted."""
+    seated, off, few, rays_only, unknown = [], [], [], [], 0
     for k, kept in found.items():
         if not (kept and "x" in kept and judged.holds(k, kept)):
             continue
         if (r := _reseated(k, kept, seating)) is None:
             unknown += not _says_how_they_stood(k, kept)
+            continue
+        if not r.moved:
+            rays_only.append((k, kept, r))
             continue
         fits = r.fit_px[1] <= r.fit_px[0] + RESEAT_WORSE_PX
         good = r.enough and fits and r.explained and judged.holds(k, r.kept)
@@ -3770,9 +3789,10 @@ def _reseat_said_yes(found: dict, judged: "_Judged", seating: _Seating) -> None:
         found[k] = r.kept
     if seated:
         write_json(paths.MATCHES, found)
-        for k, _, r in seated:  # the observation last: how its panoramas stand, once all is
-            r.store.save_points(k, r.inputs, r.points)
-            r.store.save_observed(k, r.inputs, r.observed, r.stood)
+    for k, _, r in seated + rays_only:  # the observation last: how its panoramas stand, once all is
+        r.store.save_points(k, r.inputs, r.points)
+        r.store.save_observed(k, r.inputs, r.observed, r.stood)
+    if seated:
         moved = [np.hypot(r.kept["x"] - was["x"], r.kept["y"] - was["y"]) for _, was, r in seated]
         turned = [abs(angle(r.kept["heading"], was["heading"])) for _, was, r in seated]
         typer.echo(
