@@ -437,7 +437,7 @@ async function findNear() {
   const still = near.findIndex((p) => p.id === shown);  // a small move keeps the panorama shown
   const opening = reopenedWith?.registration.panorama ?? toLay?.panorama;
   const home = opening ? near.findIndex((p) => p.id === opening) : -1;
-  if (still >= 0) { at = still; drawNear(); where(); drawLooking(); } else await goTo(Math.max(0, home));
+  if (still >= 0) { at = still; drawNear(); where(); } else await goTo(Math.max(0, home));
 }
 async function goTo(i) {
   if (i < 0 || i >= near.length) return;
@@ -467,13 +467,14 @@ async function goTo(i) {
   else { say('Pas de proposition : la poser par points.'); enterPairing(); }
 }
 
-/** A photo said near: match's pairs laid in the view they were found in, the parallax on, and
- *  the photo fitted from them at once (once the walls are there); the user corrects them. */
-/** Pairs found by matching laid as if clicked (`photo_px`, `view_px`: the pictures as shown). */
+/** Pairs found by matching laid as if clicked (`photo_px`, `view_px`: the pictures as shown),
+ *  in place of those there and of a click half made. */
 function layPairs({ photo_px, view_px }) {
-  pairs = photo_px.map((px, i) => [px, view_px[i]]);
+  pairs = photo_px.map((px, i) => [px, view_px[i]]); waiting = null; target = null;
   drawDots(); help();
 }
+/** A photo said near: match's pairs laid in the view they were found in, the parallax on, and
+ *  the photo fitted from them at once (once the walls are there); the user corrects them. */
 async function layOffer() {
   const { view: seen, pairs: laid } = toLay, here = near[at].id, me = photo;
   toLay = null; view = { ...seen }; asking++;  // a proposal on its way: no longer wanted
@@ -489,13 +490,21 @@ async function layOffer() {
 // --- pairs proposed: the photo matched against the view shown, as match matches them
 let suggesting = 0;      // the latest pairs asked for (an older answer coming back is ignored)
 async function suggestPairs() {
-  if (at < 0 || !photo) return;
-  const mine = ++suggesting, me = photo, here = near[at].id, heading = view.heading;
-  say('Paires proposées : la photo comparée à la vue…');
+  if (!photo || !near[at] || !view) return;
+  asking++;  // a proposal on its way: no longer wanted (as for a near offer)
+  const mine = ++suggesting, me = photo, here = near[at].id, mirrored = flipped;
+  const seen = JSON.stringify(view), clicked = JSON.stringify([pairs, waiting]);
+  const asked = 'Paires proposées : la photo comparée à la vue…';
+  say(asked);
   let found;
   try { found = await post('/api/suggest', about({ flipped })); }
   catch (error) { if (mine === suggesting) say(error.message); return; }
-  if (mine !== suggesting || photo !== me || near[at]?.id !== here || view.heading !== heading) return;
+  const still = mine === suggesting && photo === me && near[at]?.id === here && flipped === mirrored
+    && JSON.stringify(view) === seen && JSON.stringify([pairs, waiting]) === clicked;
+  if (!still) {  // turned, flipped, moved on, or pairs clicked meanwhile: left as they are
+    if (mine === suggesting && $('message').textContent === asked) say('');
+    return;
+  }
   if (found.photo_px.length < rules.min_points) {
     say(`Pas de paires sûres : ${found.agreeing} des ${found.matched} appariées s'accordent. La vue montre-t-elle ce que montre la photo ?`);
     return;
@@ -517,10 +526,10 @@ const about = (more) => ({ photo_id: photo.id, panorama: near[at].id, view, head
 function where() {
   $('where').textContent = at < 0 ? '' :
     `Panorama ${at + 1}/${near.length}, à ${near[at].metres} m, vue vers ${Math.round(view.heading)}°`;
-  refreshChrome();
+  drawLooking(); refreshChrome();
 }
 async function showView() {
-  where(); depthAhead(); drawLooking();
+  where(); depthAhead();
   $('today').src = at < 0 ? '' : viewUrl(); if (tinted) showTint();
   if (parallaxOn && scene) wallsInView();  // the view turned or changed: its walls drawn again
   shown($('laid'), '');
@@ -995,7 +1004,7 @@ function parallaxAfresh() {
 // --- points clicked in pairs: the photo, then the view
 function enterPairing() {
   if (at < 0) return;
-  pairing = true; pairs = []; waiting = null; parallaxAfresh();
+  pairing = true; pairs = []; waiting = null; parallaxAfresh(); where();  // the view may have turned
   $('square').style.display = 'none'; $('pinned').style.display = 'none'; $('pair').classList.add('on');
   $('photo').src = photoUrl();
   $('view').src = viewUrl(); shown($('view-laid'), '');
@@ -1333,7 +1342,7 @@ function actionList() {
   return [
     { label: pairing ? 'Garder ce calage' : 'Garder : elle tombe juste', key: '↵', run: keep, main: true, why: notKeepable() },
     { label: pairing ? 'Sortir des points' : 'Poser par points', key: 'F', run: togglePoints, why: at < 0 ? 'Aucun panorama' : '' },
-    { label: 'Proposer des paires', key: 'M', run: suggestPairs, why: at < 0 ? 'Aucun panorama' : '' },
+    { label: 'Proposer des paires', key: 'M', run: suggestPairs, why: !near[at] ? 'Aucun panorama' : '' },
     ...(pairing && (pairs.length || waiting) ? [{ label: 'Reprendre la dernière paire', key: '⌫', run: takeBackPair }] : []),
     { label: 'Retourner l\'image', key: 'R', run: flip, why: at < 0 ? 'Aucun panorama' : '' },
     ...[['Murs', 'W', 'walls'], ['Voisins', 'V', 'neighbours']].map(([label, key, name]) => ({

@@ -1124,11 +1124,19 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                     sphere, view = here(sphere), ViewOf(**body["view"])
                     flipped = bool(body.get("flipped"))
                     picture = photo_image(photo_id, flipped)
-                    with sources.matching:
-                        found = sources.match_pictures(
-                            picture, flipped, cut(sphere.id, view), photo_id
+                    try:
+                        with sources.matching:
+                            found = sources.match_pictures(
+                                picture, flipped, cut(sphere.id, view), photo_id
+                            )
+                        photo_px, view_px, agreeing = suggested(*found, picture.shape[:2])
+                    except (RuntimeError, OSError, cv2.error) as error:  # the matcher's
+                        self._send(
+                            500,
+                            f"appariement impossible : {error}".encode(),
+                            "text/plain; charset=utf-8",
                         )
-                    photo_px, view_px, agreeing = suggested(*found, picture.shape[:2])
+                        return
                     self._json(
                         {
                             "photo_px": photo_px.tolist(),

@@ -1620,3 +1620,17 @@ def test_pairs_are_proposed_in_the_view_shown(page, one):
     assert found["matched"] == 60 and 0 < len(found["photo_px"]) <= placing.SUGGESTED
     assert found["agreeing"] >= placing.SUGGEST_LEAST
     assert shown["sizes"][1] == (placing.SHOWN, placing.SHOWN)  # the view as the page shows it
+
+
+def test_a_matcher_that_fails_says_why(page, one):
+    sources, _ = page
+
+    def fails(*_):
+        raise RuntimeError("le modèle manque")
+
+    sources.match_pictures = fails
+    body = {"photo_id": "pm:1", "panorama": "p1", "view": {"heading": 140.0}, "flipped": False}
+
+    status, answer = one(sources, "POST", "/api/suggest", body)
+
+    assert status == 500 and "le modèle manque" in answer.decode()
