@@ -1892,7 +1892,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             at.heights.origin_z,
             at.depth,
         )
-        store.save_observed(me.id, inputs, observed)
+        store.save_observed(me.id, inputs, observed, at.near_by)  # those its rays come from
         # this matcher's trace, the caption's place, what the photo was matched from
         at.traces.setdefault(me.id, {})[matcher] = at.run[me.id] = {
             **_traced(trace),
@@ -2012,6 +2012,7 @@ def match_photos(
     scenes = _scenes(walk, near_by)
     blocks = then(date.today().year).blocks
     found, judged, proposed = _matches(), _Judged(), read_json(paths.PROPOSED_CAMERAS)
+    _reseat_said_yes(found, judged, near_by, heights.street)  # nothing matched again
     chosen = [me for me in _to_match(walk) if not photo or me.id in photo]
     fixed = _colmap_fixed()
     walls = _wall_scenes(near_by, fixed)
@@ -3551,6 +3552,154 @@ def _observed_of(store: chain.Store, photo_id: str, inputs: str, kept: dict | No
     if found is None and (tried := (kept or {}).get("tried_from")):
         found = store.observed(photo_id, tried)
     return found
+
+
+# a panorama moved this far, or turned this much, since an observation was made from it: the
+# placement said yes to is re-seated on it (see _reseated); less is the rounding of its pose
+RESEAT_M = 0.01
+RESEAT_DEG = 0.01
+RESEAT_WORSE_PX = 1.0  # a camera re-seated fits its points this much worse at most (median)
+
+
+class _Reseated(NamedTuple):
+    """A placement said yes to, re-seated on today's panoramas (see _reseated): kept as now, its
+    observation and points in today's frame, where they are kept, and how well each camera fits
+    its points (median pixels: as it was, as re-seated)."""
+
+    kept: dict
+    observed: match.Observed
+    points: match.Points
+    store: chain.Store
+    inputs: str
+    fit_px: tuple[float, float]
+
+
+def _moved_since(
+    stood: chain.Stood, now: dict[str, match.Panorama]
+) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """The panoramas an observation was made from that moved or turned since (see
+    chain.Store.stood), each as (turn, place then, place now): a ray seen from it turns about
+    its place, `direction @ turn` (the axes then to the axes now)."""
+    moved = {}
+    for i, (axes, at) in stood.items():
+        if (p := now.get(i)) is None:
+            continue
+        turn, there = axes.T @ p.axes, placing._at(p)
+        turned = np.degrees(np.arccos(np.clip((np.trace(turn) - 1) / 2, -1.0, 1.0)))
+        if turned > RESEAT_DEG or np.linalg.norm(there - at) > RESEAT_M:
+            moved[i] = (turn, at, there)
+    return moved
+
+
+def _rays_moved(rays: match.Rays, moved: dict) -> match.Rays:
+    """An observation's rays as their panoramas stand now (see _moved_since): each turned about
+    its panorama, and where it met a wall (none: NaN) with it."""
+    origins, directions, casts = rays.origins.copy(), rays.directions.copy(), rays.casts.copy()
+    sources = rays.sources.astype(str)
+    for i, (turn, at, there) in moved.items():
+        mine = sources == i
+        directions[mine] = directions[mine] @ turn
+        casts[mine] = there + (casts[mine] - at) @ turn
+        origins[mine] = there
+    return replace(rays, origins=origins, directions=directions, casts=casts)
+
+
+def _points_moved(points: match.Points, moved: dict, stood: chain.Stood) -> match.Points:
+    """A camera's points as their panoramas stand now: each moved as the panoramas that saw it
+    moved (see _moved_since), on average (one that did not move, where it is)."""
+    world = points.world.copy()
+    for k, seen in enumerate(points.seen):
+        sights = [s for s in seen if s in stood]
+        if sights:
+            world[k] = np.mean(
+                [
+                    moved[s][2] + (points.world[k] - moved[s][1]) @ moved[s][0]
+                    if s in moved
+                    else points.world[k]
+                    for s in sights
+                ],
+                axis=0,
+            )
+    return replace(points, world=world)
+
+
+def _fit_px(view: match.View, points: match.Points, size: tuple[int, int]) -> float:
+    """How far a camera sees its points from where the photo shows them (median pixels)."""
+    off = np.linalg.norm(match.project(view, points.world, size) - points.pixels, axis=1)
+    return float(np.median(np.nan_to_num(off, nan=1e3)))
+
+
+def _reseated(
+    photo_id: str, kept: dict, now: dict[str, match.Panorama], street: Callable
+) -> _Reseated | None:
+    """A placement said yes to, on today's panoramas: its rays and points turned with the
+    panoramas they were seen from since (see chain.Store.stood), its camera refined from where it
+    was on the same points (match.refine_level). The same details matched, the yes still holds:
+    nothing matched again. None when none of its panoramas moved, or nothing says how they stood
+    (a camera proposed, a chained one, an observation kept before it said so)."""
+    m = _situation(kept)
+    if chaining.is_chained(m.inputs) or (at := _kept_store(m, kept)) is None:
+        return None
+    store, inputs = at
+    if (stood := store.stood(photo_id, inputs)) is None or not (moved := _moved_since(stood, now)):
+        return None
+    observed, points = store.observed(photo_id, inputs), store.points(photo_id, inputs)
+    if observed is None or points is None:
+        return None
+    points_now = _points_moved(points, moved, stood)
+    view = match.View(m.x, m.y, street(m.x, m.y) + m.above_street, m.heading, m.horizon, m.fov)
+    seated = match.refine_level(view, points_now.world, points.pixels, observed.size)
+    camera = {
+        "x": round(float(seated.x), 2),
+        "y": round(float(seated.y), 2),
+        "above_street": round(float(seated.z - street(seated.x, seated.y)), 2),
+        "heading": round(float(seated.heading) % 360, 2),
+        "horizon": round(float(seated.horizon), 4),
+        "fov": round(float(seated.fov), 2),
+    }
+    return _Reseated(
+        {**kept, **camera},
+        replace(observed, rays=_rays_moved(observed.rays, moved)),
+        points_now,
+        store,
+        inputs,
+        (_fit_px(view, points, observed.size), _fit_px(seated, points_now, observed.size)),
+    )
+
+
+def _reseat_said_yes(
+    found: dict, judged: "_Judged", near_by: list[match.Panorama], street: Callable
+) -> None:
+    """Re-seats every placement said yes to whose panoramas moved since (see _reseated), in
+    `found` and on disk: matches.json first, then each one's observation and points, kept as the
+    panoramas stand now (a stop between: re-seated again, from where it now stands). One that
+    would fit its points worse than RESEAT_WORSE_PX is left as it is, and said."""
+    now = {p.id: p for p in near_by}
+    seated, off = [], []
+    for k, kept in found.items():
+        if kept and "x" in kept and judged.holds(k, kept):
+            if (r := _reseated(k, kept, now, street)) is not None:
+                fits = r.fit_px[1] <= r.fit_px[0] + RESEAT_WORSE_PX
+                (seated if fits else off).append((k, kept, r))
+    for k, _, r in seated:
+        found[k] = r.kept
+    if seated:
+        write_json(paths.MATCHES, found)
+        for k, _, r in seated:
+            r.store.save_observed(k, r.inputs, r.observed, near_by)
+            r.store.save_points(k, r.inputs, r.points)
+        moved = [np.hypot(r.kept["x"] - was["x"], r.kept["y"] - was["y"]) for _, was, r in seated]
+        turned = [abs(angle(r.kept["heading"], was["heading"])) for _, was, r in seated]
+        typer.echo(
+            f"{len(seated)} caméras dites justes recalées sur les panoramas d'aujourd'hui "
+            f"(médiane {median(moved):.2f} m et {median(turned):.2f}°, au plus "
+            f"{max(moved):.2f} m et {max(turned):.2f}°)"
+        )
+    if off:
+        typer.echo(
+            "laissées telles quelles, leurs points s'accordant moins une fois recalées : "
+            + ", ".join(k for k, _, _ in off)
+        )
 
 
 def _found_from(photo_id: str, kept: dict) -> tuple | None:

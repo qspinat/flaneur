@@ -29,6 +29,9 @@ CHAIN_M = 80  # a photo is chained to old photos placed this near its caption's 
 MOST_ROUNDS = 5
 KEPT = 128  # photos' features kept in memory (about 1 MB each)
 
+# how each panorama an observation was made from stood then: its axes and place, by id
+Stood = dict[str, tuple[np.ndarray, np.ndarray]]
+
 
 @dataclass(frozen=True)
 class Anchor:
@@ -145,17 +148,46 @@ class Store:
         self._features[key] = found
         return found
 
-    def save_observed(self, photo_id: str, inputs: str, observed: match.Observed) -> None:
+    def save_observed(
+        self,
+        photo_id: str,
+        inputs: str,
+        observed: match.Observed,
+        stood: Iterable[match.Panorama] = (),
+    ) -> None:
+        """A photo's observation, and how the panoramas its rays come from stood (`stood`: each
+        one's axes and place, see Stood): its rays are in the world as they stood then."""
         rays = {f.name: getattr(observed.rays, f.name) for f in fields(match.Rays)}
         rays["sources"] = rays["sources"].astype(str)
+        seen = set(rays["sources"])
+        stood = [p for p in stood if p.id in seen]
         _savez(
             self._path("observed", photo_id, ".npz"),
             inputs=inputs,
             pixels=observed.pixels,
             size=observed.size,
             views=observed.views,
+            stood_ids=np.array([p.id for p in stood], str),
+            stood_axes=np.array([p.axes for p in stood]).reshape(-1, 3, 3),
+            stood_at=np.array([[p.x, p.y, p.z] for p in stood]).reshape(-1, 3),
             **rays,
         )
+
+    def stood(self, photo_id: str, inputs: str) -> Stood | None:
+        """How the panoramas a photo's observation was made from stood then (see save_observed):
+        none for one made from other inputs, or kept before it said so."""
+        path = self._path("observed", photo_id, ".npz")
+        if not path.exists():
+            return None
+        with np.load(path) as kept:
+            if str(kept["inputs"]) != inputs or "stood_ids" not in kept:
+                return None
+            return {
+                str(i): (axes, at)
+                for i, axes, at in zip(
+                    kept["stood_ids"], kept["stood_axes"], kept["stood_at"], strict=True
+                )
+            }
 
     def observed(self, photo_id: str, inputs: str) -> match.Observed | None:
         """A photo's observation, if made from these `inputs` (see cli._inputs)."""
