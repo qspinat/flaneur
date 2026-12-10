@@ -215,6 +215,8 @@ def test_the_page_is_told_the_rules_it_shows():
         "min_points": registration.MIN_POINTS,
         "min_standing": registration.MIN_STANDING,
         "view_step": 30,
+        "view_fov": match.VIEW_FOV,
+        "view_pitch": match.VIEW_PITCH,
         "near_m": placing.NEAR_M,
     }
 
@@ -1542,3 +1544,80 @@ def test_a_photo_with_a_print_proposed_answered_otherwise_keeps_its_answer(page,
 
     assert status == 200 and json.loads(body)["photo"] is None
     assert _choices(sources) == [("pm:1", "mine")]
+
+
+def _seen_twice(n: int, seed: int = 0) -> tuple[np.ndarray, np.ndarray]:
+    """Details of a facade seen by two cameras a few metres apart: their pixels in each (800 px)."""
+    rng = np.random.default_rng(seed)
+    across = rng.uniform([-6, -4], [6, 4], (n, 2))
+    world = np.column_stack([across, 12 + 0.3 * across[:, 0]])  # a plane, slanting
+    turn = cv2.Rodrigues(np.array([0.0, 0.15, 0.02]))[0]
+
+    def seen(points: np.ndarray) -> np.ndarray:
+        return 600 * points[:, :2] / points[:, 2:] + 400
+
+    return seen(world), seen(world @ turn.T + [1.5, 0.2, 0.5])
+
+
+def test_pairs_proposed_agree_on_one_geometry_wrong_matches_left_out():
+    photo_px, view_px = _seen_twice(60)
+    wrong = np.random.default_rng(1).uniform(0, 800, (20, 2))
+    photo_px, view_px = np.vstack([photo_px, wrong]), np.vstack([view_px, wrong[::-1]])
+    scores = np.r_[np.full(60, 0.5), np.full(20, 0.9)]  # the wrong ones scored best
+
+    taken, _, agreeing = placing.suggested(photo_px, view_px, scores, (800, 800), side=800)
+
+    assert 0 < len(taken) <= placing.SUGGESTED and agreeing <= 60
+    assert not {tuple(p) for p in taken} & {tuple(p) for p in wrong}
+
+
+def test_pairs_proposed_are_spread_over_the_photo():
+    photo_px, view_px = _seen_twice(200)
+    scores = -np.linalg.norm(photo_px - photo_px.min(axis=0), axis=1)  # the best in one corner
+
+    taken, _, _ = placing.suggested(photo_px, view_px, scores, (800, 800), side=800)
+
+    spread = np.ptp(taken, axis=0) / np.ptp(photo_px, axis=0)
+    assert (spread > 0.7).all()  # across most of the photo, not its best corner only
+
+
+def test_too_few_matches_agreeing_propose_no_pair():
+    photo_px, view_px = _seen_twice(placing.SUGGEST_LEAST - 5)  # agreeing, but too few
+    wrong = np.random.default_rng(2).uniform(0, 800, (40, 2))
+
+    taken, seen, agreeing = placing.suggested(
+        np.vstack([photo_px, wrong]), np.vstack([view_px, wrong[::-1]]), np.ones(50), (800, 800)
+    )
+
+    assert len(taken) == len(seen) == 0 and agreeing < placing.SUGGEST_LEAST
+
+
+def test_matches_gathered_on_one_spot_of_the_view_propose_no_pair():
+    photo_px, _ = _seen_twice(60)
+    spot = photo_px * 0.01 + [600, 400]  # the whole photo onto a few pixels: a far chance fit
+
+    taken, _, agreeing = placing.suggested(photo_px, spot, np.ones(60), (800, 800), side=800)
+
+    assert len(taken) == 0 and agreeing >= placing.SUGGEST_LEAST
+
+
+def test_pairs_are_proposed_in_the_view_shown(page, one):
+    sources, _ = page
+    photo_px, view_px = _seen_twice(60)
+    shown = {}
+
+    def matched(photo, today):  # the matches in the photo as shown (80 × 60), the view's
+        shown["sizes"] = (photo.shape[:2], today.shape[:2])
+        return photo_px * 0.1, view_px, np.ones(len(photo_px))
+
+    sources.match_pictures = matched
+    view = {"heading": 140.0, "pitch": 0.0, "fov": 60.0}
+    body = {"photo_id": "pm:1", "panorama": "p1", "view": view, "flipped": False}
+
+    status, answer = one(sources, "POST", "/api/suggest", body)
+
+    assert status == 200
+    found = json.loads(answer)
+    assert found["matched"] == 60 and 0 < len(found["photo_px"]) <= placing.SUGGESTED
+    assert found["agreeing"] >= placing.SUGGEST_LEAST
+    assert shown["sizes"][1] == (placing.SHOWN, placing.SHOWN)  # the view as the page shows it

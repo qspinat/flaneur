@@ -38,6 +38,18 @@ from flaneur.sources import append_row, number, rows
 PAGE = Path(__file__).with_name("placing_page.html")
 HIGHEST_WALL_M = 80.0  # a wall's top, over the street, at most (the page's field says so too)
 NEAR_M = queueing.NEAR_M  # the panoramas offered around a photo's spot (where proposals are made)
+# pairs proposed between the photo and the view shown (see suggested): at most this many, spread
+# over the photo, among matches agreeing on one facade's geometry (a homography, RANSAC, this many
+# pixels off at most), when at least SUGGEST_LEAST do. Measured 2026-12-11 on the 74 cameras said
+# yes to, the view from their panorama toward them against it turned 90° and 180°: 25 agreeing
+# keeps 95 % of the right views and 1 of the 148 turned away (33: 88 %, none); and when they
+# spread over the view at least this much as over the photo (deviations, shares of each one's
+# longer side: the photo on a far spot of the view, a chance fit): 0.3 keeps the same 95 % and
+# none turned away (the right ones: 0.46 and over for 95 % of them)
+SUGGESTED = 12
+SUGGEST_PX = 8.0
+SUGGEST_LEAST = 25
+SUGGEST_SCALE = 0.3
 SHOWN = 2 * match.VIEW_SIDE  # a view's side as the page shows it: 1280 px, what 75° of a
 # panorama 6144 px around holds (see Sources.full)
 FULL_WIDTH = round(SHOWN * 360 / match.VIEW_FOV)  # 6144 px around: SHOWN px in a 75° view
@@ -105,6 +117,12 @@ class Sources:
     fill: Callable[[facades.Scene], Fill | None] = lambda _: None
     # the matcher, one thing at a time: proposals, and depth when it must be made
     matching: threading.Lock = field(default_factory=threading.Lock)
+    # two pictures (BGR) matched: each match's pixels in the first, in the second, its score
+    match_pictures: Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, ...]] = lambda *_: (
+        np.empty((0, 2)),
+        np.empty((0, 2)),
+        np.empty(0),
+    )
     # where the panoramas stand (see placings.where): answers follow them
     now: dict[str, tuple[float, float, float]] = field(init=False, default_factory=dict)
 
@@ -135,6 +153,8 @@ def settings() -> dict:
         "min_points": registration.MIN_POINTS,
         "min_standing": registration.MIN_STANDING,
         "view_step": 360 // len(match.VIEW_HEADINGS),
+        "view_fov": match.VIEW_FOV,
+        "view_pitch": match.VIEW_PITCH,
         "near_m": NEAR_M,
     }
 
@@ -689,6 +709,43 @@ def reopened(sources: Sources, photo_id: str) -> dict:
     }
 
 
+def suggested(
+    photo_px: np.ndarray,
+    view_px: np.ndarray,
+    scores: np.ndarray,
+    photo_size: tuple[int, int],
+    most: int = SUGGESTED,
+    side: int = SHOWN,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Pairs to propose from matches between a photo and a view (pixels in each, scores): those
+    agreeing on one facade's geometry (a homography, RANSAC within SUGGEST_PX), the best first,
+    each next one the farthest on the photo from those taken: `most` at most, spread over it;
+    and how many agree. None when fewer than SUGGEST_LEAST agree, or they spread over the view
+    (`side` pixels square) far less than over the photo (of `photo_size`: SUGGEST_SCALE): the
+    view does not show what the photo shows."""
+    none = np.empty((0, 2)), np.empty((0, 2))
+    if len(photo_px) < SUGGEST_LEAST:
+        return *none, 0
+    _, inliers = cv2.findHomography(photo_px, view_px, cv2.RANSAC, SUGGEST_PX)
+    kept = np.empty(0, int) if inliers is None else np.flatnonzero(inliers.ravel())
+    if len(kept) < SUGGEST_LEAST:
+        return *none, len(kept)
+    on_view = np.std(view_px[kept], axis=0).mean() / side
+    on_photo = np.std(photo_px[kept], axis=0).mean() / max(photo_size)
+    if on_view < SUGGEST_SCALE * on_photo:
+        return *none, len(kept)
+    kept = kept[np.argsort(-scores[kept], kind="stable")]
+    taken = [kept[0]]
+    far = np.linalg.norm(photo_px[kept] - photo_px[kept[0]], axis=1)
+    while len(taken) < min(most, len(kept)):
+        nxt = int(np.argmax(far))
+        if far[nxt] <= 0:
+            break
+        taken.append(kept[nxt])
+        far = np.minimum(far, np.linalg.norm(photo_px[kept] - photo_px[kept[nxt]], axis=1))
+    return photo_px[taken], view_px[taken], len(kept)
+
+
 def _jpeg(image: np.ndarray) -> bytes:
     return cv2.imencode(".jpg", image, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
 
@@ -1059,6 +1116,20 @@ def serve(sources: Sources, port: int) -> HTTPServer:
                         )
                     self._json(
                         {**_print_answered(sources, photo_id, body["choice"]), "answer": saved}
+                    )
+                elif self.path == "/api/suggest":  # pairs proposed in the view shown
+                    sphere, view = here(sphere), ViewOf(**body["view"])
+                    picture = photo_image(photo_id, bool(body.get("flipped")))
+                    with sources.matching:
+                        found = sources.match_pictures(picture, cut(sphere.id, view))
+                    photo_px, view_px, agreeing = suggested(*found, picture.shape[:2])
+                    self._json(
+                        {
+                            "photo_px": photo_px.tolist(),
+                            "view_px": view_px.tolist(),
+                            "matched": len(found[0]),
+                            "agreeing": agreeing,
+                        }
                     )
                 elif self.path == "/api/fit":
                     sphere = here(sphere)

@@ -5900,6 +5900,20 @@ def place_photos(
 
     depth_made = depthmaps.Depthmaps(matching)  # live: the model loaded at the first need
 
+    def match_pictures(photo: np.ndarray, today: np.ndarray) -> tuple[np.ndarray, ...]:
+        """A photo and a view (BGR, as the page shows them) matched as match matches them (the
+        photo at match.PHOTO_SIDE, the view at match.VIEW_SIDE, DISK's): each match's pixels in
+        the photo and in the view as shown, and its score."""
+        matcher = models().matcher
+        small = match.shrunk(photo)
+        side = match.VIEW_SIDE
+        view = cv2.resize(today, (side, side), interpolation=cv2.INTER_AREA)
+        a, b = matcher.features(small), matcher.features(view)
+        pairs, scores = matcher.scored_pairs(a, b)
+        to_photo = photo.shape[0] / small.shape[0]
+        to_view = today.shape[0] / side
+        return a.keypoints[pairs[:, 0]] * to_photo, b.keypoints[pairs[:, 1]] * to_view, scores
+
     def maps_of(panorama: str) -> np.ndarray | None:
         """A panorama's views' depth by the model (MoGe-2), made the first time it is asked."""
         return depth_made.maps(by_id[panorama]) if panorama in by_id else None
@@ -5927,6 +5941,7 @@ def place_photos(
         walls=paths.WALLS,
         matching=matching,
         fill=depthmaps.fills(maps_of, parts_of),
+        match_pictures=match_pictures,
     )
     with httpx.Client(timeout=10, follow_redirects=True) as client:
         _serve_page(
