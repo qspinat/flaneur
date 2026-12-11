@@ -98,6 +98,7 @@
   "LOMAG": "'lomag'",
   "MARKED_TO": "0.015",
   "MATCHERS": "[['disk', ['DISK', 64, 'view_features', 'raw']], ['lomag', ['LoMa-G', 16, 'view_features_lomag', 'lomag']]]",
+  "MATCH_APART_M": "7.0",
   "MATCH_PANORAMAS": "16",
   "MATCH_RADIUS_M": "60",
   "MERGED_M": "0.3",
