@@ -1361,8 +1361,8 @@ def _compared_with(
     """The panoramas `match` compares a photo with: MATCH_PANORAMAS of those within
     MATCH_RADIUS_M of its place (`here`: the caption's, or the review's, never a previous
     match's: see _place_of), nearest first (ties: in `near_by`'s order), none within
-    MATCH_APART_M of one nearer (see _spaced): a caption can put a photo 30 m off, and where
-    panoramas crowd, the 16 nearest reach only 15 m."""
+    MATCH_APART_M of one nearer (see _spaced): half the photos said right stood 17 m or more
+    from their caption's place, and where panoramas crowd, the 16 nearest reach only 15 m."""
     return _spaced(_reach(near_by)(here), MATCH_PANORAMAS)
 
 
@@ -1871,7 +1871,16 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
         trace = match.Trace()
         mine = store.features(me.id, _image(me.id), lambda image=image: match.shrunk(image))
         observed = match.observe(
-            image, near, at.blocks, views, where, trace, mine, at.heights.origin_z, at.depth
+            image,
+            near,
+            at.blocks,
+            views,
+            where,
+            trace,
+            mine,
+            at.heights.origin_z,
+            at.depth,
+            zoom_from=_reach(at.near_by)(here),  # a landmark zoomed on from the nearest
         )
         first = match.place(observed, where, trace)
         observed, (camera, walls, points), focus = match.focus(
@@ -2732,7 +2741,8 @@ def _check_area(
         span = (0.0, keep) if rng.random() < 0.5 else (1 - keep, 1.0)  # one side or the other
         band = fakes.aged(fakes.mixed(true, elsewhere, span), rng)
         # as match compares a photo (see _compared_with): within reach of the area only
-        others = _compared_with([p for p in near_by if p.id != me.id], (me.x, me.y))
+        pool = [p for p in near_by if p.id != me.id]
+        others = _compared_with(pool, (me.x, me.y))
         compared = {me.id} | {p.id for p in others}  # not matched again (see match.focus)
         depth = _wall_depth(walls, but=frozenset({me.id}))  # never its own walls
         # the landmarks each fake shows, marked as by hand (as near): the band's are the true
@@ -2747,7 +2757,16 @@ def _check_area(
             trace = match.Trace()
             mine = views.matcher.features(match.shrunk(fake))
             observed = match.observe(
-                fake, others, today.blocks, views, where, trace, mine, heights.origin_z, depth
+                fake,
+                others,
+                today.blocks,
+                views,
+                where,
+                trace,
+                mine,
+                heights.origin_z,
+                depth,
+                zoom_from=_reach(pool)((me.x, me.y)),  # as match zooms (see _match_with)
             )
             first = match.place(observed, where, trace)
             _, (camera, _, _), _ = match.focus(

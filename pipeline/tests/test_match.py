@@ -2,6 +2,7 @@
 matcher itself needs its models: it is checked on real photos, see `flaneur match`)."""
 
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -792,3 +793,33 @@ def test_a_street_rising_ahead_is_met_where_it_rises_and_a_ray_up_never():
 
     assert met[0] == pytest.approx(1.6 / (np.sin(down) + 0.08 * np.cos(down)), abs=0.05)
     assert np.isinf(met[1])
+
+
+def test_a_landmark_is_zoomed_on_from_the_nearest_panoramas_whichever_are_compared(monkeypatch):
+    from types import SimpleNamespace
+
+    class Zoomed(Exception):
+        pass
+
+    def zoom(photo, sight, panoramas, *rest):
+        raise Zoomed([p.id for p in panoramas])
+
+    monkeypatch.setattr(match, "_zoom", zoom)
+    nearest = [match.Panorama(f"n{i}", float(i), 0.0, 0.0, 0.0, Path("n.jpg")) for i in range(6)]
+    marked = SimpleNamespace(sights=(match.Sight(((10.0, 10.0),), 0.5, tops=(30.0,)),))
+    views = SimpleNamespace(matcher=None, of=lambda panorama: [])
+    mine = match.Features(np.zeros((0, 2)), np.zeros((0, 128), np.float32), (60, 80))
+
+    with pytest.raises(Zoomed) as zoomed:
+        match.observe(
+            np.zeros((60, 80, 3), np.uint8),
+            [],  # compared: none of them
+            None,
+            views,
+            marked,
+            match.Trace(),
+            mine,
+            zoom_from=nearest,
+        )
+
+    assert zoomed.value.args[0] == ["n0", "n1", "n2", "n3"]  # ZOOM_FROM of the nearest

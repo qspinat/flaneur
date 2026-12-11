@@ -944,7 +944,7 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
     monkeypatch.setattr(cli.chain, "Store", lambda folder, matcher: no_store)
     monkeypatch.setattr(cli.outlines, "contrast", lambda *args: 0.1)
     monkeypatch.setattr(
-        cli.match, "observe", lambda image, near, blocks, views, *rest: views.matcher
+        cli.match, "observe", lambda image, near, blocks, views, *rest, **zoom: views.matcher
     )
     monkeypatch.setattr(
         cli.match, "place", lambda observed, where, trace: (places(observed), [], None)
@@ -1475,7 +1475,7 @@ def test_an_area_without_decoys_is_left_unchecked_and_the_others_checked(tmp_pat
     monkeypatch.setattr(cli.fakes, "mixed", lambda a, b, span: a)
     monkeypatch.setattr(cli.fakes, "aged", lambda image, rng: image)
     monkeypatch.setattr(cli.match, "Where", lambda *args: None)
-    monkeypatch.setattr(cli.match, "observe", lambda *args: None)
+    monkeypatch.setattr(cli.match, "observe", lambda *args, **zoom: None)
     monkeypatch.setattr(cli.match, "place", lambda *args: (None, None, None))
     monkeypatch.setattr(
         cli.match, "focus", lambda photo, observed, found, *rest: (observed, found, None)
@@ -2106,7 +2106,7 @@ def test_match_places_from_the_walls_fitted(tmp_path, monkeypatch):
     _match_world(tmp_path, monkeypatch, {}, lambda matcher: None)
     given = []
 
-    def observe(image, near, blocks, views, where, trace, mine, origin_z, depth):
+    def observe(image, near, blocks, views, where, trace, mine, origin_z, depth, zoom_from):
         given.append(depth)
         return views.matcher
 

@@ -1140,12 +1140,15 @@ def observe(
     mine: Features | None = None,
     origin_z: float = 0.0,
     depth: Depth | None = None,
+    zoom_from: list[Panorama] | None = None,
 ) -> Observed:
     """An old `photo` (BGR) matched against the views of the panoramas `near` it ranked best,
-    and against views zoomed on the landmarks marked in it (`where.sights`); `mine`: its
-    features, if already extracted; `origin_z`: how high the cameras' frame starts (metres
-    NGF, as landmarks' tops are); `depth`: where the views' rays meet before BD TOPO's walls
-    (see _cast), never the zoomed views'."""
+    and against views zoomed on the landmarks marked in it (`where.sights`) from the first
+    ZOOM_FROM of `zoom_from` (the nearest; none given: of `near`); `mine`: its features, if
+    already extracted; `origin_z`: how high the cameras' frame starts (metres NGF, as
+    landmarks' tops are); `depth`: where the views' rays meet before BD TOPO's walls (see
+    _cast), never the zoomed views'."""
+    zooming = (near if zoom_from is None else zoom_from)[:ZOOM_FROM]
     small = shrunk(photo)
     mine = views.matcher.features(small) if mine is None else mine
     quick = mine.top(QUICK_KEYPOINTS)
@@ -1170,9 +1173,7 @@ def observe(
     pixels = [mine.keypoints]
     pictures = functools.lru_cache(maxsize=ZOOM_FROM)(lambda path: cv2.imread(str(path)))
     for sight in (s for s in where.sights if s.tops):  # with no tops: not zoomed on
-        band, rays = _zoom(
-            photo, sight, near[:ZOOM_FROM], blocks, views.matcher, pictures, origin_z, trace
-        )
+        band, rays = _zoom(photo, sight, zooming, blocks, views.matcher, pictures, origin_z, trace)
         found += [replace(r, keys=r.keys + sum(map(len, pixels))) for r in rays]
         pixels.append(band)
     own = len(mine.keypoints)  # then the bands' details, cast on their landmark
