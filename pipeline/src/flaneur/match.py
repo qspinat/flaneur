@@ -713,6 +713,18 @@ def solve(
     where: Where,
     trace: Trace | None = None,
 ) -> Camera | None:
+    """The camera of _solved, without where it was roughly placed."""
+    return _solved(world, pixels, sources, size, where, trace)[0]
+
+
+def _solved(
+    world: np.ndarray,
+    pixels: np.ndarray,
+    sources: np.ndarray,
+    size: tuple[int, int],
+    where: Where,
+    trace: Trace | None = None,
+) -> tuple["Camera | None", "View | None"]:
     """The level camera that sees the `world` points (east, north, up) at `pixels` of a
     photo of `size` (height, width), or None when no camera that could stand `where` agrees
     with enough of them, from enough panoramas (`sources`: the panoramas that saw each, as
@@ -720,13 +732,15 @@ def solve(
 
     For each width of view and horizon, every pair of points (or PAIRS of them) gives the
     cameras that see both; each is scored by all the points; the best few are refined on all
-    the points that agree with them (as LO-RANSAC does) and checked."""
+    the points that agree with them (as LO-RANSAC does) and checked. With it, where the photo
+    was roughly placed (see _checked: the camera refined that most points agree with, of those
+    that could stand there; none: none could), for a photo no camera passes for (see focus)."""
     h, w = size
     trace = Trace() if trace is None else trace
     trace.points = len(world)
     if len(world) < MIN_AGREE:
         trace.verdict = "trop peu de points"
-        return None
+        return None, None
     pairs = _pairs(len(world))
     guesses = []  # (points agreeing, (camera row, horizon, fov))
     for fov in FOVS:
@@ -743,23 +757,22 @@ def solve(
     guesses.sort(key=itemgetter(0), reverse=True)
     if not guesses:
         trace.verdict = "aucune hypothèse"  # no two points give a camera that could stand there
-        return None
-    found = [
-        camera
+        return None, None
+    checked = [
+        _checked(View(*row, horizon, fov), world, pixels, sources, size, where, trace)
         for row, horizon, fov in _apart([guess for _, guess in guesses])
-        if (
-            camera := _checked(View(*row, horizon, fov), world, pixels, sources, size, where, trace)
-        )
     ]
+    found = [camera for camera, _ in checked if camera]
+    rough = max((r for _, r in checked if r), key=itemgetter(0), default=(0, None))[1]
     if not found:
         trace.verdict = "aucune caméra"
-        return None
+        return None, rough
     best = max(found, key=lambda c: c.agree)
     if any(_rivals(other, best) for other in found):
         trace.verdict = "rivale"
-        return None
+        return None, rough
     trace.verdict = "située"
-    return best
+    return best, rough
 
 
 # a camera found this far from its caption's place, or this far from every panorama its points
@@ -770,16 +783,6 @@ FOCUS_PLACE_M = 20.0
 FOCUS_SOURCES_M = 15.0
 FOCUS_NEAR_M = 15.0  # the panoramas around the camera matched again
 FOCUS_PANORAMAS = 8  # at most, COLMAP's first
-
-
-CANNOT_STAND = "ne peut se tenir là"  # a camera checked, standing where none could
-
-
-def roughly(candidates: Sequence[Candidate]) -> Candidate | None:
-    """Where a photo was roughly placed when no camera passed the checks: the candidate checked
-    that most points agree with, of those that could stand there (none: none could)."""
-    standing = [c for c in candidates if c.why != CANNOT_STAND]
-    return max(standing, key=lambda c: c.agree, default=None)
 
 
 def needs_focus(camera: View, place: tuple[float, float], sources: np.ndarray) -> bool:
@@ -844,9 +847,11 @@ def _checked(
     size: tuple[int, int],
     where: Where,
     trace: Trace,
-) -> Camera | None:
+) -> tuple["Camera | None", tuple[int, View] | None]:
     """A guessed camera refined on the points that agree with it (twice: more agree once it
-    is nearer), or None if it fails a check (`trace` keeps which)."""
+    is nearer), or None if it fails a check (`trace` keeps which); and, agreed with by
+    MIN_AGREE points and standing where one could, the view refined with how many agree, failed
+    or not (where the photo was roughly placed: see _solved)."""
 
     def note(why: str, view: View, agree: int, metres: float | None = None, **measured) -> None:
         trace.candidates.append(replace(Candidate.of(view, agree, metres, why), **measured))
@@ -857,7 +862,7 @@ def _checked(
         inliers = np.flatnonzero(off < REPROJECTION_PX)
         if len(inliers) < MIN_REFINED:
             note("trop peu de points pour affiner", view, len(inliers))
-            return None
+            return None, None
         view = refine_level(view, world[inliers], pixels[inliers], size)
     off = np.linalg.norm(project(view, world, size) - pixels, axis=1)
     inliers = np.flatnonzero(off < REPROJECTION_PX)
@@ -867,24 +872,26 @@ def _checked(
         away = np.linalg.norm(world[inliers] - [view.x, view.y, view.z], axis=1)
         fit = {"far_m": float(np.percentile(away, 15)), "error_px": float(off[inliers].mean())}
     seen_from = sum(1 for s in frozenset().union(*sources[inliers]) if not s.startswith(VIA))
+    stands = bool(where.could(np.array([[view.x, view.y, view.z]]))[0])
+    rough = (agree, view) if stands and agree >= MIN_AGREE else None
     checks = [  # the first failed says why it is turned down
         (agree < MIN_AGREE, "trop peu de points d'accord"),
         (not all(s.seen_by(view) for s in where.sights), "ne voit pas le repère"),  # refined
         (seen_from < MIN_SOURCES, "vue d'une seule source"),
-        (not where.could(np.array([[view.x, view.y, view.z]]))[0], CANNOT_STAND),
+        (not stands, "ne peut se tenir là"),
         (not FOVS[0] <= view.fov <= FOVS[-1], "champ hors limites"),
         (not HORIZON_IN[0] <= view.horizon <= HORIZON_IN[1], "horizon hors limites"),
     ]
     why = next((why for failed, why in checks if failed), "")
     if why:
         note(why, view, agree, **fit)
-        return None
+        return None, rough
     metres, degrees = spread(view, world[inliers], pixels[inliers], size)
     if metres > MOST_SPREAD_M:
         note("position incertaine", view, agree, metres, spread_deg=degrees, **fit)
-        return None
+        return None, rough
     note("", view, agree, metres, spread_deg=degrees, **fit)
-    return Camera(
+    camera = Camera(
         view.x,
         view.y,
         view.z,
@@ -897,6 +904,7 @@ def _checked(
         metres,
         degrees,
     )
+    return camera, rough
 
 
 @dataclass(frozen=True)
@@ -1132,6 +1140,7 @@ class Found(NamedTuple):
     camera: Camera | None
     walls: np.ndarray  # rows of Blocks edges its points lie on: the facades to project it onto
     points: Points  # those that agree with it
+    rough: "View | None" = None  # none found: where it was roughly placed (see _solved)
 
 
 # A depth given for rays from a panorama, before BD TOPO's walls (see _cast): for directions
@@ -1255,9 +1264,9 @@ def place(
         trace.verdict = "aucune vue appariée" if observed.views else "aucune vue"
         return nothing
     pixels = observed.pixels[keys].astype(float)
-    camera = solve(world, pixels, seen, observed.size, where, trace)
+    camera, rough = _solved(world, pixels, seen, observed.size, where, trace)
     if camera is None:
-        return nothing
+        return nothing._replace(rough=rough)
     on_walls = walls[camera.inliers]
     return Found(
         camera,
@@ -1291,19 +1300,20 @@ def focus(
     """A photo's placement (`found`, from `observed`) once focused: a camera standing far from
     its caption's place (`here`) or from its sources (see needs_focus) is placed again from the
     rays of the first pass and those of the panoramas around it (see around: `fixed`, `but`),
-    kept when one is found; none found, so is the camera it was roughly placed at (see roughly,
-    from `trace`: `rough` in what it says), the panoramas near it giving the second sights and
-    the points that it lacked. The second pass is not zoomed on the landmarks (the first was):
+    kept when one is found; none found, so is the camera it was roughly placed at (`found.rough`:
+    `rough` in what it says), the panoramas near it giving the second sights and the points it
+    lacked. The second pass is not zoomed on the landmarks (the first was):
     its details are the photo's keypoints (`mine`, its features), the first rows of the first's."""
-    camera = found.camera or roughly(trace.candidates)
+    rough = found.camera is None
+    camera = found.rough if rough else found.camera
     if camera is None:
         return Focused(observed, found, None)
-    rough = found.camera is None
     rays = observed.rays
-    sources = dict(zip(rays.sources, rays.origins, strict=True))  # panoramas only: no `more`
-    seen_from = [sources[i] for i in frozenset().union(*found.points.seen) if i in sources]
-    if not rough and not needs_focus(camera, here, np.array(seen_from).reshape(-1, 3)):
-        return Focused(observed, found, None)
+    if not rough:
+        sources = dict(zip(rays.sources, rays.origins, strict=True))  # panoramas only
+        seen_from = [sources[i] for i in frozenset().union(*found.points.seen) if i in sources]
+        if not needs_focus(camera, here, np.array(seen_from).reshape(-1, 3)):
+            return Focused(observed, found, None)
     said = {"rough": True} if rough else {}
     near = around(camera, panoramas, fixed, but)
     if not near:

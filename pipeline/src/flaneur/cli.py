@@ -1883,7 +1883,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             zoom_from=_reach(at.near_by)(here),  # a landmark zoomed on from the nearest
         )
         first = match.place(observed, where, trace)
-        observed, (camera, walls, points), focus = match.focus(
+        observed, found, focus = match.focus(
             image,
             observed,
             first,
@@ -1899,6 +1899,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             at.heights.origin_z,
             at.depth,
         )
+        camera, walls, points = found[:3]  # where it was roughly placed aside
         store.save_observed(me.id, inputs, observed, near=at.near_by)  # how they stood
         # this matcher's trace, the caption's place, what the photo was matched from
         at.traces.setdefault(me.id, {})[matcher] = at.run[me.id] = {
@@ -2769,7 +2770,7 @@ def _check_area(
                 zoom_from=_reach(pool)((me.x, me.y)),  # as match zooms (see _match_with)
             )
             first = match.place(observed, where, trace)
-            _, (camera, _, _), _ = match.focus(
+            _, placed_as, _ = match.focus(
                 fake,
                 observed,
                 first,
@@ -2785,6 +2786,7 @@ def _check_area(
                 heights.origin_z,
                 depth,
             )
+            camera = placed_as[0]
             traces[kind].append(_traced(trace, None if kind == "leurre" else (me, heading)))
             if camera is None:
                 found[kind].append(None)

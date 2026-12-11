@@ -825,55 +825,46 @@ def test_a_landmark_is_zoomed_on_from_the_nearest_panoramas_whichever_are_compar
     assert zoomed.value.args[0] == ["n0", "n1", "n2", "n3"]  # ZOOM_FROM of the nearest
 
 
-def _nothing_found() -> match.Found:
-    seen = np.array([frozenset()], dtype=object)[:0]
-    return match.Found(
-        None, np.empty((0, 6)), match.Points(np.empty((0, 2)), np.empty((0, 3)), seen)
-    )
+def test_a_camera_turned_down_still_says_where_the_photo_was_roughly_placed():
+    camera = np.array([3.0, -2.0, 1.6])
+    walls = street(4)
+    size = (800, 600)
+    pixels = level_camera(10.0, 50.0, 0.6, size)(walls - camera)
+    one = seen_from(len(walls), 1)  # seen from one panorama only: turned down
+
+    found, rough = match._solved(walls, pixels, one, size, match.Where(on_street))
+
+    assert found is None and (rough.x, rough.y) == pytest.approx((3.0, -2.0), abs=0.3)
 
 
-def _checked(x: float, agree: int, why: str) -> match.Candidate:
-    return match.Candidate(x, 0.0, 90.0, 60.0, 0.5, agree, None, why)
-
-
-def _focused_around(monkeypatch, candidates) -> tuple[list, match.Focused]:
+def _focused_around(monkeypatch, rough) -> tuple[list, match.Focused]:
     """Where the focusing pass looked for panoramas (none found there), from a first pass that
-    placed nothing and checked these `candidates`."""
+    placed nothing and roughly placed the photo at `rough` (none: nowhere)."""
     asked = []
     monkeypatch.setattr(match, "around", lambda camera, *rest: asked.append(camera.x) or [])
-    trace = match.Trace(candidates=list(candidates))
-    rays = match.Rays.of([])
-    observed = match.Observed(np.empty((0, 2)), (60, 80), rays)
-    focused = match.focus(
-        None,
-        observed,
-        _nothing_found(),
-        (0.0, 0.0),
-        [],
-        set(),
-        set(),
-        None,
-        None,
-        None,
-        trace,
-        None,
-    )
-    return asked, focused
+    nothing = nothing_from_today(np.empty((0, 2)))
+    first = match.place(nothing, match.Where(on_street), match.Trace())._replace(rough=rough)
+    return asked, focused_of(nothing, first, None, (0.0, 0.0), [])
 
 
 def test_a_photo_placed_by_no_camera_is_focused_where_it_was_roughly_placed(monkeypatch):
-    checked = [
-        _checked(10.0, 40, "vue d'une seule source"),
-        _checked(20.0, 90, match.CANNOT_STAND),  # more points, standing where none could
-        _checked(30.0, 60, "position incertaine"),
-    ]
-
-    asked, focused = _focused_around(monkeypatch, checked)
+    asked, focused = _focused_around(monkeypatch, match.View(30.0, 0.0, 1.6, 90.0, 0.5, 60.0))
 
     assert asked == [30.0] and focused.focus == {"panoramas": 0, "moved_m": None, "rough": True}
 
 
-def test_a_photo_with_no_camera_that_could_stand_is_not_focused(monkeypatch):
-    asked, focused = _focused_around(monkeypatch, [_checked(20.0, 90, match.CANNOT_STAND)])
+def test_a_photo_placed_nowhere_even_roughly_is_not_focused(monkeypatch):
+    asked, focused = _focused_around(monkeypatch, None)
 
     assert asked == [] and focused.focus is None
+
+
+def test_a_photo_seen_from_one_panorama_only_is_placed_nowhere_but_roughly_where_it_stood():
+    world, pixels = facade_seen_from_the_origin()
+    seen = panorama_rays(world, np.arange(len(world)), (3.0, -2.0, 2.5), "p1")
+    observed = match.Observed(pixels, (600, 800), replace(seen, casts=world))  # met its facade
+
+    found = match.place(observed, match.Where(on_street), match.Trace())
+
+    assert found.camera is None  # seen from one panorama only
+    assert (found.rough.x, found.rough.y) == pytest.approx((0.0, 0.0), abs=0.3)
