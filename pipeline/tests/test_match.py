@@ -868,3 +868,15 @@ def test_a_photo_seen_from_one_panorama_only_is_placed_nowhere_but_roughly_where
 
     assert found.camera is None  # seen from one panorama only
     assert (found.rough.x, found.rough.y) == pytest.approx((0.0, 0.0), abs=0.3)
+
+
+def test_a_photo_two_places_fit_is_placed_nowhere_not_even_roughly(monkeypatch):
+    world, pixels = facade_seen_from_the_origin()
+    seen = panorama_rays(world, np.arange(len(world)), (3.0, -2.0, 2.5), "p1")
+    observed = match.Observed(pixels, (600, 800), replace(seen, casts=world))
+    monkeypatch.setattr(match, "MIN_SOURCES", 1)  # the one panorama enough: a camera found
+    monkeypatch.setattr(match, "_rivals", lambda other, best: True)  # and another place as good
+
+    found = match.place(observed, match.Where(on_street), match.Trace())
+
+    assert found.camera is None and found.rough is None

@@ -770,7 +770,7 @@ def _solved(
     best = max(found, key=lambda c: c.agree)
     if any(_rivals(other, best) for other in found):
         trace.verdict = "rivale"
-        return None, rough
+        return None, None  # two places: none is focused on (no place beats a wrong one)
     trace.verdict = "située"
     return best, rough
 
@@ -873,7 +873,7 @@ def _checked(
         fit = {"far_m": float(np.percentile(away, 15)), "error_px": float(off[inliers].mean())}
     seen_from = sum(1 for s in frozenset().union(*sources[inliers]) if not s.startswith(VIA))
     stands = bool(where.could(np.array([[view.x, view.y, view.z]]))[0])
-    rough = (agree, view) if stands and agree >= MIN_AGREE else None
+    standing = (agree, view) if stands and agree >= MIN_AGREE else None
     checks = [  # the first failed says why it is turned down
         (agree < MIN_AGREE, "trop peu de points d'accord"),
         (not all(s.seen_by(view) for s in where.sights), "ne voit pas le repère"),  # refined
@@ -885,11 +885,11 @@ def _checked(
     why = next((why for failed, why in checks if failed), "")
     if why:
         note(why, view, agree, **fit)
-        return None, rough
+        return None, standing
     metres, degrees = spread(view, world[inliers], pixels[inliers], size)
     if metres > MOST_SPREAD_M:
         note("position incertaine", view, agree, metres, spread_deg=degrees, **fit)
-        return None, rough
+        return None, standing
     note("", view, agree, metres, spread_deg=degrees, **fit)
     camera = Camera(
         view.x,
@@ -904,7 +904,7 @@ def _checked(
         metres,
         degrees,
     )
-    return camera, rough
+    return camera, standing
 
 
 @dataclass(frozen=True)
@@ -1335,6 +1335,9 @@ def focus(
         rays.keys, rays.sources, rays.origins, rays.directions, rays.casts
     )
     second = place(both, where, again, known=Known(keys, world, seen))
+    trace.views += again.views  # the second pass's work, said whatever it finds
+    trace.matched += again.matched
+    trace.matches += again.matches
     if second.camera is None:
         return Focused(observed, found, {"panoramas": len(near), "moved_m": None, **said})
     walls = rays.walls[np.maximum(wall_of, 0)]
@@ -1343,9 +1346,6 @@ def focus(
     kept = [wall_at[tuple(p)] for p in second.points.world if tuple(p) in wall_at]
     if kept:
         second = second._replace(walls=np.unique(np.vstack([second.walls, kept]), axis=0))
-    trace.views += again.views
-    trace.matched += again.matched
-    trace.matches += again.matches
     trace.points, trace.candidates, trace.verdict = again.points, again.candidates, again.verdict
     moved = float(np.hypot(second.camera.x - camera.x, second.camera.y - camera.y))
     return Focused(both, second, {"panoramas": len(near), "moved_m": round(moved, 2), **said})
