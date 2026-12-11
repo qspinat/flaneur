@@ -823,3 +823,57 @@ def test_a_landmark_is_zoomed_on_from_the_nearest_panoramas_whichever_are_compar
         )
 
     assert zoomed.value.args[0] == ["n0", "n1", "n2", "n3"]  # ZOOM_FROM of the nearest
+
+
+def _nothing_found() -> match.Found:
+    seen = np.array([frozenset()], dtype=object)[:0]
+    return match.Found(
+        None, np.empty((0, 6)), match.Points(np.empty((0, 2)), np.empty((0, 3)), seen)
+    )
+
+
+def _checked(x: float, agree: int, why: str) -> match.Candidate:
+    return match.Candidate(x, 0.0, 90.0, 60.0, 0.5, agree, None, why)
+
+
+def _focused_around(monkeypatch, candidates) -> tuple[list, match.Focused]:
+    """Where the focusing pass looked for panoramas (none found there), from a first pass that
+    placed nothing and checked these `candidates`."""
+    asked = []
+    monkeypatch.setattr(match, "around", lambda camera, *rest: asked.append(camera.x) or [])
+    trace = match.Trace(candidates=list(candidates))
+    rays = match.Rays.of([])
+    observed = match.Observed(np.empty((0, 2)), (60, 80), rays)
+    focused = match.focus(
+        None,
+        observed,
+        _nothing_found(),
+        (0.0, 0.0),
+        [],
+        set(),
+        set(),
+        None,
+        None,
+        None,
+        trace,
+        None,
+    )
+    return asked, focused
+
+
+def test_a_photo_placed_by_no_camera_is_focused_where_it_was_roughly_placed(monkeypatch):
+    checked = [
+        _checked(10.0, 40, "vue d'une seule source"),
+        _checked(20.0, 90, match.CANNOT_STAND),  # more points, standing where none could
+        _checked(30.0, 60, "position incertaine"),
+    ]
+
+    asked, focused = _focused_around(monkeypatch, checked)
+
+    assert asked == [30.0] and focused.focus == {"panoramas": 0, "moved_m": None, "rough": True}
+
+
+def test_a_photo_with_no_camera_that_could_stand_is_not_focused(monkeypatch):
+    asked, focused = _focused_around(monkeypatch, [_checked(20.0, 90, match.CANNOT_STAND)])
+
+    assert asked == [] and focused.focus is None

@@ -772,6 +772,16 @@ FOCUS_NEAR_M = 15.0  # the panoramas around the camera matched again
 FOCUS_PANORAMAS = 8  # at most, COLMAP's first
 
 
+CANNOT_STAND = "ne peut se tenir là"  # a camera checked, standing where none could
+
+
+def roughly(candidates: Sequence[Candidate]) -> Candidate | None:
+    """Where a photo was roughly placed when no camera passed the checks: the candidate checked
+    that most points agree with, of those that could stand there (none: none could)."""
+    standing = [c for c in candidates if c.why != CANNOT_STAND]
+    return max(standing, key=lambda c: c.agree, default=None)
+
+
 def needs_focus(camera: View, place: tuple[float, float], sources: np.ndarray) -> bool:
     """Whether a camera found is to be matched again around it: far from its caption's `place`,
     or far from every panorama its points were seen from (`sources`: where they stand, rows of
@@ -861,7 +871,7 @@ def _checked(
         (agree < MIN_AGREE, "trop peu de points d'accord"),
         (not all(s.seen_by(view) for s in where.sights), "ne voit pas le repère"),  # refined
         (seen_from < MIN_SOURCES, "vue d'une seule source"),
-        (not where.could(np.array([[view.x, view.y, view.z]]))[0], "ne peut se tenir là"),
+        (not where.could(np.array([[view.x, view.y, view.z]]))[0], CANNOT_STAND),
         (not FOVS[0] <= view.fov <= FOVS[-1], "champ hors limites"),
         (not HORIZON_IN[0] <= view.horizon <= HORIZON_IN[1], "horizon hors limites"),
     ]
@@ -1281,19 +1291,23 @@ def focus(
     """A photo's placement (`found`, from `observed`) once focused: a camera standing far from
     its caption's place (`here`) or from its sources (see needs_focus) is placed again from the
     rays of the first pass and those of the panoramas around it (see around: `fixed`, `but`),
-    kept when one is found. The second pass is not zoomed on the landmarks (the first was): its
-    details are the photo's keypoints (`mine`, its features), the first rows of the first's."""
-    camera = found.camera
+    kept when one is found; none found, so is the camera it was roughly placed at (see roughly,
+    from `trace`: `rough` in what it says), the panoramas near it giving the second sights and
+    the points that it lacked. The second pass is not zoomed on the landmarks (the first was):
+    its details are the photo's keypoints (`mine`, its features), the first rows of the first's."""
+    camera = found.camera or roughly(trace.candidates)
     if camera is None:
         return Focused(observed, found, None)
+    rough = found.camera is None
     rays = observed.rays
     sources = dict(zip(rays.sources, rays.origins, strict=True))  # panoramas only: no `more`
     seen_from = [sources[i] for i in frozenset().union(*found.points.seen) if i in sources]
-    if not needs_focus(camera, here, np.array(seen_from).reshape(-1, 3)):
+    if not rough and not needs_focus(camera, here, np.array(seen_from).reshape(-1, 3)):
         return Focused(observed, found, None)
+    said = {"rough": True} if rough else {}
     near = around(camera, panoramas, fixed, but)
     if not near:
-        return Focused(observed, found, {"panoramas": 0, "moved_m": None})
+        return Focused(observed, found, {"panoramas": 0, "moved_m": None, **said})
     again = Trace()
     more = observe(
         photo, near, blocks, views, replace(where, sights=()), again, mine, origin_z, depth
@@ -1312,7 +1326,7 @@ def focus(
     )
     second = place(both, where, again, known=Known(keys, world, seen))
     if second.camera is None:
-        return Focused(observed, found, {"panoramas": len(near), "moved_m": None})
+        return Focused(observed, found, {"panoramas": len(near), "moved_m": None, **said})
     walls = rays.walls[np.maximum(wall_of, 0)]
     on = (wall_of >= 0) & ~np.isnan(walls).any(axis=1)  # a landmark's cast meets no wall
     wall_at = {tuple(p): w for p, w in zip(world[on], walls[on], strict=True)}
@@ -1324,7 +1338,7 @@ def focus(
     trace.matches += again.matches
     trace.points, trace.candidates, trace.verdict = again.points, again.candidates, again.verdict
     moved = float(np.hypot(second.camera.x - camera.x, second.camera.y - camera.y))
-    return Focused(both, second, {"panoramas": len(near), "moved_m": round(moved, 2)})
+    return Focused(both, second, {"panoramas": len(near), "moved_m": round(moved, 2), **said})
 
 
 def _zoom(
