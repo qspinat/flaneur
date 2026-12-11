@@ -950,6 +950,7 @@ def level_panoramas() -> None:
 PROPOSAL = "proposed"  # a proposed camera's "matcher": PROPOSAL-<where it stood, hashed>
 MATCH_RADIUS_M = 60  # a placement from a caption can be 25 m off
 MATCH_PANORAMAS = 16  # ranked by a quick first pass, the best views matched in full
+MATCH_APART_M = 7.0  # none compared within this of another, while enough stand within reach
 # every panorama a photo's match may be found from stands this near its caption's place: those
 # it is compared with, and those its focusing pass may take (its camera's reach, then its own)
 SCENE_REACH_M = max(MATCH_RADIUS_M, match.MOST_MOVED_M + match.FOCUS_NEAR_M)
@@ -1359,7 +1360,9 @@ def _compared_with(
 ) -> list[match.Panorama]:
     """The panoramas `match` compares a photo with: MATCH_PANORAMAS of those within
     MATCH_RADIUS_M of its place (`here`: the caption's, or the review's, never a previous
-    match's: see _place_of), nearest first (ties: in `near_by`'s order)."""
+    match's: see _place_of), nearest first (ties: in `near_by`'s order), none within
+    MATCH_APART_M of one nearer (see _spaced): a caption can put a photo 30 m off, and where
+    panoramas crowd, the 16 nearest reach only 15 m."""
     return _reach(near_by)(here)
 
 
@@ -1369,17 +1372,34 @@ def _reach(
     most: int | None = MATCH_PANORAMAS,
 ) -> Callable[[tuple[float, float]], list[match.Panorama]]:
     """_compared_with for many photos among the same panoramas: where they stand read once
-    (or, for another `radius`, the `most` nearest within it: all, for None)."""
+    (or, for another `radius`, `most` of those within it, spaced alike: all, for None)."""
     xs = np.array([p.x for p in near_by])
     ys = np.array([p.y for p in near_by])
 
     def compared_with(here: tuple[float, float]) -> list[match.Panorama]:
         distance = np.hypot(xs - here[0], ys - here[1])
         within = np.flatnonzero(distance <= radius)
-        nearest = within[np.argsort(distance[within], kind="stable")][:most]
-        return [near_by[i] for i in nearest]
+        nearest = within[np.argsort(distance[within], kind="stable")]
+        return [near_by[i] for i in _spaced(nearest, xs, ys, most)]
 
     return compared_with
+
+
+def _spaced(nearest: np.ndarray, xs: np.ndarray, ys: np.ndarray, most: int | None) -> np.ndarray:
+    """`most` of the panoramas `nearest` (indices into `xs`, `ys`, nearest first; all: None),
+    nearest first: each taken when none taken stands within MATCH_APART_M of it; too few so,
+    those passed over fill the rest, nearest first (none apart: the `most` nearest)."""
+    if most is None or len(nearest) <= most:
+        return nearest
+    taken: list[int] = []
+    for i in nearest:
+        if np.all(np.hypot(xs[taken] - xs[i], ys[taken] - ys[i]) >= MATCH_APART_M):
+            taken.append(i)
+            if len(taken) == most:
+                break
+    passed = [i for i in nearest if i not in taken]
+    kept = {*taken, *passed[: most - len(taken)]}
+    return np.array([i for i in nearest if i in kept])
 
 
 def _nearest(
@@ -2719,7 +2739,7 @@ def _check_area(
         span = (0.0, keep) if rng.random() < 0.5 else (1 - keep, 1.0)  # one side or the other
         band = fakes.aged(fakes.mixed(true, elsewhere, span), rng)
         # as match compares a photo (see _compared_with): within reach of the area only
-        others = _nearest(near_by, me.x, me.y, MATCH_RADIUS_M, but=me.id)[:MATCH_PANORAMAS]
+        others = _compared_with([p for p in near_by if p.id != me.id], (me.x, me.y))
         compared = {me.id} | {p.id for p in others}  # not matched again (see match.focus)
         depth = _wall_depth(walls, but=frozenset({me.id}))  # never its own walls
         # the landmarks each fake shows, marked as by hand (as near): the band's are the true
