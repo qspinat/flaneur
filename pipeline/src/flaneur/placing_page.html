@@ -1132,6 +1132,7 @@ async function pairsChanged() {
   showThird(); help();
   if (pairs.length >= rules.min_points) await fitPairs(); else { forgetFit(); proposal = null; shown($('view-laid'), ''); }
 }
+const notAsWalk = (found) => found.not_as_walk && `Calée par sa caméra, pas encore comme la balade (${found.not_as_walk}).`;
 async function fitPairs(deep = true) {
   refused = '';
   const asked = about({ flipped, photo_px: pairs.map((p) => p[0]), view_px: pairs.map((p) => p[1]),
@@ -1145,7 +1146,8 @@ async function fitPairs(deep = true) {
     const found = await post(route, sent);
     if (mine !== fitting) return;  // the pairs changed meanwhile: a newer fit is on its way
     fitted = { ...found, start: found.standing ? start : null, asked };  // the pairs it was made from
-    proposal = fitted.registration; made = 'points'; say(done);
+    proposal = fitted.registration; made = 'points';
+    say([done, notAsWalk(found)].filter(Boolean).join(' '));
     drawDots(); help();
     const drawn = await post('/api/composite', { photo_id: photo.id, registration: proposal, flipped }); // as the walk draws it
     if (mine === fitting) shown($('view-laid'), drawn); else URL.revokeObjectURL(drawn);
@@ -1153,7 +1155,7 @@ async function fitPairs(deep = true) {
     if (mine !== fitting) return;
     if (route === '/api/parallax') {  // the flat fit meanwhile, and why not in parallax
       await fitPairs(false);
-      if (fitted) say(`Pas en parallaxe (${error.message}) : recalée à plat.`);
+      if (fitted) say([`Pas en parallaxe (${error.message}) : recalée à plat.`, notAsWalk(fitted)].filter(Boolean).join(' '));
       return;
     }
     proposal = null; fitted = null;
@@ -1169,6 +1171,7 @@ async function answer(kind) {
   const body = { photo_id: photo.id, answer: kind, seconds: (Date.now() - shownAt) / 1000, flipped };
   if (kind !== 'skip') Object.assign(body, { lon: spot.lon, lat: spot.lat, heading: spot.heading });
   if (kind === 'fits' || kind === 'points') body.registration = proposal;
+  if (kind === 'points') body.fitted_as = fitted?.fitted_as ?? null;  // as the walk fits it, or not
   if (kind === 'fits' && carried) body.carried_from = carried;
   if (kind === 'points' && fitted) {  // the pairs of the fit shown (not those clicked since)
     const { photo_px, view_px, view: seen, second_clicks, neighbours } = fitted.asked;

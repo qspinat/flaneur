@@ -760,3 +760,18 @@ def test_a_photo_placed_by_a_print_said_yes_to_keeps_it_at_home_its_copies_fitte
     at, carried = _printed("h"), _printed("c")
     assert at["registration"] is None and "proposed" not in at and at["why"] == "tirage dit oui"
     assert _off(carried, there) <= 0.1
+
+
+def test_a_photo_placed_by_hand_as_the_walk_fits_its_print_is_proposed_none(tmp_path, monkeypatch):
+    home = _sphere(tmp_path, "h")
+    off = _registration(home, heading=146.0)  # drawn otherwise than its matches would fit it
+    seen = {cli.LOMAG: {"h": _views(home, _registration(home), _uv())}}
+    shown = {PHOTO: {**_row(off), "source": "page", "fitted_as": "print"}}
+    _world(tmp_path, monkeypatch, [home], shown, seen=seen)
+    cli.match_prints()
+
+    cli.fit_prints()
+
+    at_home = json.loads(paths.PRINTS.read_text())[PHOTO]["panoramas"]["h"]
+    assert at_home["registration"] is None and "proposed" not in at_home  # the hand's, kept
+    assert at_home["why"] == "placée à la main, comme la balade"

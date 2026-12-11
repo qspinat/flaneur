@@ -532,7 +532,8 @@
   "SUGGEST_SCALE": "0.3",
   "TINT_M": "[2.0, 60.0]",
   "WALL_SAMPLES": "40",
-  "WARM": "['float32', [3], [40.0, 120.0, 255.0]]"
+  "WARM": "['float32', [3], [40.0, 120.0, 255.0]]",
+  "WHOLE": "[0.0, 0.0, 1.0, 1.0]"
  },
  "flaneur.placings": {
   "ANSWERS": "['fits', 'points', 'far', 'skip']",

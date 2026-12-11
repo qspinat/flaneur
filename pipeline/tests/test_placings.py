@@ -1,5 +1,7 @@
 """The user's answers on the placing page, kept with the other overrides."""
 
+import json
+
 import pytest
 from scipy.spatial.transform import Rotation
 from shapely.geometry import Point
@@ -486,3 +488,13 @@ def test_where_a_parallax_fit_started_and_the_views_turn_follow_too():
     assert (start.x, start.y) == pytest.approx((x + 10.0, y), abs=0.01)
     assert placings.registration_of(moved).view.heading == pytest.approx(130.0)
     assert moved["pairs"]["view"]["heading"] == pytest.approx(130.0)
+
+
+def test_an_answer_by_points_says_how_it_was_fitted(tmp_path):
+    path = tmp_path / "placings.jsonl"
+
+    placings.record(path, "pm:1", "points", 12.5, **SPOT, registration=R, fitted_as="print")
+
+    assert json.loads(path.read_text())["fitted_as"] == "print"
+    with pytest.raises(ValueError):
+        placings.record(path, "pm:1", "points", 12.5, **SPOT, registration=R, fitted_as="free")

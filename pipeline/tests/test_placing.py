@@ -22,7 +22,7 @@ def page(tmp_path):
     picture = tmp_path / "p1.jpg"
     cv2.imwrite(str(picture), np.random.default_rng(0).integers(0, 255, (256, 512, 3), np.uint8))
     photo = tmp_path / "pm_1.jpg"
-    cv2.imwrite(str(photo), np.full((60, 80, 3), 200, np.uint8))
+    cv2.imwrite(str(photo), np.random.default_rng(2).integers(0, 255, (60, 80, 3), np.uint8))
     sphere = match.Panorama("p1", 652_058.0, 6_861_530.0, 0.0, 198.0, picture, 6.9, -8.4)
     photos = {
         "pm:1": {
@@ -121,22 +121,61 @@ def test_points_bunched_are_refused_with_the_reason(page, one):
     assert status == 400 and "groupés" in reason.decode()
 
 
-def test_points_clicked_give_the_registration_back(page, one):
-    sources, proposal = page
-    seen = cv2.perspectiveTransform(SPREAD[None], H)[0]
-    body = {
+def seen_through_h(points: np.ndarray) -> np.ndarray:
+    """Where the view shows the photo's points ([0, 1]²) through H, in its pixels as shown."""
+    return cv2.perspectiveTransform(points[None], H)[0] * placing.SHOWN
+
+
+def _clicked(points: np.ndarray = SPREAD) -> dict:
+    """Pairs clicked through H: the photo's points (80 × 60) and the view's, as shown."""
+    return {
         "photo_id": "pm:1",
         "panorama": "p1",
         "view": {"heading": 140.0},
-        "photo_px": (SPREAD * [80, 60]).tolist(),
-        "view_px": (seen * placing.SHOWN).tolist(),  # clicked in the view as shown
+        "photo_px": (points * [80, 60]).tolist(),
+        "view_px": seen_through_h(points).tolist(),  # clicked in the view as shown
     }
 
-    status, answer = one(sources, "POST", "/api/fit", body)
+
+def test_points_clicked_are_laid_as_the_walk_fits_its_print(page, one):
+    sources, _ = page
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked())
 
     assert status == 200
-    found = json.loads(answer)["registration"]
-    assert np.allclose(registration.from_json(found).matrix, proposal.matrix)
+    found = json.loads(answer)
+    assert found["fitted_as"] == "print" and found["not_as_walk"] is None
+    # the walk's print, kept near a similarity (prints.SIM_PULL): through H within a few percent
+    assert max(found["errors"]) < 0.05
+    camera = registration.fit(
+        SPREAD * [80, 60],
+        seen_through_h(SPREAD),
+        (60, 80),
+        placing.SHOWN,
+        "p1",
+        ViewOf(140.0),
+        sources.spheres[0].axes,
+    )[0]
+    assert not np.allclose(registration.from_json(found["registration"]).matrix, camera.matrix)
+
+
+def test_fewer_points_than_a_print_needs_are_laid_by_the_camera_and_said(page, one):
+    sources, proposal = page
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked(SPREAD[:5]))
+
+    found = json.loads(answer)
+    assert status == 200 and found["fitted_as"] == "camera"
+    assert found["not_as_walk"] == "5 points sur le tirage, 6 au moins"
+
+
+def test_points_off_the_photo_s_plate_do_not_make_its_print(page, one):
+    sources, _ = page
+    sources.photos["pm:1"]["cut"] = {"plate": [0.0, 0.0, 0.6, 1.0], "label": None}  # as tirages
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked())
+
+    assert json.loads(answer)["fitted_as"] == "camera"  # 3 of the 6 points on the plate
 
 
 def test_the_proposal_and_the_panoramas_near_are_given(page, one):
@@ -862,7 +901,7 @@ def test_an_answer_in_parallax_refits_from_the_pin_it_started_from(page, one):
 
 def test_the_photo_is_previewed_as_the_walk_draws_it_cut_to_its_plate(page, one, monkeypatch):
     sources, proposal = page
-    sources.photos["pm:1"].update(plate=[0.1, 0.2, 0.7, 0.9], label=[0.5, 0.8, 0.7, 0.9])
+    sources.photos["pm:1"]["cut"] = {"plate": [0.1, 0.2, 0.7, 0.9], "label": [0.5, 0.8, 0.7, 0.9]}
     laid = []
     composite = registration.composite
     monkeypatch.setattr(
@@ -979,7 +1018,7 @@ def test_an_answer_kept_in_parallax_is_compared_from_the_pin_its_fit_started_fro
     )
 
 
-def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_and_camera(page, one):
+def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_camera_and_fit(page, one):
     sources, proposal = page
     sphere = sources.spheres[0]
     _, _, photo_px, view_px, scene = _street(sphere)
@@ -993,6 +1032,7 @@ def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_and_camera(page, 
         "lat": pin["lat"],
         "parallax": {"lon": pin["lon"], "lat": pin["lat"]},
         "pairs": {"photo_px": photo_px.tolist(), "view_px": view_px.tolist(), "view": pin["view"]},
+        "fitted_as": "print",
     }
     one(sources, "POST", "/api/answer", first)
     reopened = {
@@ -1007,6 +1047,7 @@ def test_an_answer_saved_again_on_the_same_fit_keeps_its_pairs_and_camera(page, 
     row = placings.holding(sources.placings)["pm:1"]
     assert status == 200 and row["heading"] == 120.0
     assert row["pairs"] is not None and row["fit"] == "parallax" and placings.standing_of(row)
+    assert row["fitted_as"] == "print"  # how it was fitted, kept with its pairs
 
 
 # --- the hand choices: neighbours, walls, a pair's depth by a second click
@@ -1634,3 +1675,40 @@ def test_a_matcher_that_fails_says_why(page, one):
     status, answer = one(sources, "POST", "/api/suggest", body)
 
     assert status == 500 and "le modèle manque" in answer.decode()
+
+
+def test_a_photo_s_plate_is_cut_as_tirages_will_before_it_has_run(page, one):
+    sources, _ = page
+    scan = np.random.default_rng(1).integers(0, 255, (60, 80, 3), np.uint8)
+    scan[:, 48:] = 255  # its right side a blank mount
+    cv2.imwrite(str(sources.photos["pm:1"]["image"]), scan)
+
+    status, answer = one(sources, "POST", "/api/fit", _clicked())
+
+    assert status == 200 and json.loads(answer)["fitted_as"] == "camera"  # 3 of 6 on the plate
+
+
+def test_pairs_bunched_are_refused_by_the_print_as_by_the_camera(page, one):
+    sources, _ = page
+    bunched = 0.5 + (SPREAD - 0.5) * 0.05
+
+    status, reason = one(sources, "POST", "/api/fit", _clicked(bunched))
+
+    assert status == 400 and "groupés" in reason.decode()
+
+
+def test_each_pair_s_held_out_error_is_by_the_print_without_it_off_the_plate_none(page, one):
+    sources, _ = page
+    eight = np.vstack([SPREAD, [[0.7, 0.2], [0.95, 0.5]]])  # 7 on the plate, 1 off
+    sources.photos["pm:1"]["cut"] = {"plate": [0.0, 0.0, 0.92, 1.0], "label": None}
+
+    _, at_least = one(sources, "POST", "/api/fit", _clicked(SPREAD))
+    _, more = one(sources, "POST", "/api/fit", _clicked(eight))
+
+    assert "refusé" not in json.loads(at_least)["held_out"]  # the camera's, at the least
+    held = json.loads(more)["held_out"]
+    assert (
+        json.loads(more)["fitted_as"] == "print"
+        and held[-1] is None
+        and all(isinstance(e, float) for e in held[:-1])
+    )

@@ -41,6 +41,7 @@ class Placed:
     unchecked_area: bool = False
     proposed_marks: bool = False
     unsure_sources: bool = False
+    fitted_as: str | None = None  # placed by hand: as the walk fits its print, or by its camera
 
     def for_scene(self) -> dict:
         """As the 3D walk takes a photo placed (see scene.build3d): by whom too (a photo placed
@@ -78,7 +79,15 @@ def build(
     the user's word, unless answered `far` (no panorama sees it) or refused; those of match
     registered (`register`: see cli._registrations) once chosen."""
     found = {
-        k: Placed(k, CHECKED, PAGE, a["registration"], a["inputs"], flipped=a["flipped"])
+        k: Placed(
+            k,
+            CHECKED,
+            PAGE,
+            a["registration"],
+            a["inputs"],
+            flipped=a["flipped"],
+            fitted_as=a.get("fitted_as"),
+        )
         for k, a in answers.items()
     }
     for k, p in (printed or {}).items():

@@ -46,6 +46,7 @@ def record(
     pairs: dict | None = None,
     standing: dict | None = None,
     panorama_at: tuple[float, float, float] | None = None,
+    fitted_as: str | None = None,
 ) -> dict:
     """Append the user's answer on a photo, with the seconds it took; but for a skip, the spot
     and direction set on the map; placed in its panorama ("fits": its proposal accepted,
@@ -56,7 +57,10 @@ def record(
     `metres`, and the neighbouring panoramas it came `from`, None without). A row by points says
     which fit the user kept (`fit`: "flat" or "parallax"); its `registration` is always flat.
     Where its panorama stood then (`panorama_at`: east, north, heading), for the answer to
-    follow it if it is set right since (see followed)."""
+    follow it if it is set right since (see followed); how its registration was fitted
+    (`fitted_as`: "print", as the 3D walk fits its print, or "camera"; none: before it was said)."""
+    if fitted_as not in (None, "print", "camera"):
+        raise ValueError("un calage est « print » ou « camera »")
     if answer not in ANSWERS:
         raise ValueError(f"une réponse est l'une de {ANSWERS}")
     if answer == "skip":
@@ -95,6 +99,7 @@ def record(
             "fit": None if pairs is None else "parallax" if standing else "flat",
             "standing": standing,
             "panorama_at": None if panorama_at is None else [float(v) for v in panorama_at],
+            "fitted_as": fitted_as,
         },
     )
 
