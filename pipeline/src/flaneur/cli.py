@@ -1019,7 +1019,7 @@ def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], version
 
 def _scenes(walk: Iterable[export.WalkPhoto], near_by: list[match.Panorama]) -> dict[str, str]:
     """Each photo's scene (see _scene_of), among the panoramas `near_by` as matching has them."""
-    reached = _reach(near_by, SCENE_REACH_M, None)
+    reached = _reach(near_by, SCENE_REACH_M)
     return {me.id: _scene_of(reached(here := _place_of(me)), here, versions.MATCH) for me in walk}
 
 
@@ -1363,54 +1363,47 @@ def _compared_with(
     match's: see _place_of), nearest first (ties: in `near_by`'s order), none within
     MATCH_APART_M of one nearer (see _spaced): a caption can put a photo 30 m off, and where
     panoramas crowd, the 16 nearest reach only 15 m."""
-    return _reach(near_by)(here)
+    return _spaced(_reach(near_by)(here), MATCH_PANORAMAS)
+
+
+def _spaced(nearest: list[match.Panorama], most: int) -> list[match.Panorama]:
+    """`most` of the panoramas `nearest` (nearest first), nearest first: each taken when none
+    taken stands within MATCH_APART_M of it; too few so, those passed over fill the rest,
+    nearest first (none apart: the `most` nearest)."""
+    at = np.array([(p.x, p.y) for p in nearest]).reshape(-1, 2)
+    taken: list[int] = []
+    for i in range(len(nearest)):
+        if len(taken) == most:
+            break
+        if np.all(np.hypot(*(at[taken] - at[i]).T) >= MATCH_APART_M):
+            taken.append(i)
+    kept = np.isin(np.arange(len(nearest)), taken)
+    kept[np.flatnonzero(~kept)[: most - len(taken)]] = True  # filled, nearest first
+    return [p for p, k in zip(nearest, kept, strict=True) if k]
 
 
 def _reach(
-    near_by: list[match.Panorama],
-    radius: float = MATCH_RADIUS_M,
-    most: int | None = MATCH_PANORAMAS,
+    near_by: list[match.Panorama], radius: float = MATCH_RADIUS_M
 ) -> Callable[[tuple[float, float]], list[match.Panorama]]:
-    """_compared_with for many photos among the same panoramas: where they stand read once
-    (or, for another `radius`, `most` of those within it, spaced alike: all, for None)."""
+    """The panoramas within `radius` of a place, nearest first (ties: in `near_by`'s order),
+    for many places among the same panoramas: where they stand read once."""
     xs = np.array([p.x for p in near_by])
     ys = np.array([p.y for p in near_by])
 
-    def compared_with(here: tuple[float, float]) -> list[match.Panorama]:
+    def within(here: tuple[float, float]) -> list[match.Panorama]:
         distance = np.hypot(xs - here[0], ys - here[1])
-        within = np.flatnonzero(distance <= radius)
-        nearest = within[np.argsort(distance[within], kind="stable")]
-        return [near_by[i] for i in _spaced(nearest, xs, ys, most)]
+        reached = np.flatnonzero(distance <= radius)
+        return [near_by[i] for i in reached[np.argsort(distance[reached], kind="stable")]]
 
-    return compared_with
-
-
-def _spaced(nearest: np.ndarray, xs: np.ndarray, ys: np.ndarray, most: int | None) -> np.ndarray:
-    """`most` of the panoramas `nearest` (indices into `xs`, `ys`, nearest first; all: None),
-    nearest first: each taken when none taken stands within MATCH_APART_M of it; too few so,
-    those passed over fill the rest, nearest first (none apart: the `most` nearest)."""
-    if most is None or len(nearest) <= most:
-        return nearest
-    taken: list[int] = []
-    for i in nearest:
-        if np.all(np.hypot(xs[taken] - xs[i], ys[taken] - ys[i]) >= MATCH_APART_M):
-            taken.append(i)
-            if len(taken) == most:
-                break
-    passed = [i for i in nearest if i not in taken]
-    kept = {*taken, *passed[: most - len(taken)]}
-    return np.array([i for i in nearest if i in kept])
+    return within
 
 
 def _nearest(
-    near_by: list[match.Panorama], x: float, y: float, radius: float = np.inf, but: str = ""
+    near_by: list[match.Panorama], x: float, y: float, radius: float
 ) -> list[match.Panorama]:
-    """The panoramas within `radius` of (x, y), nearest first (`but`: one left out)."""
+    """The panoramas within `radius` of (x, y), nearest first."""
     distance = {p.id: np.hypot(p.x - x, p.y - y) for p in near_by}
-    return sorted(
-        (p for p in near_by if distance[p.id] <= radius and p.id != but),
-        key=lambda p: distance[p.id],
-    )
+    return sorted((p for p in near_by if distance[p.id] <= radius), key=lambda p: distance[p.id])
 
 
 SHEET_COLUMN = 300  # pixels per picture on the check sheets
@@ -3358,7 +3351,7 @@ def _photo_walls(
     SCENE_REACH_M of its place (heights from each panorama's, to 10 cm): other walls there
     redo it (see match_photos), not a change of code or of pairs that leaves them as they are;
     each panorama's made once a run."""
-    reached = _reach(near_by, SCENE_REACH_M, None)
+    reached = _reach(near_by, SCENE_REACH_M)
 
     def rounded(v: float | None, z: float = 0.0) -> float | None:
         return None if v is None else round(v - z, 1)

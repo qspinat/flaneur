@@ -1235,7 +1235,7 @@ def _panorama(n, x, y=0.0, roll=0.0):
 def _scene(near_by, here=(0.0, 0.0), code="code"):
     from flaneur import cli
 
-    return cli._scene_of(cli._reach(near_by, cli.SCENE_REACH_M, None)(here), here, code)
+    return cli._scene_of(cli._reach(near_by, cli.SCENE_REACH_M)(here), here, code)
 
 
 def test_a_photos_fingerprint_holds_when_panoramas_out_of_its_reach_are_added():

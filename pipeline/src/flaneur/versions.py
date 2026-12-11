@@ -16,7 +16,8 @@ data written in the code (the areas, the landmarks, LoMa's revision) and the tun
 modules the versions cover (COVERS) are pinned, and a test says which version to raise
 when one changes."""
 
-MATCH = "8375b595089efd8d+1"  # match, buildings, landmarks: every camera found and checked
+MATCH = "8375b595089efd8d+1"  # match, buildings, landmarks; cli's _compared_with, _spaced:
+# every camera found and checked
 # facades, depth, segment, cli's _Scenes: the walls fitted (a format number, then the version)
 WALLS_FITTED = (1, "6531cfc60ced1252")
 REGISTERING = "567e86a29bb2fffc"  # bridging, registration, placed: a photo laid in its panorama
