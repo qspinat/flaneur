@@ -260,7 +260,7 @@
 <script src="map.js"></script>
 <script>
 const CONE_HALF_ANGLE = 25, CONE_LENGTH_M = 25;
-let rules = { min_points: 2, min_standing: 6, view_step: 30, near_m: 40 };  // as the server sends them
+let rules = { min_points: 2, min_standing: 6, view_step: 30, view_fov: 75, near_m: 40 };  // as the server sends them
 const $ = (id) => document.getElementById(id);
 const say = (text) => { $('message').textContent = text || ''; refreshChrome(); };
 let chromeQueued = false;
@@ -331,12 +331,15 @@ const chosenHere = () => (at >= 0 ? choices[near[at].id] : undefined);
 const map = new maplibregl.Map({
   container: 'map',
   style: plainStyle(
-    { near: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+    { looking: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      near: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       placed: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       walls: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       candidates: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       segments: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
-    [{ id: 'segments', type: 'line', source: 'segments', paint: { 'line-color': '#8c867c', 'line-width': 2 } },
+    [{ id: 'looking', type: 'fill', source: 'looking',  // where the view shown looks, from its panorama
+       paint: { 'fill-color': '#3b7dd8', 'fill-opacity': 0.3, 'fill-outline-color': '#3b7dd8' } },
+     { id: 'segments', type: 'line', source: 'segments', paint: { 'line-color': '#8c867c', 'line-width': 2 } },
      { id: 'walls', type: 'line', source: 'walls', paint: {
         'line-color': ['match', ['get', 'made'], 'drawn', '#e8892b', '#3b7dd8'],
         'line-width': ['case', ['get', 'selected'], 7, 4] } },
@@ -398,6 +401,12 @@ function drawCone() {
   map.getSource('cone').setData({ type: 'FeatureCollection',
     features: spot.heading == null ? [] : [cone(spot.lon, spot.lat, spot.heading, CONE_HALF_ANGLE, CONE_LENGTH_M)] });
 }
+/** The view shown on the map: a wedge from its panorama, as wide as the view, toward its heading. */
+function drawLooking() {
+  const p = at >= 0 && view ? near[at] : null;
+  map.getSource('looking')?.setData({ type: 'FeatureCollection', features: !p ? [] :
+    [cone(p.lon, p.lat, view.heading, (view.fov ?? rules.view_fov) / 2, CONE_LENGTH_M)] });
+}
 function drawNear() {
   const used = parallaxOn && scene ? scene.neighbours : [];
   map.getSource('near').setData({ type: 'FeatureCollection', features: near.map((p, i) => ({
@@ -458,19 +467,52 @@ async function goTo(i) {
   else { say('Pas de proposition : la poser par points.'); enterPairing(); }
 }
 
+/** Pairs found by matching laid as if clicked (`photo_px`, `view_px`: the pictures as shown),
+ *  in place of those there and of a click half made. */
+function layPairs({ photo_px, view_px }) {
+  pairs = photo_px.map((px, i) => [px, view_px[i]]); waiting = null; target = null;
+  drawDots(); help();
+}
 /** A photo said near: match's pairs laid in the view they were found in, the parallax on, and
  *  the photo fitted from them at once (once the walls are there); the user corrects them. */
 async function layOffer() {
   const { view: seen, pairs: laid } = toLay, here = near[at].id, me = photo;
   toLay = null; view = { ...seen }; asking++;  // a proposal on its way: no longer wanted
   setParallax(true); enterPairing(); where();  // the walls asked
-  pairs = laid.photo_px.map((px, i) => [px, laid.view_px[i]]);
-  drawDots(); help();
+  layPairs(laid);
   say('Jugée près : les paires trouvées sont posées, à corriger (un point se déplace d\'un clic).');
   const walls = await depthAhead();  // the fit waits for them (none: made flat, and why said)
   if (photo !== me || near[at]?.id !== here || !pairing) return;
   await pairsChanged();
   if (!walls && $('parallax').disabled) say(`Pas en parallaxe (${$('parallax').title}) : recalée à plat.`);
+}
+
+// --- pairs proposed: the photo matched against the view shown, as match matches them
+let suggesting = 0;      // the latest pairs asked for (an older answer coming back is ignored)
+async function suggestPairs() {
+  if (!photo || !near[at] || !view) return;
+  asking++;  // a proposal on its way: no longer wanted (as for a near offer)
+  const mine = ++suggesting, me = photo, here = near[at].id, mirrored = flipped;
+  const seen = JSON.stringify(view), clicked = JSON.stringify([pairs, waiting]);
+  const asked = 'Paires proposées : la photo comparée à la vue…';
+  say(asked);
+  let found;
+  try { found = await post('/api/suggest', about({ flipped })); }
+  catch (error) { if (mine === suggesting) say(error.message); return; }
+  const still = mine === suggesting && photo === me && near[at]?.id === here && flipped === mirrored
+    && JSON.stringify(view) === seen && JSON.stringify([pairs, waiting]) === clicked;
+  if (!still) {  // turned, flipped, moved on, or pairs clicked meanwhile: left as they are
+    if (mine === suggesting && $('message').textContent === asked) say('');
+    return;
+  }
+  if (found.photo_px.length < rules.min_points) {
+    say(`Pas de paires sûres : ${found.agreeing} des ${found.matched} appariées s'accordent. La vue montre-t-elle ce que montre la photo ?`);
+    return;
+  }
+  if (!pairing) enterPairing();
+  layPairs(found);
+  say(`${pairs.length} paires proposées (${found.agreeing} des ${found.matched} appariées s'accordent), à corriger : un point se déplace d'un clic.`);
+  await pairsChanged();
 }
 
 function viewUrl(id = near[at].id) {
@@ -484,7 +526,7 @@ const about = (more) => ({ photo_id: photo.id, panorama: near[at].id, view, head
 function where() {
   $('where').textContent = at < 0 ? '' :
     `Panorama ${at + 1}/${near.length}, à ${near[at].metres} m, vue vers ${Math.round(view.heading)}°`;
-  refreshChrome();
+  drawLooking(); refreshChrome();
 }
 async function showView() {
   where(); depthAhead();
@@ -962,7 +1004,7 @@ function parallaxAfresh() {
 // --- points clicked in pairs: the photo, then the view
 function enterPairing() {
   if (at < 0) return;
-  pairing = true; pairs = []; waiting = null; parallaxAfresh();
+  pairing = true; pairs = []; waiting = null; parallaxAfresh(); where();  // the view may have turned
   $('square').style.display = 'none'; $('pinned').style.display = 'none'; $('pair').classList.add('on');
   $('photo').src = photoUrl();
   $('view').src = viewUrl(); shown($('view-laid'), '');
@@ -1193,6 +1235,7 @@ document.addEventListener('keydown', (e) => {
     keep();
   } else if (e.key === 'f' || e.key === 'F') togglePoints();
   else if (e.key === 'x' || e.key === 'X') answer('far');
+  else if (e.key === 'm' || e.key === 'M') suggestPairs();
   else if (e.key === 's' || e.key === 'S') answer('skip');
   else if (e.key === 'r' || e.key === 'R') flip();
   else if (e.key === '[' || e.key === ']') turnView(e.key === '[' ? -1 : 1);
@@ -1299,6 +1342,7 @@ function actionList() {
   return [
     { label: pairing ? 'Garder ce calage' : 'Garder : elle tombe juste', key: '↵', run: keep, main: true, why: notKeepable() },
     { label: pairing ? 'Sortir des points' : 'Poser par points', key: 'F', run: togglePoints, why: at < 0 ? 'Aucun panorama' : '' },
+    { label: 'Proposer des paires', key: 'M', run: suggestPairs, why: !near[at] ? 'Aucun panorama' : '' },
     ...(pairing && (pairs.length || waiting) ? [{ label: 'Reprendre la dernière paire', key: '⌫', run: takeBackPair }] : []),
     { label: 'Retourner l\'image', key: 'R', run: flip, why: at < 0 ? 'Aucun panorama' : '' },
     ...[['Murs', 'W', 'walls'], ['Voisins', 'V', 'neighbours']].map(([label, key, name]) => ({

@@ -3391,7 +3391,7 @@ def test_points_a_hair_apart_are_offered_once(monkeypatch):
 def test_the_most_spread_points_never_repeat_one():
     at = np.array([[0.0, 0.0], [5.0, 0.0], [0.0, 0.0], [5.0, 0.0]])
 
-    assert sorted(cli._most_spread(at, 4)) == [0, 1]
+    assert sorted(placing.most_spread(at, 4)) == [0, 1]
 
 
 def test_near_photos_come_first_on_the_placing_page_and_yes_ones_no_longer_come_back():

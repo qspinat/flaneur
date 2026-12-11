@@ -1619,22 +1619,6 @@ NEARER_M = 10.0
 PLAN_M = 40.0  # the confirmation page's plan: so far each way from its camera
 
 
-def _most_spread(at: np.ndarray, most: int) -> list[int]:
-    """Up to `most` of the points `at` (pixels), the most spread: the first, then each in turn
-    the farthest from those chosen (none where one is already: never twice the same)."""
-    chosen: list[int] = []
-    if len(at):
-        chosen.append(0)
-        gap = np.hypot(*(at - at[0]).T)
-        while len(chosen) < min(most, len(at)):
-            far = int(np.argmax(gap))
-            if gap[far] == 0:
-                break
-            chosen.append(far)
-            gap = np.minimum(gap, np.hypot(*(at - at[far]).T))
-    return chosen
-
-
 OFFERED = 24  # pairs of a placement said near laid on the placing page, the most spread
 
 
@@ -1722,7 +1706,7 @@ def _offer_of(
         if (paired := bridging.paired(points, observed, sphere, size)) is None:
             continue
         photo_px, view_px = np.round(paired.photo_px, 2), np.round(paired.view_px, 2)
-        chosen = _most_spread(photo_px, OFFERED)  # as sent: never twice the same pixel
+        chosen = placing.most_spread(photo_px, OFFERED)  # as sent: never twice the same pixel
         return {
             "panorama": paired.panorama,
             "view": asdict(paired.view),
@@ -1766,7 +1750,7 @@ def _pairs_shown(
     else:
         inside = _inside(old, size) & _inside(today, size)
     kept = np.flatnonzero(inside)
-    chosen = [int(kept[i]) for i in _most_spread(old[kept], PAIRS_SHOWN)]
+    chosen = [int(kept[i]) for i in placing.most_spread(old[kept], PAIRS_SHOWN)]
     return [
         {
             "index": k,
@@ -5900,6 +5884,26 @@ def place_photos(
 
     depth_made = depthmaps.Depthmaps(matching)  # live: the model loaded at the first need
 
+    def match_pictures(photo: np.ndarray, flipped: bool, today: np.ndarray, photo_id: str) -> tuple:
+        """A photo and a view (BGR, as the page shows them) matched as match matches them (DISK:
+        the photo's features as matching keeps them, mirrored ones made afresh; the view at
+        match.VIEW_SIDE): each match's pixels in the photo and in the view as shown, its score."""
+        models()  # the matcher, loaded once: the store's too
+        mine = (
+            store.matcher.features(match.shrunk(photo)) if flipped else _features(store, photo_id)
+        )
+        side = match.VIEW_SIDE
+        theirs = store.matcher.features(
+            cv2.resize(today, (side, side), interpolation=cv2.INTER_AREA)
+        )
+        pairs, scores = store.matcher.scored_pairs(mine, theirs)
+        to_photo, to_view = photo.shape[0] / mine.size[0], today.shape[0] / side
+        return (
+            mine.keypoints[pairs[:, 0]] * to_photo,
+            theirs.keypoints[pairs[:, 1]] * to_view,
+            scores,
+        )
+
     def maps_of(panorama: str) -> np.ndarray | None:
         """A panorama's views' depth by the model (MoGe-2), made the first time it is asked."""
         return depth_made.maps(by_id[panorama]) if panorama in by_id else None
@@ -5927,6 +5931,7 @@ def place_photos(
         walls=paths.WALLS,
         matching=matching,
         fill=depthmaps.fills(maps_of, parts_of),
+        match_pictures=match_pictures,
     )
     with httpx.Client(timeout=10, follow_redirects=True) as client:
         _serve_page(
