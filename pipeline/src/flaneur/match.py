@@ -763,7 +763,7 @@ def _solved(
         for row, horizon, fov in _apart([guess for _, guess in guesses])
     ]
     found = [camera for camera, _ in checked if camera]
-    rough = max((r for _, r in checked if r), key=itemgetter(0), default=(0, None))[1]
+    rough = roughly([r for _, r in checked if r])
     if not found:
         trace.verdict = "aucune caméra"
         return None, rough
@@ -804,6 +804,22 @@ def around(
     away = {p.id: float(np.hypot(p.x - camera.x, p.y - camera.y)) for p in panoramas}
     near = (p for p in panoramas if away[p.id] <= FOCUS_NEAR_M and p.id not in but)
     return sorted(near, key=lambda p: (p.id not in fixed, away[p.id]))[:FOCUS_PANORAMAS]
+
+
+def roughly(standing: list[tuple[int, View]]) -> View | None:
+    """Where a photo no camera passed for was roughly placed: of the cameras refined that could
+    stand (`standing`: each with how many points agree), the most agreed with; none when one
+    elsewhere (RIVAL_M, RIVAL_DEG away) is agreed with nearly as much (RIVAL_TIE): focused on
+    one of two places, the pass could only make it surer of either (no place beats a wrong one)."""
+    if not standing:
+        return None
+    agree, best = max(standing, key=itemgetter(0))
+    for other_agree, other in standing:
+        apart = np.hypot(other.x - best.x, other.y - best.y) > RIVAL_M
+        turned = abs(angle(other.heading, best.heading)) > RIVAL_DEG
+        if (apart or turned) and other_agree >= RIVAL_TIE * agree:
+            return None
+    return best
 
 
 def _rivals(other: Camera, best: Camera) -> bool:

@@ -837,3 +837,13 @@ def test_a_photo_two_places_fit_is_placed_nowhere_not_even_roughly(monkeypatch):
     found = match.place(observed, match.Where(on_street), match.Trace())
 
     assert found.camera is None and found.rough is None
+
+
+def test_a_photo_roughly_placed_in_two_places_is_focused_on_neither():
+    here = match.View(0.0, 0.0, 1.6, 90.0, 0.5, 60.0)
+    beside = match.View(1.0, 0.0, 1.6, 91.0, 0.5, 60.0)  # the same place, nearly
+    elsewhere = match.View(40.0, 0.0, 1.6, 90.0, 0.5, 60.0)
+
+    assert match.roughly([(25, here), (24, beside)]) is here
+    assert match.roughly([(25, here), (24, elsewhere)]) is None  # nearly as many points, 40 m off
+    assert match.roughly([(25, here), (12, elsewhere)]) is here  # far fewer: no rival
