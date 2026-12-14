@@ -949,8 +949,9 @@ def level_panoramas() -> None:
 
 PROPOSAL = "proposed"  # a proposed camera's "matcher": PROPOSAL-<where it stood, hashed>
 MATCH_RADIUS_M = 60  # a placement from a caption can be 25 m off
-MATCH_PANORAMAS = 16  # ranked by a quick first pass, the best views matched in full
-MATCH_APART_M = 7.0  # none compared within this of another, while enough stand within reach
+MATCH_PANORAMAS = 16  # the nearest, ranked by a quick first pass, the best views matched in full
+MATCH_SPACED = 16  # and at most this many more where panoramas crowd (see _compared_with)
+MATCH_APART_M = 7.0  # each of those this far from every one taken
 # every panorama a photo's match may be found from stands this near its caption's place: those
 # it is compared with, and those its focusing pass may take (its camera's reach, then its own)
 SCENE_REACH_M = max(MATCH_RADIUS_M, match.MOST_MOVED_M + match.FOCUS_NEAR_M)
@@ -1358,28 +1359,31 @@ def _to_match(walk: list[export.WalkPhoto]) -> list[export.WalkPhoto]:
 def _compared_with(
     near_by: list[match.Panorama], here: tuple[float, float]
 ) -> list[match.Panorama]:
-    """The panoramas `match` compares a photo with: MATCH_PANORAMAS of those within
-    MATCH_RADIUS_M of its place (`here`: the caption's, or the review's, never a previous
-    match's: see _place_of), nearest first (ties: in `near_by`'s order), none within
-    MATCH_APART_M of one nearer (see _spaced): half the photos said right stood 17 m or more
-    from their caption's place, and where panoramas crowd, the 16 nearest reach only 15 m."""
-    return _spaced(_reach(near_by)(here), MATCH_PANORAMAS)
+    """The panoramas `match` compares a photo with, nearest first (ties: in `near_by`'s order),
+    among those within MATCH_RADIUS_M of its place (`here`: the caption's, or the review's,
+    never a previous match's: see _place_of): the MATCH_PANORAMAS nearest, then at most
+    MATCH_SPACED more, nearest first, each MATCH_APART_M from every one taken (see _spaced).
+    Where panoramas crowd, the nearest reach only 15 m, and half the photos said right stood
+    17 m or more from their caption's place; sparse, the nearest are all of them."""
+    nearest = _reach(near_by)(here)
+    taken = nearest[:MATCH_PANORAMAS]
+    return taken + _spaced(taken, nearest[MATCH_PANORAMAS:], MATCH_SPACED)
 
 
-def _spaced(nearest: list[match.Panorama], most: int) -> list[match.Panorama]:
-    """`most` of the panoramas `nearest` (nearest first), nearest first: each taken when none
-    taken stands within MATCH_APART_M of it; too few so, those passed over fill the rest,
-    nearest first (none apart: the `most` nearest)."""
-    at = np.array([(p.x, p.y) for p in nearest]).reshape(-1, 2)
-    taken: list[int] = []
-    for i in range(len(nearest)):
-        if len(taken) == most:
+def _spaced(
+    taken: list[match.Panorama], rest: list[match.Panorama], most: int
+) -> list[match.Panorama]:
+    """At most `most` of the panoramas `rest` (nearest first), each kept when it stands
+    MATCH_APART_M or more from every one `taken` and kept before it."""
+    at = [(p.x, p.y) for p in taken]
+    kept: list[match.Panorama] = []
+    for p in rest:
+        if len(kept) == most:
             break
-        if np.all(np.hypot(*(at[taken] - at[i]).T) >= MATCH_APART_M):
-            taken.append(i)
-    kept = np.isin(np.arange(len(nearest)), taken)
-    kept[np.flatnonzero(~kept)[: most - len(taken)]] = True  # filled, nearest first
-    return [p for p, k in zip(nearest, kept, strict=True) if k]
+        if all(np.hypot(p.x - x, p.y - y) >= MATCH_APART_M for x, y in at):
+            kept.append(p)
+            at.append((p.x, p.y))
+    return kept
 
 
 def _reach(
@@ -1880,7 +1884,6 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             mine,
             at.heights.origin_z,
             at.depth,
-            zoom_from=_reach(at.near_by)(here),  # a landmark zoomed on from the nearest
         )
         first = match.place(observed, where, trace)
         observed, found, focus = match.focus(
@@ -2767,7 +2770,6 @@ def _check_area(
                 mine,
                 heights.origin_z,
                 depth,
-                zoom_from=_reach(pool)((me.x, me.y)),  # as match zooms (see _match_with)
             )
             first = match.place(observed, where, trace)
             _, placed_as, _ = match.focus(

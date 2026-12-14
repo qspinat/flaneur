@@ -2106,7 +2106,7 @@ def test_match_places_from_the_walls_fitted(tmp_path, monkeypatch):
     _match_world(tmp_path, monkeypatch, {}, lambda matcher: None)
     given = []
 
-    def observe(image, near, blocks, views, where, trace, mine, origin_z, depth, zoom_from):
+    def observe(image, near, blocks, views, where, trace, mine, origin_z, depth):
         given.append(depth)
         return views.matcher
 
@@ -3525,22 +3525,18 @@ def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
     assert "chain-check" in CliRunner().invoke(app, ["--help"]).output
 
 
-def test_the_panoramas_compared_are_the_nearest_none_within_7_m_of_another():
-    grid = [(8.0 * i, 8.0 * j) for i in range(-2, 3) for j in range(-2, 3)]  # 25, 8 m apart
-    near_by = [_panorama(n, x, y) for n, (x, y) in enumerate(grid)]
-    twin = _panorama(99, 1.0, 0.0)  # 1 m from the one at the photo's place
+def test_the_panoramas_compared_are_the_nearest_then_more_spaced_where_they_crowd():
+    crowd = [_panorama(n, 0.2 * n) for n in range(30)]  # 30 within 6 m of the photo's place
+    beyond = [_panorama(100 + n, 10.0 + 3.0 * n) for n in range(10)]  # 3 m apart, 10 to 37 m
 
-    compared = cli._compared_with([twin, *near_by], (0.0, 0.0))
+    compared = cli._compared_with([*crowd, *beyond], (0.0, 0.0))
 
-    assert len(compared) == cli.MATCH_PANORAMAS and twin not in compared
-    assert [p.id for p in compared] == [p.id for p in cli._compared_with(near_by, (0.0, 0.0))]
+    assert compared[: cli.MATCH_PANORAMAS] == crowd[: cli.MATCH_PANORAMAS]  # the nearest, whole
+    # then those 7 m or more from every one taken: 10, 19, 28, 37 m (not the crowd's 14 others)
+    assert [p.x for p in compared[cli.MATCH_PANORAMAS :]] == [10.0, 19.0, 28.0, 37.0]
 
 
-def test_where_too_few_stand_apart_the_nearest_passed_over_are_compared_too():
-    crowd = [_panorama(n, 0.2 * n) for n in range(cli.MATCH_PANORAMAS + 4)]  # all within 4 m
-    far = _panorama(99, 30.0)
+def test_where_panoramas_are_few_the_nearest_are_all_compared():
+    few = [_panorama(n, 3.0 * n) for n in range(cli.MATCH_PANORAMAS)]
 
-    compared = cli._compared_with([far, *crowd], (0.0, 0.0))
-
-    assert len(compared) == cli.MATCH_PANORAMAS and far in compared  # taken before the crowd fills
-    assert compared[:-1] == crowd[: cli.MATCH_PANORAMAS - 1]  # then the nearest of the crowd
+    assert cli._compared_with(few, (0.0, 0.0)) == few
