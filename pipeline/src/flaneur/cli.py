@@ -949,7 +949,9 @@ def level_panoramas() -> None:
 
 PROPOSAL = "proposed"  # a proposed camera's "matcher": PROPOSAL-<where it stood, hashed>
 MATCH_RADIUS_M = 60  # a placement from a caption can be 25 m off
-MATCH_PANORAMAS = 16  # ranked by a quick first pass, the best views matched in full
+MATCH_PANORAMAS = 16  # the nearest, ranked by a quick first pass, the best views matched in full
+MATCH_SPACED = 16  # and at most this many more where panoramas crowd (see _compared_with)
+MATCH_APART_M = 7.0  # each of those this far from every one taken
 # every panorama a photo's match may be found from stands this near its caption's place: those
 # it is compared with, and those its focusing pass may take (its camera's reach, then its own)
 SCENE_REACH_M = max(MATCH_RADIUS_M, match.MOST_MOVED_M + match.FOCUS_NEAR_M)
@@ -1018,7 +1020,7 @@ def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], version
 
 def _scenes(walk: Iterable[export.WalkPhoto], near_by: list[match.Panorama]) -> dict[str, str]:
     """Each photo's scene (see _scene_of), among the panoramas `near_by` as matching has them."""
-    reached = _reach(near_by, SCENE_REACH_M, None)
+    reached = _reach(near_by, SCENE_REACH_M)
     return {me.id: _scene_of(reached(here := _place_of(me)), here, versions.MATCH) for me in walk}
 
 
@@ -1302,8 +1304,11 @@ class Matching(NamedTuple):
 
 
 LOMAG, DISK = "lomag", "disk"
+# all the panoramas a photo may be matched with, compared and focused on (about 1 GB with LoMa-G):
+# fewer, and neighbouring photos, read nearest first, push each other's out before they meet
+MATCHED_MOST = MATCH_PANORAMAS + MATCH_SPACED + match.FOCUS_PANORAMAS
 MATCHERS = {  # tried in this order (see lomag); LoMa-G's descriptors are twice DISK's
-    LOMAG: Matching("LoMa-G", 16, paths.RAW / "view_features_lomag", paths.RAW / LOMAG),
+    LOMAG: Matching("LoMa-G", MATCHED_MOST, paths.RAW / "view_features_lomag", paths.RAW / LOMAG),
     DISK: Matching("DISK", 64, paths.RAW / "view_features", paths.RAW),
 }
 
@@ -1357,40 +1362,55 @@ def _to_match(walk: list[export.WalkPhoto]) -> list[export.WalkPhoto]:
 def _compared_with(
     near_by: list[match.Panorama], here: tuple[float, float]
 ) -> list[match.Panorama]:
-    """The panoramas `match` compares a photo with: MATCH_PANORAMAS of those within
-    MATCH_RADIUS_M of its place (`here`: the caption's, or the review's, never a previous
-    match's: see _place_of), nearest first (ties: in `near_by`'s order)."""
-    return _reach(near_by)(here)
+    """The panoramas `match` compares a photo with, nearest first (ties: in `near_by`'s order),
+    among those within MATCH_RADIUS_M of its place (`here`: the caption's, or the review's,
+    never a previous match's: see _place_of): the MATCH_PANORAMAS nearest, then at most
+    MATCH_SPACED more, nearest first, each MATCH_APART_M from every one taken (see _spaced).
+    Where panoramas crowd, the nearest reach only 15 m, and half the photos said right stood
+    17 m or more from their caption's place; sparse, the nearest are all of them."""
+    nearest = _reach(near_by)(here)
+    taken = nearest[:MATCH_PANORAMAS]
+    return taken + _spaced(taken, nearest[MATCH_PANORAMAS:], MATCH_SPACED)
+
+
+def _spaced(
+    taken: list[match.Panorama], rest: list[match.Panorama], most: int
+) -> list[match.Panorama]:
+    """At most `most` of the panoramas `rest` (nearest first), each kept when it stands
+    MATCH_APART_M or more from every one `taken` and kept before it."""
+    at = [(p.x, p.y) for p in taken]
+    kept: list[match.Panorama] = []
+    for p in rest:
+        if len(kept) == most:
+            break
+        if all(np.hypot(p.x - x, p.y - y) >= MATCH_APART_M for x, y in at):
+            kept.append(p)
+            at.append((p.x, p.y))
+    return kept
 
 
 def _reach(
-    near_by: list[match.Panorama],
-    radius: float = MATCH_RADIUS_M,
-    most: int | None = MATCH_PANORAMAS,
+    near_by: list[match.Panorama], radius: float = MATCH_RADIUS_M
 ) -> Callable[[tuple[float, float]], list[match.Panorama]]:
-    """_compared_with for many photos among the same panoramas: where they stand read once
-    (or, for another `radius`, the `most` nearest within it: all, for None)."""
+    """The panoramas within `radius` of a place, nearest first (ties: in `near_by`'s order),
+    for many places among the same panoramas: where they stand read once."""
     xs = np.array([p.x for p in near_by])
     ys = np.array([p.y for p in near_by])
 
-    def compared_with(here: tuple[float, float]) -> list[match.Panorama]:
+    def within(here: tuple[float, float]) -> list[match.Panorama]:
         distance = np.hypot(xs - here[0], ys - here[1])
-        within = np.flatnonzero(distance <= radius)
-        nearest = within[np.argsort(distance[within], kind="stable")][:most]
-        return [near_by[i] for i in nearest]
+        reached = np.flatnonzero(distance <= radius)
+        return [near_by[i] for i in reached[np.argsort(distance[reached], kind="stable")]]
 
-    return compared_with
+    return within
 
 
 def _nearest(
-    near_by: list[match.Panorama], x: float, y: float, radius: float = np.inf, but: str = ""
+    near_by: list[match.Panorama], x: float, y: float, radius: float
 ) -> list[match.Panorama]:
-    """The panoramas within `radius` of (x, y), nearest first (`but`: one left out)."""
+    """The panoramas within `radius` of (x, y), nearest first."""
     distance = {p.id: np.hypot(p.x - x, p.y - y) for p in near_by}
-    return sorted(
-        (p for p in near_by if distance[p.id] <= radius and p.id != but),
-        key=lambda p: distance[p.id],
-    )
+    return sorted((p for p in near_by if distance[p.id] <= radius), key=lambda p: distance[p.id])
 
 
 SHEET_COLUMN = 300  # pixels per picture on the check sheets
@@ -1861,7 +1881,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             image, near, at.blocks, views, where, trace, mine, at.heights.origin_z, at.depth
         )
         first = match.place(observed, where, trace)
-        observed, (camera, walls, points), focus = match.focus(
+        observed, found, focus = match.focus(
             image,
             observed,
             first,
@@ -1877,6 +1897,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             at.heights.origin_z,
             at.depth,
         )
+        camera, walls, points = found.camera, found.walls, found.points
         store.save_observed(me.id, inputs, observed, near=at.near_by)  # how they stood
         # this matcher's trace, the caption's place, what the photo was matched from
         at.traces.setdefault(me.id, {})[matcher] = at.run[me.id] = {
@@ -2719,7 +2740,8 @@ def _check_area(
         span = (0.0, keep) if rng.random() < 0.5 else (1 - keep, 1.0)  # one side or the other
         band = fakes.aged(fakes.mixed(true, elsewhere, span), rng)
         # as match compares a photo (see _compared_with): within reach of the area only
-        others = _nearest(near_by, me.x, me.y, MATCH_RADIUS_M, but=me.id)[:MATCH_PANORAMAS]
+        pool = [p for p in near_by if p.id != me.id]
+        others = _compared_with(pool, (me.x, me.y))
         compared = {me.id} | {p.id for p in others}  # not matched again (see match.focus)
         depth = _wall_depth(walls, but=frozenset({me.id}))  # never its own walls
         # the landmarks each fake shows, marked as by hand (as near): the band's are the true
@@ -2737,7 +2759,7 @@ def _check_area(
                 fake, others, today.blocks, views, where, trace, mine, heights.origin_z, depth
             )
             first = match.place(observed, where, trace)
-            _, (camera, _, _), _ = match.focus(
+            _, placed_as, _ = match.focus(
                 fake,
                 observed,
                 first,
@@ -2753,6 +2775,7 @@ def _check_area(
                 heights.origin_z,
                 depth,
             )
+            camera = placed_as.camera
             traces[kind].append(_traced(trace, None if kind == "leurre" else (me, heading)))
             if camera is None:
                 found[kind].append(None)
@@ -3338,7 +3361,7 @@ def _photo_walls(
     SCENE_REACH_M of its place (heights from each panorama's, to 10 cm): other walls there
     redo it (see match_photos), not a change of code or of pairs that leaves them as they are;
     each panorama's made once a run."""
-    reached = _reach(near_by, SCENE_REACH_M, None)
+    reached = _reach(near_by, SCENE_REACH_M)
 
     def rounded(v: float | None, z: float = 0.0) -> float | None:
         return None if v is None else round(v - z, 1)

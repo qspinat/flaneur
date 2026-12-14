@@ -947,7 +947,7 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
         cli.match, "observe", lambda image, near, blocks, views, *rest: views.matcher
     )
     monkeypatch.setattr(
-        cli.match, "place", lambda observed, where, trace: (places(observed), [], None)
+        cli.match, "place", lambda observed, where, trace: match.Found(places(observed), [], None)
     )
     monkeypatch.setattr(
         cli.match, "focus", lambda photo, observed, found, *rest: (observed, found, None)
@@ -997,7 +997,7 @@ def _says_why(monkeypatch) -> None:
 
     def place(observed, where, trace):
         trace.verdict = f"rien ({observed})"
-        return None, [], None
+        return match.Found(None, [], None)
 
     monkeypatch.setattr(cli.match, "place", place)
 
@@ -1235,7 +1235,7 @@ def _panorama(n, x, y=0.0, roll=0.0):
 def _scene(near_by, here=(0.0, 0.0), code="code"):
     from flaneur import cli
 
-    return cli._scene_of(cli._reach(near_by, cli.SCENE_REACH_M, None)(here), here, code)
+    return cli._scene_of(cli._reach(near_by, cli.SCENE_REACH_M)(here), here, code)
 
 
 def test_a_photos_fingerprint_holds_when_panoramas_out_of_its_reach_are_added():
@@ -1476,7 +1476,7 @@ def test_an_area_without_decoys_is_left_unchecked_and_the_others_checked(tmp_pat
     monkeypatch.setattr(cli.fakes, "aged", lambda image, rng: image)
     monkeypatch.setattr(cli.match, "Where", lambda *args: None)
     monkeypatch.setattr(cli.match, "observe", lambda *args: None)
-    monkeypatch.setattr(cli.match, "place", lambda *args: (None, None, None))
+    monkeypatch.setattr(cli.match, "place", lambda *args: match.Found(None, None, None))
     monkeypatch.setattr(
         cli.match, "focus", lambda photo, observed, found, *rest: (observed, found, None)
     )
@@ -1949,7 +1949,7 @@ def test_a_photo_is_placed_where_its_focusing_pass_puts_it_and_the_pass_traced(
 
     def focus(photo, observed, found, here, panoramas, fixed, but, *rest):
         left_out.append(but)
-        return observed, (nearer, [], None), {"panoramas": 1, "moved_m": 3.0}
+        return observed, match.Found(nearer, [], None), {"panoramas": 1, "moved_m": 3.0}
 
     monkeypatch.setattr(cli.match, "focus", focus)
 
@@ -3523,3 +3523,20 @@ def test_the_night_proposes_landmarks_for_so_many_photos_at_most():
 def test_the_chaining_check_is_left_out_of_the_night_but_still_a_command():
     assert ("chain-check",) not in _args(cli.NIGHT_STEPS)  # its output read by nothing
     assert "chain-check" in CliRunner().invoke(app, ["--help"]).output
+
+
+def test_the_panoramas_compared_are_the_nearest_then_more_spaced_where_they_crowd():
+    crowd = [_panorama(n, 0.2 * n) for n in range(30)]  # 30 within 6 m of the photo's place
+    beyond = [_panorama(100 + n, 10.0 + 3.0 * n) for n in range(10)]  # 3 m apart, 10 to 37 m
+
+    compared = cli._compared_with([*crowd, *beyond], (0.0, 0.0))
+
+    assert compared[: cli.MATCH_PANORAMAS] == crowd[: cli.MATCH_PANORAMAS]  # the nearest, whole
+    # then those 7 m or more from every one taken: 10, 19, 28, 37 m (not the crowd's 14 others)
+    assert [p.x for p in compared[cli.MATCH_PANORAMAS :]] == [10.0, 19.0, 28.0, 37.0]
+
+
+def test_where_panoramas_are_few_the_nearest_are_all_compared():
+    few = [_panorama(n, 3.0 * n) for n in range(cli.MATCH_PANORAMAS)]
+
+    assert cli._compared_with(few, (0.0, 0.0)) == few

@@ -792,3 +792,58 @@ def test_a_street_rising_ahead_is_met_where_it_rises_and_a_ray_up_never():
 
     assert met[0] == pytest.approx(1.6 / (np.sin(down) + 0.08 * np.cos(down)), abs=0.05)
     assert np.isinf(met[1])
+
+
+def _focused_around(monkeypatch, rough) -> tuple[list, match.Focused]:
+    """Where the focusing pass looked for panoramas (none found there), from a first pass that
+    placed nothing and roughly placed the photo at `rough` (none: nowhere)."""
+    asked = []
+    monkeypatch.setattr(match, "around", lambda camera, *rest: asked.append(camera.x) or [])
+    nothing = nothing_from_today(np.empty((0, 2)))
+    first = match.place(nothing, match.Where(on_street), match.Trace())._replace(rough=rough)
+    return asked, focused_of(nothing, first, None, (0.0, 0.0), [])
+
+
+def test_a_photo_placed_by_no_camera_is_focused_where_it_was_roughly_placed(monkeypatch):
+    asked, focused = _focused_around(monkeypatch, match.View(30.0, 0.0, 1.6, 90.0, 0.5, 60.0))
+
+    assert asked == [30.0] and focused.focus == {"panoramas": 0, "moved_m": None, "rough": True}
+
+
+def test_a_photo_placed_nowhere_even_roughly_is_not_focused(monkeypatch):
+    asked, focused = _focused_around(monkeypatch, None)
+
+    assert asked == [] and focused.focus is None
+
+
+def test_a_photo_seen_from_one_panorama_only_is_placed_nowhere_but_roughly_where_it_stood():
+    world, pixels = facade_seen_from_the_origin()
+    seen = panorama_rays(world, np.arange(len(world)), (3.0, -2.0, 2.5), "p1")
+    observed = match.Observed(pixels, (600, 800), replace(seen, casts=world))  # met its facade
+
+    found = match.place(observed, match.Where(on_street), match.Trace())
+
+    assert found.camera is None  # seen from one panorama only
+    assert (found.rough.x, found.rough.y) == pytest.approx((0.0, 0.0), abs=0.3)
+
+
+def test_a_photo_two_places_fit_is_placed_nowhere_not_even_roughly(monkeypatch):
+    world, pixels = facade_seen_from_the_origin()
+    seen = panorama_rays(world, np.arange(len(world)), (3.0, -2.0, 2.5), "p1")
+    observed = match.Observed(pixels, (600, 800), replace(seen, casts=world))
+    monkeypatch.setattr(match, "MIN_SOURCES", 1)  # the one panorama enough: a camera found
+    monkeypatch.setattr(match, "_rivals", lambda other, best: True)  # and another place as good
+
+    found = match.place(observed, match.Where(on_street), match.Trace())
+
+    assert found.camera is None and found.rough is None
+
+
+def test_a_photo_roughly_placed_in_two_places_is_focused_on_neither():
+    here = match.View(0.0, 0.0, 1.6, 90.0, 0.5, 60.0)
+    beside = match.View(1.0, 0.0, 1.6, 91.0, 0.5, 60.0)  # the same place, nearly
+    elsewhere = match.View(40.0, 0.0, 1.6, 90.0, 0.5, 60.0)
+
+    assert match.roughly([(25, here), (24, beside)]) is here
+    assert match.roughly([(25, here), (24, elsewhere)]) is None  # nearly as many points, 40 m off
+    assert match.roughly([(25, here), (12, elsewhere)]) is here  # far fewer: no rival
