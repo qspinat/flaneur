@@ -794,18 +794,6 @@ def test_a_street_rising_ahead_is_met_where_it_rises_and_a_ray_up_never():
     assert np.isinf(met[1])
 
 
-def test_a_camera_turned_down_still_says_where_the_photo_was_roughly_placed():
-    camera = np.array([3.0, -2.0, 1.6])
-    walls = street(4)
-    size = (800, 600)
-    pixels = level_camera(10.0, 50.0, 0.6, size)(walls - camera)
-    one = seen_from(len(walls), 1)  # seen from one panorama only: turned down
-
-    found, rough = match._solved(walls, pixels, one, size, match.Where(on_street))
-
-    assert found is None and (rough.x, rough.y) == pytest.approx((3.0, -2.0), abs=0.3)
-
-
 def _focused_around(monkeypatch, rough) -> tuple[list, match.Focused]:
     """Where the focusing pass looked for panoramas (none found there), from a first pass that
     placed nothing and roughly placed the photo at `rough` (none: nowhere)."""

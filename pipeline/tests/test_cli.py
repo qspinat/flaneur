@@ -944,10 +944,10 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
     monkeypatch.setattr(cli.chain, "Store", lambda folder, matcher: no_store)
     monkeypatch.setattr(cli.outlines, "contrast", lambda *args: 0.1)
     monkeypatch.setattr(
-        cli.match, "observe", lambda image, near, blocks, views, *rest, **zoom: views.matcher
+        cli.match, "observe", lambda image, near, blocks, views, *rest: views.matcher
     )
     monkeypatch.setattr(
-        cli.match, "place", lambda observed, where, trace: (places(observed), [], None)
+        cli.match, "place", lambda observed, where, trace: match.Found(places(observed), [], None)
     )
     monkeypatch.setattr(
         cli.match, "focus", lambda photo, observed, found, *rest: (observed, found, None)
@@ -997,7 +997,7 @@ def _says_why(monkeypatch) -> None:
 
     def place(observed, where, trace):
         trace.verdict = f"rien ({observed})"
-        return None, [], None
+        return match.Found(None, [], None)
 
     monkeypatch.setattr(cli.match, "place", place)
 
@@ -1475,8 +1475,8 @@ def test_an_area_without_decoys_is_left_unchecked_and_the_others_checked(tmp_pat
     monkeypatch.setattr(cli.fakes, "mixed", lambda a, b, span: a)
     monkeypatch.setattr(cli.fakes, "aged", lambda image, rng: image)
     monkeypatch.setattr(cli.match, "Where", lambda *args: None)
-    monkeypatch.setattr(cli.match, "observe", lambda *args, **zoom: None)
-    monkeypatch.setattr(cli.match, "place", lambda *args: (None, None, None))
+    monkeypatch.setattr(cli.match, "observe", lambda *args: None)
+    monkeypatch.setattr(cli.match, "place", lambda *args: match.Found(None, None, None))
     monkeypatch.setattr(
         cli.match, "focus", lambda photo, observed, found, *rest: (observed, found, None)
     )
@@ -1949,7 +1949,7 @@ def test_a_photo_is_placed_where_its_focusing_pass_puts_it_and_the_pass_traced(
 
     def focus(photo, observed, found, here, panoramas, fixed, but, *rest):
         left_out.append(but)
-        return observed, (nearer, [], None), {"panoramas": 1, "moved_m": 3.0}
+        return observed, match.Found(nearer, [], None), {"panoramas": 1, "moved_m": 3.0}
 
     monkeypatch.setattr(cli.match, "focus", focus)
 

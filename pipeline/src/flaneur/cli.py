@@ -1304,8 +1304,11 @@ class Matching(NamedTuple):
 
 
 LOMAG, DISK = "lomag", "disk"
+# all the panoramas a photo may be matched with, compared and focused on (about 1 GB with LoMa-G):
+# fewer, and neighbouring photos, read nearest first, push each other's out before they meet
+MATCHED_MOST = MATCH_PANORAMAS + MATCH_SPACED + match.FOCUS_PANORAMAS
 MATCHERS = {  # tried in this order (see lomag); LoMa-G's descriptors are twice DISK's
-    LOMAG: Matching("LoMa-G", 16, paths.RAW / "view_features_lomag", paths.RAW / LOMAG),
+    LOMAG: Matching("LoMa-G", MATCHED_MOST, paths.RAW / "view_features_lomag", paths.RAW / LOMAG),
     DISK: Matching("DISK", 64, paths.RAW / "view_features", paths.RAW),
 }
 
@@ -1875,15 +1878,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
         trace = match.Trace()
         mine = store.features(me.id, _image(me.id), lambda image=image: match.shrunk(image))
         observed = match.observe(
-            image,
-            near,
-            at.blocks,
-            views,
-            where,
-            trace,
-            mine,
-            at.heights.origin_z,
-            at.depth,
+            image, near, at.blocks, views, where, trace, mine, at.heights.origin_z, at.depth
         )
         first = match.place(observed, where, trace)
         observed, found, focus = match.focus(
@@ -1902,7 +1897,7 @@ def _match_with(matcher: str, photos: list[export.WalkPhoto], at: _Run) -> None:
             at.heights.origin_z,
             at.depth,
         )
-        camera, walls, points = found[:3]  # where it was roughly placed aside
+        camera, walls, points = found.camera, found.walls, found.points
         store.save_observed(me.id, inputs, observed, near=at.near_by)  # how they stood
         # this matcher's trace, the caption's place, what the photo was matched from
         at.traces.setdefault(me.id, {})[matcher] = at.run[me.id] = {
@@ -2761,15 +2756,7 @@ def _check_area(
             trace = match.Trace()
             mine = views.matcher.features(match.shrunk(fake))
             observed = match.observe(
-                fake,
-                others,
-                today.blocks,
-                views,
-                where,
-                trace,
-                mine,
-                heights.origin_z,
-                depth,
+                fake, others, today.blocks, views, where, trace, mine, heights.origin_z, depth
             )
             first = match.place(observed, where, trace)
             _, placed_as, _ = match.focus(
@@ -2788,7 +2775,7 @@ def _check_area(
                 heights.origin_z,
                 depth,
             )
-            camera = placed_as[0]
+            camera = placed_as.camera
             traces[kind].append(_traced(trace, None if kind == "leurre" else (me, heading)))
             if camera is None:
                 found[kind].append(None)

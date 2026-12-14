@@ -724,7 +724,7 @@ def _solved(
     size: tuple[int, int],
     where: Where,
     trace: Trace | None = None,
-) -> tuple["Camera | None", "View | None"]:
+) -> tuple[Camera | None, View | None]:
     """The level camera that sees the `world` points (east, north, up) at `pixels` of a
     photo of `size` (height, width), or None when no camera that could stand `where` agrees
     with enough of them, from enough panoramas (`sources`: the panoramas that saw each, as
@@ -847,7 +847,7 @@ def _checked(
     size: tuple[int, int],
     where: Where,
     trace: Trace,
-) -> tuple["Camera | None", tuple[int, View] | None]:
+) -> tuple[Camera | None, tuple[int, View] | None]:
     """A guessed camera refined on the points that agree with it (twice: more agree once it
     is nearer), or None if it fails a check (`trace` keeps which); and, agreed with by
     MIN_AGREE points and standing where one could, the view refined with how many agree, failed
@@ -1140,7 +1140,7 @@ class Found(NamedTuple):
     camera: Camera | None
     walls: np.ndarray  # rows of Blocks edges its points lie on: the facades to project it onto
     points: Points  # those that agree with it
-    rough: "View | None" = None  # none found: where it was roughly placed (see _solved)
+    rough: View | None = None  # none found: where it was roughly placed (see _solved)
 
 
 # A depth given for rays from a panorama, before BD TOPO's walls (see _cast): for directions
