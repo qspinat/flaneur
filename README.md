@@ -31,6 +31,15 @@ uv run pytest
 cd web && npm install && npm run dev
 ```
 
+Les annotations à la main (`data/overrides/*.jsonl`) sont versionnées sans leur heure ni leur
+durée, qui restent sur l'ordinateur où elles sont faites ; une fois par clone :
+
+```bash
+git config filter.annotation-times.clean "python3 pipeline/src/flaneur/strip_times.py"
+git config filter.annotation-times.smudge cat
+git config filter.annotation-times.required true  # une erreur arrête le commit
+```
+
 ## Données et crédits
 
 Fond de carte et données : IGN (Géoplateforme, Licence Ouverte Etalab 2.0). Noms de voies :
