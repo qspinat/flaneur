@@ -12,3 +12,18 @@ def test_a_line_without_times_is_kept_as_it_is():
 
     assert stripped(landmark) == landmark
     assert stripped("not json\n") == "not json\n"
+
+
+def test_git_gets_every_line_back_through_the_filter_run_as_it_runs_it():
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    script = Path(__file__).parents[1] / "src" / "flaneur" / "strip_times.py"
+    rows = '{"photo_id": "pm:1", "at": "2026-11-01T10:43:35"}\n{"title": "Hôtel"}\nnot json'
+
+    out = subprocess.run(
+        [sys.executable, str(script)], input=rows, capture_output=True, text=True, check=True
+    ).stdout
+
+    assert out == '{"photo_id": "pm:1"}\n{"title": "Hôtel"}\nnot json'

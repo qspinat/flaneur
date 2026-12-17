@@ -37,6 +37,7 @@ durée, qui restent sur l'ordinateur où elles sont faites ; une fois par clone 
 ```bash
 git config filter.annotation-times.clean "python3 pipeline/src/flaneur/strip_times.py"
 git config filter.annotation-times.smudge cat
+git config filter.annotation-times.required true  # une erreur arrête le commit
 ```
 
 ## Données et crédits
