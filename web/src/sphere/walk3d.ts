@@ -70,6 +70,26 @@ const RETURN_M = 60;
 const METRES_PER_DEGREE_TURNED = 0.2; // facing the other way weighs as 36 m further
 const UNKNOWN_TURN_DEG = 90; // a photo whose direction is not known: as if facing aside
 
+const EDGE_PX = 16; // an old photo's pin out of sight: on the screen's edge, this far in
+const EDGE_TOP = 0.42; // at this height of the screen, the next ones on that edge below it
+const EDGE_STEP_PX = 48;
+
+/** Where an old photo's pin stands: where the photo is when it is in sight (`turned`: from the
+ *  way one looks to it, degrees; `at`: where it falls on the screen), hidden if it is drawn here
+ *  (`here`: seen, nothing to say); else on the edge one would turn toward, below the `stacked`
+ *  ones already there. */
+export function pinPlace(
+  turned: number,
+  at: { x: number; y: number },
+  here: boolean,
+  { width, height }: { width: number; height: number },
+  stacked: { left: number; right: number },
+): { hidden: boolean; side: 'left' | 'right' | null; left: number; top: number } {
+  if (Math.abs(turned) < 90 && at.x >= EDGE_PX && at.x <= width - EDGE_PX) return { hidden: here, side: null, left: at.x, top: at.y };
+  const side = turned < 0 ? 'left' : 'right';
+  return { hidden: false, side, left: side === 'left' ? EDGE_PX : width - EDGE_PX, top: height * EDGE_TOP + stacked[side] * EDGE_STEP_PX };
+}
+
 /** From a to b, in degrees within (-180, 180]. */
 export function turn(a: number, b: number): number {
   const d = ((((b - a) % 360) + 540) % 360) - 180;

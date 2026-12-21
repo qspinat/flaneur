@@ -18,6 +18,7 @@ import {
   json,
   parse3d,
   parsePhoto3d,
+  idsShownIn,
   shownIn,
   whenLabel,
   yearsLabel,
@@ -33,6 +34,7 @@ import {
   correction,
   nearestTo,
   normalised,
+  pinPlace,
   pointers,
   shownHere,
   statusLabel,
@@ -49,9 +51,6 @@ const URL_AFTER_MS = 300; // the link is written once the view rests
 const FADE_MS = 700; // from one panorama to the next
 const GROUND = -0.45; // radians below the horizon: where the ways on are shown
 const HIDDEN_DEG = 70; // a way farther than this from the way one looks is hidden
-const EDGE_PX = 16; // an old photo's pin out of sight: on the screen's edge, this far in
-const EDGE_TOP = 0.42; // at this height of the screen, the next ones below it
-const EDGE_STEP_PX = 48;
 
 /** An old photo's pin, « Photo ancienne ici » or « … par là » (« ancienne » left out where the
  *  screen is narrow: see walk3d.css). */
@@ -273,7 +272,6 @@ class Walk3d {
       ...this.here.links.map(([index, bearing]) => {
         const b = button('way', '', () => void this.go(this.scene.panoramas[index]));
         b.dataset.bearing = String(bearing);
-        b.dataset.ground = 'yes';
         b.setAttribute('aria-label', 'Avancer par là');
         return b;
       }),
@@ -291,21 +289,16 @@ class Walk3d {
       Object.assign(b.style, { left: `${at.x}px`, top: `${at.y}px` });
     }
     // an old photo's pin: where it is when in sight, else on the edge one would turn toward
-    const edges = { left: 0, right: 0 };
+    const screen = { width: innerWidth, height: innerHeight }; // read once, not between the writes
+    const stacked = { left: 0, right: 0 };
     for (const b of $('pointers').children as HTMLCollectionOf<HTMLElement>) {
       const bearing = Number(b.dataset.bearing);
-      const turned = turn(looking, bearing);
       const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: 0.05 });
-      const inSight = Math.abs(turned) < 90 && at.x >= EDGE_PX && at.x <= innerWidth - EDGE_PX;
-      b.hidden = inSight && !!b.dataset.here; // drawn here and seen: nothing to say
-      const side = turned < 0 ? 'left' : 'right';
-      b.classList.toggle('edge', !inSight);
-      b.dataset.side = inSight ? '' : side;
-      if (inSight) Object.assign(b.style, { left: `${at.x}px`, top: `${at.y}px` });
-      else {
-        const top = innerHeight * EDGE_TOP + edges[side]++ * EDGE_STEP_PX;
-        Object.assign(b.style, { left: side === 'left' ? `${EDGE_PX}px` : `${innerWidth - EDGE_PX}px`, top: `${top}px` });
-      }
+      const place = pinPlace(turn(looking, bearing), at, !!b.dataset.here, screen, stacked);
+      if (place.side) stacked[place.side]++;
+      b.hidden = place.hidden;
+      b.dataset.side = place.side ?? '';
+      Object.assign(b.style, { left: `${place.left}px`, top: `${place.top}px` });
     }
   }
 
@@ -342,8 +335,7 @@ class Walk3d {
 
   /** The maps ring only the photos of the years chosen, as the street shows them. */
   private ringYears(): void {
-    const { range, whole } = this.years;
-    this.maps?.ringsOnly(whole ? null : this.scene.photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id));
+    this.maps?.ringsOnly(idsShownIn(this.scene.photos, this.years.range, this.years.whole));
   }
 
   private openPlan(): void {

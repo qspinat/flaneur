@@ -98,7 +98,14 @@ function points(photos: { id?: string; lon: number; lat: number; in_3d?: boolean
 
 /** Every photograph, laid once; the one here drawn apart over them (moving it redraws one
  *  point, not all of them). */
-function addLayers(map: MapLibre, photos: Dot[], here?: Spot): void {
+const ALL_3D: maplibregl.FilterSpecification = ['get', 'three']; // every photograph the 3D walk holds
+
+/** Only the photographs of these ids (null: all of them). */
+function onlyIds(ids: string[] | null): maplibregl.FilterSpecification | null {
+  return ids && ['in', ['get', 'id'], ['literal', ids]];
+}
+
+function addLayers(map: MapLibre, photos: Dot[], here?: Spot, rings: maplibregl.FilterSpecification = ALL_3D): void {
   map.addSource('photos', { type: 'geojson', data: points(photos) });
   map.addSource('here', { type: 'geojson', data: points(here ? [here] : []) });
   map.addSource('cone', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -108,7 +115,7 @@ function addLayers(map: MapLibre, photos: Dot[], here?: Spot): void {
     id: 'photos-3d', // a ring around the photographs the 3D walk holds (their shape, as on the plan)
     type: 'circle',
     source: 'photos',
-    filter: ['get', 'three'],
+    filter: rings,
     paint: { 'circle-radius': 10, 'circle-color': 'rgba(0, 0, 0, 0)', 'circle-stroke-color': ENAMEL, 'circle-stroke-width': 2.5 },
   });
   map.addLayer({ id: 'photos', type: 'circle', source: 'photos', paint: dot(ENAMEL, 6) });
@@ -122,7 +129,7 @@ export class Maps {
   private next: Spot | null = null; // the place to show, kept while out of sight or not ready
   private inView = false;
   private made = false;
-  private rings: maplibregl.FilterSpecification = ['get', 'three']; // which photographs are ringed
+  private rings: maplibregl.FilterSpecification = ALL_3D; // which photographs are ringed
 
   constructor(miniContainer: HTMLElement, photos: Dot[]) {
     this.photos = photos;
@@ -136,7 +143,8 @@ export class Maps {
 
   /** Ring only these photographs the 3D walk holds (null: all of them), as it shows them. */
   ringsOnly(ids: string[] | null): void {
-    this.rings = ids ? ['all', ['get', 'three'], ['in', ['get', 'id'], ['literal', ids]]] : ['get', 'three'];
+    const only = onlyIds(ids);
+    this.rings = only ? (['all', ALL_3D, only] as maplibregl.FilterSpecification) : ALL_3D;
     for (const map of [this.mini, this.plan]) if (map?.getLayer('photos-3d')) map.setFilter('photos-3d', this.rings);
   }
 
@@ -157,8 +165,7 @@ export class Maps {
       fadeDuration: 0, // a jump at each step: its labels shown at once, not faded in over 300 ms
     });
     mini.on('load', () => {
-      addLayers(mini, this.photos);
-      mini.setFilter('photos-3d', this.rings);
+      addLayers(mini, this.photos, undefined, this.rings);
       this.mini = mini;
       this.update();
     });
@@ -187,8 +194,7 @@ export class Maps {
     const plan = planMap({ container, center: [here.lon, here.lat], zoom: 17.5 });
     this.plan = plan;
     plan.on('load', () => {
-      addLayers(plan, this.photos, here.id ? here : undefined);
-      plan.setFilter('photos-3d', this.rings);
+      addLayers(plan, this.photos, here.id ? here : undefined, this.rings);
     });
     plan.on('click', (event) => {
       const id = nearestAt(plan, event.point, 'photos'); // a tap beside every dot goes nowhere
@@ -341,7 +347,7 @@ export class Plan {
 
   /** Only these photographs (null: all of them). */
   only(ids: string[] | null): void {
-    const filter: maplibregl.FilterSpecification | null = ids && ['in', ['get', 'id'], ['literal', ids]];
+    const filter = onlyIds(ids);
     this.filter = filter;
     if (this.map.getLayer('views')) this.map.setFilter('views', filter);
   }

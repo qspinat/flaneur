@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  pinPlace,
   bearingOf,
   normalised,
   cameraAxes,
@@ -156,5 +157,23 @@ describe('statusLabel', () => {
     expect(statusLabel({ ...base, status: 'automatic', unsure_sources: true })).toBe(
       'Placement automatique, pas encore vérifié. Trouvé surtout depuis des panoramas de bénévoles dont la position n\'est pas vérifiée.',
     );
+  });
+});
+
+describe("an old photo's pin", () => {
+  const screen = { width: 1000, height: 800 };
+  const none = { left: 0, right: 0 };
+
+  it('stands where the photo is when it is in sight, hidden if it is drawn here', () => {
+    expect(pinPlace(10, { x: 600, y: 300 }, false, screen, none)).toEqual({ hidden: false, side: null, left: 600, top: 300 });
+    expect(pinPlace(10, { x: 600, y: 300 }, true, screen, none).hidden).toBe(true);
+  });
+
+  it('stands on the edge one would turn toward when out of sight, below those there', () => {
+    const behindLeft = pinPlace(-120, { x: 500, y: 300 }, true, screen, { left: 1, right: 0 });
+    const offRight = pinPlace(60, { x: 1200, y: 300 }, false, screen, none);
+
+    expect(behindLeft).toEqual({ hidden: false, side: 'left', left: 16, top: 800 * 0.42 + 48 });
+    expect(offRight).toEqual({ hidden: false, side: 'right', left: 1000 - 16, top: 800 * 0.42 });
   });
 });

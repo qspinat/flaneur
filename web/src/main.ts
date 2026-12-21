@@ -20,6 +20,7 @@ import {
   span,
   srcsetOf,
   richest,
+  idsShownIn,
   shownIn,
   yearsTaken,
   whenLabel,
@@ -321,7 +322,7 @@ class Walker {
     this.yearsFrame = requestAnimationFrame(() => {
       this.yearsFrame = 0;
       const [range, whole] = [this.years.range, this.years.whole];
-      this.plan?.only(whole ? null : this.photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id));
+      this.plan?.only(idsShownIn(this.photos, range, whole));
       if (this.chosen && !shownIn(this.chosen.years, range, whole)) this.choose(null);
     });
   }
