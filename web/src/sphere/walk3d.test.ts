@@ -207,23 +207,16 @@ describe("the old photos' pins", () => {
 
 describe('the old photos of here', () => {
   const here = { lon: 2.3466, lat: 48.852 };
-  const at = (east: number) => ({ lon: here.lon + east / 73000, lat: here.lat }); // ~73 km a degree of longitude here
-  const photo = (id: string, east: number, heading: number | null, years: [number, number] = [1900, 1900]) =>
-    ({ id, ...at(east), heading, years }) as unknown as Photo;
+  const east = (m: number) => here.lon + m / 73250; // metres east: a degree of longitude here
+  const photo = (id: string, m: number, heading: number | null) => ({ id, lon: east(m), lat: here.lat, heading }) as unknown as Photo;
 
-  it('are those taken within 25 m that the street does not show here, from the left of the view to its right', () => {
-    const walk = [photo('right', 10, 90), photo('far', 60, 0), photo('drawn', 5, 0), photo('left', 20, 270), photo('ahead', 0, 0)];
+  it('are those taken within 20 m that the street neither shows nor points to, from the left of the view to its right', () => {
+    const walk = [photo('right', 10, 90), photo('far', 30, 0), photo('shown', 5, 0), photo('left', 15, 270), photo('ahead', 0, 0)];
 
-    const near = photosNear(walk, here, new Set(['drawn']), [1850, 2026], true, 0);
+    const near = photosNear(walk, here, new Set(['shown']), 0);
 
     expect(near.map((n) => n.photo.id)).toEqual(['left', 'ahead', 'right']);
     expect(near.map((n) => n.turned)).toEqual([-90, 0, 90]);
-    expect(near[0].metres).toBeCloseTo(20, 0);
-  });
-
-  it('are only those of the years chosen', () => {
-    const walk = [photo('old', 5, 0, [1865, 1868]), photo('new', 5, 0, [1923, 1923])];
-
-    expect(photosNear(walk, here, new Set(), [1860, 1873], false, 0).map((n) => n.photo.id)).toEqual(['old']);
+    expect(near[0].metres).toBeCloseTo(15, 0);
   });
 });

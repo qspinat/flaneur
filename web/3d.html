@@ -37,26 +37,29 @@
 
     <label id="fade-control">aujourd'hui <input id="fade" type="range" min="0" max="100" value="85" aria-label="Autrefois ou aujourd'hui" /> autrefois</label>
 
-    <section id="here-strip" aria-label="Photos d'ici, que la rue ne montre pas" hidden>
-      <p id="here-label">Photos d'ici</p>
-      <div id="here-prints"></div>
-    </section>
     <section id="here-card" aria-live="polite" hidden>
-      <button id="here-close" type="button" aria-label="Fermer">×</button>
+      <button id="here-close" class="close" type="button" aria-label="Fermer">×</button>
       <span class="print-frame here-frame"><img id="here-img" alt="" /></span>
       <p id="here-when"></p>
       <h2 id="here-title"></h2>
       <p id="here-where"></p>
       <p id="here-credit"></p>
-      <p class="here-actions">
+      <div class="actions">
         <a id="here-enter" class="pill" href="./">Entrer dans la photo</a>
         <a id="here-3d" class="link" href="#" hidden>Voir en 3D</a>
-      </p>
+      </div>
     </section>
-    <details id="credits">
-      <summary>Crédits</summary>
-      <div id="credits-list"></div>
-    </details>
+    <div id="corner-right">
+      <!-- the photos of here above the credits: the one that is there takes the corner -->
+      <section id="here-strip" aria-label="Photos d'ici, que la rue ne montre pas" hidden>
+        <p id="here-label">Photos d'ici</p>
+        <div id="here-prints"></div>
+      </section>
+      <details id="credits">
+        <summary>Crédits</summary>
+        <div id="credits-list"></div>
+      </details>
+    </div>
 
     <div id="plan" hidden>
       <div id="plan-map"></div>

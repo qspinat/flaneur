@@ -36,8 +36,10 @@ await page.route('**/data/scene.json', async (route) => {
 // a photo of the walk taken where the test photos are, that the street does not show
 await page.route('**/data/walk.json', async (route) => {
   const walk = await (await route.fetch()).json();
-  const near = { ...walk.photos[0], id: 'test:strip', title: "Essai d'ici", years: [1901, 1901], lon: fixture.lon, lat: fixture.lat, heading: 200 };
-  walk.photos.push({ ...near, images: { 960: 'photos/test-board.png' }, in_3d: false, no_3d: false, flipped: false, plate: undefined, aspect: null });
+  walk.photos.push({
+    ...walk.photos[0], id: 'test:strip', title: "Essai d'ici", years: [1901, 1901], lon: fixture.lon, lat: fixture.lat, heading: 200,
+    images: { 960: 'photos/test-board.png' }, in_3d: false, no_3d: false, flipped: false, plate: undefined, aspect: null,
+  });
   await route.fulfill({ json: walk });
 });
 await page.route(`**/data/panoramas/${fixture.panorama}.jpg`, (route) => route.fulfill({ path: `${fixtures}/panorama.jpg` }));
@@ -119,11 +121,11 @@ check((await page.evaluate(() => location.hash)) !== before, 'a step forward goe
 const print = page.locator('#here-prints .here-print[aria-label^="Essai d\'ici, 1901"]');
 check((await print.count()) === 1, 'a photo taken near that the street does not show is among the photos here');
 await print.click();
-await page.waitForTimeout(3000); // the view turned, then its link written
-const heading = Number((await page.evaluate(() => location.hash)).split(',')[2]);
+const heading = async () => Number((await page.evaluate(() => location.hash)).split(',')[2]);
+for (let i = 0; i < 50 && Math.abs((await heading()) - 200) > 2; i++) await page.waitForTimeout(100); // the view turned, then its link written
 check(
-  (await page.locator('#here-title').textContent()) === "Essai d'ici" && Math.abs(heading - 200) <= 2,
-  `a click on it shows it large, the view turned the way its camera looked (${heading}°)`,
+  (await page.locator('#here-title').textContent()) === "Essai d'ici" && Math.abs((await heading()) - 200) <= 2,
+  `a click on it shows it large, the view turned the way its camera looked (${await heading()}°)`,
 );
 await page.screenshot({ path: `${out}/walk3d-here.png` });
 await page.keyboard.press('Escape');

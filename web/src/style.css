@@ -363,7 +363,7 @@ body {
 .close:hover { color: var(--albumen); }
 
 /* Laid on the plan like a mount: brown board, a fine albumen line inside its edge. */
-#welcome, #print, #about-site {
+#welcome, #print, #about-site, #here-card {
   background: var(--mount-deep);
   border-radius: 4px;
   box-shadow: inset 0 0 0 1px rgba(237, 228, 211, 0.16), 0 14px 34px rgba(0, 0, 0, 0.5);

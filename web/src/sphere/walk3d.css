@@ -48,11 +48,19 @@ body.three { background: var(--mount-deep); }
   min-width: 280px;
 }
 
-#credits {
+/* Bottom right: the photos of here (when there are some) above the credits. */
+#corner-right {
   position: fixed;
   z-index: 2;
   right: 22px;
   bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: max(220px, calc(50vw - 300px)); /* clear of the years, centred, 520 px at most */
+}
+#credits {
   max-width: 340px;
   max-height: 50vh;
   overflow-y: auto;
@@ -103,7 +111,7 @@ body.three { background: var(--mount-deep); }
   #back { top: 12px; right: 12px; padding: 6px 12px; font-size: 14px; }
   .three #minimap { left: 12px; bottom: 96px; width: 130px; height: 100px; }
   #range { left: 12px; right: 12px; bottom: 12px; width: auto; min-width: 0; transform: none; }
-  #credits { right: 12px; bottom: 96px; max-width: calc(100vw - 166px); }
+  #corner-right { left: 154px; right: 12px; bottom: 96px; max-width: none; } /* beside the small map */
   #card { left: 12px; right: 12px; bottom: 210px; width: auto; }
 }
 
@@ -182,11 +190,7 @@ body.three { background: var(--mount-deep); }
 /* The old photos of here that the street does not show: small prints on their mounts, from the
    left of one's view to its right, each with its year, the way it looked, and how far. */
 #here-strip {
-  position: fixed;
-  z-index: 2;
-  right: 22px;
-  bottom: 64px;
-  max-width: min(460px, calc(100vw - 22px - 240px - 44px));
+  max-width: 100%;
   padding: 8px 12px 6px;
   border-radius: 6px;
   background: var(--veil);
@@ -195,7 +199,7 @@ body.three { background: var(--mount-deep); }
 #here-label { margin: 0 0 6px; font: 500 16px var(--plate); color: var(--albumen); }
 #here-prints { display: flex; gap: 12px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
 .here-print {
-  flex: 0 0 auto;
+  flex: none;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -207,49 +211,43 @@ body.three { background: var(--mount-deep); }
   font: inherit;
   cursor: pointer;
 }
-.print-frame.here-thumb { display: block; width: auto; margin: 0 0 2px; padding: 4px; cursor: inherit; }
+.print-frame.here-thumb { width: auto; margin: 0 0 2px; padding: 4px; cursor: inherit; }
 .here-thumb img { display: block; height: 64px; width: auto; max-width: 100px; object-fit: cover; }
-.here-print:focus-visible { outline: 2px solid var(--albumen); outline-offset: 3px; }
-.here-when { display: flex; align-items: center; gap: 4px; font: 500 15px var(--plate); font-variant-numeric: lining-nums; }
+.here-year { display: flex; align-items: center; gap: 4px; font: 500 15px var(--plate); font-variant-numeric: lining-nums; }
 .here-far { font: 12px var(--serif); color: var(--sepia); }
-.wedge { width: 15px; height: 15px; fill: var(--enamel); stroke: #f5efe3; stroke-width: 1.6; }
+/* the map's mark of a viewpoint, turned from the way one looks to the way the photo looked */
+.wedge { width: 15px; height: 15px; fill: var(--enamel); stroke: #f5efe3; stroke-width: 1.6; rotate: calc(var(--heading) - var(--looking, 0deg)); }
 
-/* One of them, large beside the street turned the way its camera looked. */
+/* One of them, large beside the street turned the way its camera looked (its mount: style.css). */
 #here-card {
   position: fixed;
   z-index: 3;
   right: 22px;
   top: 84px;
   width: 340px;
-  max-height: calc(100vh - 84px - 210px);
+  max-height: calc(100vh - 84px - 250px); /* above the photos of here */
   overflow: auto;
   padding: 16px 18px 14px;
-  border-radius: 4px;
-  background: var(--mount-deep);
-  box-shadow: inset 0 0 0 1px rgba(237, 228, 211, 0.16), 0 14px 34px rgba(0, 0, 0, 0.5);
   color: var(--albumen);
 }
-#here-close { position: absolute; top: 4px; right: 6px; width: 36px; height: 36px; border: 0; border-radius: 50%; background: none; color: var(--albumen); font-size: 28px; line-height: 1; cursor: pointer; }
-#here-close:hover, #here-close:focus-visible { background: rgba(237, 228, 211, 0.12); }
-.print-frame.here-frame { display: block; width: fit-content; max-width: 100%; margin: 26px auto 12px; padding: 7px; box-sizing: border-box; cursor: auto; } /* the × above it, clear */
-#here-img { display: block; width: auto; max-width: 100%; height: auto; max-height: 40vh; }
+.print-frame.here-frame { width: fit-content; max-width: 100%; margin: 26px auto 12px; padding: 7px; cursor: auto; } /* the × above it, clear */
+#here-img { display: block; width: auto; max-width: 100%; height: auto; max-height: 36vh; }
 #here-when { margin: 0 32px 0 0; font: 500 34px/1 var(--plate); font-variant-numeric: lining-nums; }
 #here-title { margin: 6px 0 4px; font-size: 16px; font-weight: 500; line-height: 1.4; }
 #here-where { margin: 0 0 6px; font-size: 14px; font-style: italic; color: var(--sepia); }
 #here-credit { margin: 0 0 12px; font-size: 13px; color: var(--sepia); }
-.here-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin: 0; }
 
 @media (max-width: 820px) {
-  /* the strip beside the small map, the credits above them */
-  #here-strip { left: 154px; right: 12px; bottom: 96px; max-width: none; height: 100px; padding: 4px 8px; box-sizing: border-box; }
+  /* the strip as high as the small map beside it, the credits above */
+  #here-strip { align-self: stretch; height: 100px; padding: 4px 8px; }
+  #credits { order: -1; }
   #here-label { margin-bottom: 2px; font-size: 13px; }
   .here-thumb img { height: 40px; max-width: 64px; }
   .print-frame.here-thumb { padding: 3px; }
-  .here-when { font-size: 13px; }
+  .here-year { font-size: 13px; }
   .here-far { font-size: 11px; }
-  #credits { bottom: 204px; }
   /* the photo as a sheet over the foot of the screen */
-  #here-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 62vh; border-radius: 10px 10px 0 0; z-index: 5; }
+  #here-card { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-height: 62vh; border-radius: 10px 10px 0 0; z-index: 5; padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
   #here-img { max-height: 28vh; }
   #here-when { font-size: 28px; }
 }

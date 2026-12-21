@@ -162,27 +162,6 @@ export function bearingOf(p: Panorama, yaw: number): number {
 /** The photos shown on a panorama, in the years chosen, each with how it shows there, in the
  *  order they are drawn (the last on top): those carried here, the farthest from its home first,
  *  then those whose home this is. */
-const HERE_M = 25; // an old photo taken this near where one stands: « d'ici »
-
-/** The old photos taken near where one stands (`here`) that the street does not show there
- *  (`drawnHere`: their ids), of the years chosen: each with how far its camera stood and how
- *  far the way it looked turns from the way one looks (`looking`), ordered from the left to the
- *  right of one's view. */
-export function photosNear(
-  walk: Photo[],
-  here: { lon: number; lat: number },
-  drawnHere: Set<string>,
-  range: [number, number],
-  whole: boolean,
-  looking: number,
-): { photo: Photo; metres: number; turned: number }[] {
-  return walk
-    .filter((p) => !drawnHere.has(p.id) && shownIn(p.years, range, whole))
-    .map((photo) => ({ photo, metres: metres(here, photo), turned: turn(looking, photo.heading ?? looking) }))
-    .filter(({ metres: m }) => m <= HERE_M)
-    .sort((a, b) => a.turned - b.turned);
-}
-
 export function shownHere(photos: OldPhoto[], panorama: string, range: [number, number], whole: boolean): [OldPhoto, Shown][] {
   const found: [OldPhoto, Shown][] = [];
   for (const photo of photos) {
@@ -191,6 +170,27 @@ export function shownHere(photos: OldPhoto[], panorama: string, range: [number, 
   }
   const under = ([photo, here]: [OldPhoto, Shown]) => (photo.shown[0].panorama === panorama ? -1 : here.metres);
   return found.sort((a, b) => under(b) - under(a) || a[1].strength - b[1].strength); // before the prints, by strength
+}
+
+/** An old photo taken this near where one stands is « d'ici »: as near as a panorama must be to
+ *  a camera for the 3D walk to show its street (the export's STREET_3D_M). */
+const HERE_M = 20;
+
+/** The old photos taken near where one stands (`here`) that the street does not show, nor
+ *  points to (`shownNear`: their ids): each with how far its camera stood and how far the way it
+ *  looked turns from the way one looks (`looking`), from the left of one's view to its right. */
+export function photosNear(
+  walk: Photo[],
+  here: { lon: number; lat: number },
+  shownNear: Set<string>,
+  looking: number,
+): { photo: Photo; metres: number; turned: number }[] {
+  return walk
+    .filter((p) => !shownNear.has(p.id))
+    .map((photo) => ({ photo, metres: metres(here, photo) }))
+    .filter(({ metres: m }) => m <= HERE_M)
+    .map((near) => ({ ...near, turned: turn(looking, near.photo.heading ?? looking) }))
+    .sort((a, b) => a.turned - b.turned);
 }
 
 /** The photos near, in the years chosen, not shown on this panorama: the way to their home. */
