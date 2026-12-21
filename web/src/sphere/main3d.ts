@@ -34,7 +34,7 @@ import {
   correction,
   nearestTo,
   normalised,
-  pinPlace,
+  pinPlaces,
   pointers,
   shownHere,
   statusLabel,
@@ -61,6 +61,7 @@ function pin(where: string, act: () => void): HTMLButtonElement {
   return b;
 }
 
+const rad = (degrees: number) => (degrees * Math.PI) / 180;
 const image = (p: Panorama) => (p.image.startsWith('https://') ? p.image : DATA + p.image);
 const fadeOf = () => Number($<HTMLInputElement>('fade').value) / 100;
 
@@ -247,9 +248,9 @@ class Walk3d {
     $('pointers').replaceChildren(
       // those drawn here, out of sight: turned toward (none of them seen, nothing said)
       ...shownHere(this.scene.photos, this.here.id, range, whole).map(([photo, shown]) => {
-        const heading = shown.registration.view.heading;
-        const b = pin('ici', () => this.viewer.animate({ yaw: yawOf(this.here, heading), pitch: 0, speed: '20rpm' }));
-        Object.assign(b.dataset, { bearing: String(heading), here: 'yes' });
+        const { heading, pitch } = shown.registration.view; // as its print was fitted, looking there
+        const b = pin('ici', () => this.viewer.animate({ yaw: yawOf(this.here, heading), pitch: rad(pitch), speed: '20rpm' }));
+        Object.assign(b.dataset, { bearing: String(heading), pitch: String(pitch), here: 'yes' });
         b.setAttribute('aria-label', `${photo.title} : se tourner vers elle`);
         return b;
       }),
@@ -288,18 +289,23 @@ class Walk3d {
       const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: GROUND });
       Object.assign(b.style, { left: `${at.x}px`, top: `${at.y}px` });
     }
-    // an old photo's pin: where it is when in sight, else on the edge one would turn toward
-    const screen = { width: innerWidth, height: innerHeight }; // read once, not between the writes
-    const stacked = { left: 0, right: 0 };
-    for (const b of $('pointers').children as HTMLCollectionOf<HTMLElement>) {
-      const bearing = Number(b.dataset.bearing);
-      const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: 0.05 });
-      const place = pinPlace(turn(looking, bearing), at, !!b.dataset.here, screen, stacked);
-      if (place.side) stacked[place.side]++;
+    // the old photos' pins: where their photo is when in sight, else on the edge to turn toward
+    const pins = [...$('pointers').children] as HTMLElement[];
+    const places = pinPlaces(
+      pins.map((b) => {
+        const bearing = Number(b.dataset.bearing);
+        const pitch = rad(Number(b.dataset.pitch ?? 0));
+        const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch });
+        return { turned: turn(looking, bearing), at, here: !!b.dataset.here };
+      }),
+      { width: innerWidth, height: innerHeight }, // read once, not between the writes
+    );
+    pins.forEach((b, n) => {
+      const place = places[n];
       b.hidden = place.hidden;
       b.dataset.side = place.side ?? '';
       Object.assign(b.style, { left: `${place.left}px`, top: `${place.top}px` });
-    }
+    });
   }
 
   private drawCredits(): void {
@@ -335,7 +341,8 @@ class Walk3d {
 
   /** The maps ring only the photos of the years chosen, as the street shows them. */
   private ringYears(): void {
-    this.maps?.ringsOnly(idsShownIn(this.scene.photos, this.years.range, this.years.whole));
+    const { range, whole } = this.years;
+    this.maps?.only(idsShownIn(this.walk, range, whole), idsShownIn(this.scene.photos, range, whole));
   }
 
   private openPlan(): void {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  pinPlace,
+  pinPlaces,
   bearingOf,
   normalised,
   cameraAxes,
@@ -160,20 +160,45 @@ describe('statusLabel', () => {
   });
 });
 
-describe("an old photo's pin", () => {
-  const screen = { width: 1000, height: 800 };
-  const none = { left: 0, right: 0 };
+describe("the old photos' pins", () => {
+  const screen = { width: 1000, height: 900 };
+  const at = (x: number, y = 300) => ({ x, y });
 
-  it('stands where the photo is when it is in sight, hidden if it is drawn here', () => {
-    expect(pinPlace(10, { x: 600, y: 300 }, false, screen, none)).toEqual({ hidden: false, side: null, left: 600, top: 300 });
-    expect(pinPlace(10, { x: 600, y: 300 }, true, screen, none).hidden).toBe(true);
+  it('stand where their photo is when it is in sight, hidden if it is drawn here', () => {
+    const [near, here] = pinPlaces([{ turned: 10, at: at(600), here: false }, { turned: 10, at: at(600), here: true }], screen);
+
+    expect(near).toEqual({ hidden: false, side: null, left: 600, top: 300 });
+    expect(here.hidden).toBe(true);
   });
 
-  it('stands on the edge one would turn toward when out of sight, below those there', () => {
-    const behindLeft = pinPlace(-120, { x: 500, y: 300 }, true, screen, { left: 1, right: 0 });
-    const offRight = pinPlace(60, { x: 1200, y: 300 }, false, screen, none);
+  it('count a photo above or below the screen as out of sight (looking up or down)', () => {
+    const [below] = pinPlaces([{ turned: 10, at: at(600, 1200), here: true }], screen);
 
-    expect(behindLeft).toEqual({ hidden: false, side: 'left', left: 16, top: 800 * 0.42 + 48 });
-    expect(offRight).toEqual({ hidden: false, side: 'right', left: 1000 - 16, top: 800 * 0.42 });
+    expect(below).toMatchObject({ hidden: false, side: 'right' });
+  });
+
+  it('stand on the edge one would turn toward, the nearest to the way one looks first', () => {
+    const places = pinPlaces(
+      [
+        { turned: 150, at: at(2000), here: false },
+        { turned: 100, at: at(2000), here: false },
+        { turned: -120, at: at(-500), here: true },
+      ],
+      screen,
+    );
+
+    expect(places.map((p) => [p.side, p.left, p.top])).toEqual([
+      ['right', 984, 900 * 0.42 + 48],
+      ['right', 984, 900 * 0.42],
+      ['left', 16, 900 * 0.42],
+    ]);
+  });
+
+  it('are as many on an edge as fit above the controls, the others hidden', () => {
+    const many = Array.from({ length: 9 }, (_, n) => ({ turned: 100 + n, at: at(2000), here: false }));
+
+    const shown = pinPlaces(many, { width: 1000, height: 700 }).filter((p) => !p.hidden);
+
+    expect(shown.length).toBe(4); // from 42 % of 700 px, 48 px each, 240 px kept free at the foot
   });
 });

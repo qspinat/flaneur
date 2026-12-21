@@ -175,14 +175,14 @@ export function span([start, end]: [number | null, number | null]): [number, num
 
 /** Whether a photograph is shown for the years chosen: its years meet them; an undated one
  *  only when every year is chosen (`whole`). */
-/** The ids of `photos` shown in these years (null: all, nothing to leave out). */
-export function idsShownIn(photos: { id: string; years: [number | null, number | null] }[], range: [number, number], whole: boolean): string[] | null {
-  return whole ? null : photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id);
-}
-
 export function shownIn(years: [number | null, number | null], [min, max]: [number, number], whole: boolean): boolean {
   const known = span(years);
   return known ? known[0] <= max && known[1] >= min : whole;
+}
+
+/** The ids of `photos` shown in these years (null: all, nothing to leave out). */
+export function idsShownIn(photos: { id: string; years: [number | null, number | null] }[], range: [number, number], whole: boolean): string[] | null {
+  return whole ? null : photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id);
 }
 
 /** Every year some of these photographs were taken, once each, in order (for marks on a bar). */
