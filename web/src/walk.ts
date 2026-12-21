@@ -82,10 +82,12 @@ export function largest(images: Record<string, string>): string {
   return fitting(images, Infinity);
 }
 
-/** The photo a URL points to: `#/paris_musees:75860`, or null. */
+/** The photo a URL points to: `#/paris_musees:75860`, or null (a place on the plan, `#/@…`,
+ *  names none: see mapPlace). */
 export function photoIdFrom(hash: string): string | null {
   try {
-    return decodeURIComponent(hash.replace(/^#\/?/, '')) || null;
+    const id = decodeURIComponent(hash.replace(/^#\/?/, ''));
+    return id && !id.startsWith('@') ? id : null;
   } catch {
     return null; // a malformed link: as if it named none
   }

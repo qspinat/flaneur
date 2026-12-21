@@ -201,18 +201,15 @@ body {
 .era[aria-pressed='true'] { background: var(--albumen); color: var(--mount); border-color: var(--albumen); }
 .era.today { border-color: var(--enamel-rim); }
 .era.today[aria-pressed='true'] { background: var(--enamel-rim); color: #fff; }
-a.era { text-decoration: none; }
 
 #notice summary { cursor: pointer; color: var(--sepia); font-style: italic; }
 #caption { font-size: 15px; color: var(--albumen); }
 #credit { font-size: 14px; color: var(--sepia); }
 #credit a { color: inherit; }
 
-/* Back to the plan, from a photograph. */
 /* A corner's pills: the plan and the 3D walk, side by side wherever one is. */
 .corner { position: absolute; z-index: 1; top: 22px; right: 22px; display: flex; gap: 10px; align-items: center; }
 .corner .pill { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
-.corner .pill[hidden] { display: none; }
 #walk-corner { right: calc(340px + 22px); }
 
 #minimap {
@@ -261,7 +258,6 @@ a.era { text-decoration: none; }
   #minimap { height: 180px; margin: 0 16px 24px; }
   .step svg { width: 44px; height: 44px; }
 }
-
 
 /* The years: two handles on one bar, a mark at each year a photograph was taken. */
 .years { padding: 8px 18px 12px; border-radius: 10px; background: var(--veil); text-align: center; }
@@ -312,7 +308,6 @@ a.era { text-decoration: none; }
 
 #brand { position: absolute; top: 22px; left: 22px; z-index: 1; min-width: 0; padding: 8px 22px 10px; }
 #brand .plate-name { font-size: 34px; letter-spacing: 0.06em; }
-
 
 /* The years of the photographs shown, at the foot of the plan between its panels. */
 #plan-years {
@@ -388,14 +383,7 @@ a.era { text-decoration: none; }
   text-decoration: none;
   cursor: pointer;
 }
-.door-print {
-  display: block;
-  margin: 0 0 8px;
-  padding: 7px;
-  background: var(--albumen);
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.45);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
+.print-frame.door-print { margin: 0 0 8px; padding: 7px; cursor: inherit; transition: transform 0.2s ease, box-shadow 0.2s ease; }
 .door-print img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; }
 .door:hover .door-print, .door:focus-visible .door-print { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5); }
 .door:focus-visible { outline: none; }
@@ -404,7 +392,7 @@ a.era { text-decoration: none; }
 .door-line { font-size: 14px; line-height: 1.4; color: var(--sepia); }
 #welcome-close { padding-left: 0; }
 @media (prefers-reduced-motion: reduce) {
-  .door-print { transition: none; }
+  .print-frame.door-print { transition: none; }
   .door:hover .door-print, .door:focus-visible .door-print { transform: none; }
 }
 
@@ -460,7 +448,7 @@ a.era { text-decoration: none; }
   #welcome { padding: 18px 16px 10px; }
   #welcome p { margin-bottom: 14px; font-size: 15px; line-height: 1.5; }
   .doors { gap: 12px; }
-  .door-print { padding: 5px; margin-bottom: 6px; }
+  .print-frame.door-print { padding: 5px; margin-bottom: 6px; }
   .door-print img { aspect-ratio: 4 / 3; } /* a sheet that leaves the plan above it */
   .door-name { font-size: 19px; }
   .door-line { font-size: 13px; }

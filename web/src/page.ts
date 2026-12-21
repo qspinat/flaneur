@@ -49,10 +49,10 @@ export function typing(event: KeyboardEvent): boolean {
 
 /** A link out of the site, in a new tab: none when the address is not https (one from the
  *  data that would be `javascript:` would run on this page). */
-export function outLinks(href: string | null, text: string, className = ''): HTMLAnchorElement[] {
+export function outLinks(href: string | null, text: string): HTMLAnchorElement[] {
   const safe = httpsUrl(href);
   if (!safe) return [];
-  return [Object.assign(document.createElement('a'), { href: safe, textContent: text, className, target: '_blank', rel: 'noopener' })];
+  return [Object.assign(document.createElement('a'), { href: safe, textContent: text, target: '_blank', rel: 'noopener' })];
 }
 
 /** Two handles on one bar to choose the years shown, from `first` to `last`, with a mark at each

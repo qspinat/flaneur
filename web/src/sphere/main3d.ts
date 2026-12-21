@@ -204,9 +204,9 @@ class Walk3d {
    *  faces, at once when it changes; the map and the link once the view rests. */
   private looked(stepped: boolean): void {
     const facing = toward(this.walk, this.here, this.heading);
+    if (stepped) $<HTMLAnchorElement>('back').href = `./${mapHash(this.here)}`; // the plan, where one stands
     if (stepped || (facing?.id ?? '') !== this.facing) {
       this.facing = facing?.id ?? '';
-      $<HTMLAnchorElement>('back').href = `./${mapHash(this.here)}`; // the plan, where one stands
       drawPlate(facing);
     }
     window.clearTimeout(this.restTimer);

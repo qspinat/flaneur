@@ -202,16 +202,15 @@ function viewpointIcon(size: number, fill: string, edge: string, wedge = true, r
     g.stroke();
   }
   if (ring) {
-    g.beginPath(); // the ring: the photo's colour, between two albumen edges
+    g.save(); // the ring: the photo's colour, between two albumen edges
+    g.beginPath();
     g.arc(c, c, size * 0.3, 0, 2 * Math.PI);
     g.lineWidth = size * 0.11;
-    g.strokeStyle = edge;
     g.stroke();
     g.lineWidth = size * 0.055;
     g.strokeStyle = fill;
     g.stroke();
-    g.lineWidth = size * 0.06;
-    g.strokeStyle = edge;
+    g.restore();
   }
   g.beginPath();
   g.arc(c, c, size * (wedge ? 0.12 : 0.18), 0, 2 * Math.PI);
@@ -278,9 +277,10 @@ export class Plan {
       const ratio = density(); // the icons, as sharp as the map they lie on
       for (const [name, size, fill] of [['view', 44, ENAMEL], ['view-here', 70, RIM]] as const) {
         for (const ring of [false, true]) {
-          const named = ring ? `${name}-3d` : name;
-          this.map.addImage(named, viewpointIcon(Math.round(size * ratio), fill, '#f5efe3', true, ring), { pixelRatio: ratio });
-          this.map.addImage(`${named}-foot`, viewpointIcon(Math.round(size * ratio), fill, '#f5efe3', false, ring), { pixelRatio: ratio });
+          for (const wedge of [true, false]) {
+            const named = `${name}${ring ? '-3d' : ''}${wedge ? '' : '-foot'}`; // as turned() names it
+            this.map.addImage(named, viewpointIcon(Math.round(size * ratio), fill, '#f5efe3', wedge, ring), { pixelRatio: ratio });
+          }
         }
       }
       this.map.addSource('views', { type: 'geojson', data: viewpoints(photos) });
@@ -309,20 +309,15 @@ export class Plan {
     else this.pending = photo; // laid with the marks, when the style is read
   }
 
-  /** Bring a photograph into view, in what the overlays leave clear (`padding`). */
-  reveal(photo: Viewpoint, padding: maplibregl.PaddingOptions): void {
-    this.map.easeTo({ center: [photo.lon, photo.lat], zoom: Math.max(this.map.getZoom(), 17.5), padding, duration: 500 });
+  /** Bring a photograph (or a place) into view, in what the overlays leave clear (`padding`). */
+  reveal({ lon, lat }: { lon: number; lat: number }, padding: maplibregl.PaddingOptions): void {
+    this.map.easeTo({ center: [lon, lat], zoom: Math.max(this.map.getZoom(), 17.5), padding, duration: 500 });
   }
 
   /** Where the plan is centred. */
   centre(): { lon: number; lat: number } {
     const { lng, lat } = this.map.getCenter();
     return { lon: lng, lat };
-  }
-
-  /** The plan on a place, close enough to see its photographs. */
-  centerOn({ lon, lat }: { lon: number; lat: number }): void {
-    this.map.jumpTo({ center: [lon, lat], zoom: Math.max(this.map.getZoom(), 17.5) });
   }
 
   /** Only these photographs (null: all of them). */

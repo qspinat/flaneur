@@ -150,6 +150,7 @@ describe('the plan, opened on a place', () => {
     expect(mapPlace(mapHash({ lon: 2.347123, lat: 48.853014 }))).toEqual({ lon: 2.34712, lat: 48.85301 });
     expect(mapPlace('#/paris_musees:75860')).toBeNull();
     expect(mapPlace('#/@x,48.8')).toBeNull();
+    expect(photoIdFrom(mapHash({ lon: 2.3, lat: 48.8 }))).toBeNull(); // a place, not a photo
   });
 });
 
