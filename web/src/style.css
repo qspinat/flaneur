@@ -211,6 +211,11 @@ body {
 .corner { position: absolute; z-index: 1; top: 22px; right: 22px; display: flex; gap: 10px; align-items: center; }
 .corner .pill { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
 #walk-corner { right: calc(340px + 22px); }
+/* where the photograph's frame is narrow, its pills one above the other, the plate kept clear */
+@media (min-width: 821px) and (max-width: 1100px) {
+  #walk-corner { flex-direction: column; align-items: flex-end; }
+  #walk #plate { max-width: calc(100vw - 340px - 22px - 22px - 150px - 12px); }
+}
 
 #minimap {
   grid-column: 2;
@@ -252,6 +257,8 @@ body {
   .plate-arrt { font-size: 11px; }
   #plate { top: 12px; left: 12px; }
   .corner, #walk-corner { top: 12px; right: 12px; gap: 8px; }
+  #walk-corner { flex-direction: column; align-items: flex-end; }
+  #walk #plate { max-width: calc(100vw - 12px - 12px - 130px - 10px); }
   .corner .pill { padding: 6px 13px; font-size: 15px; }
   #about { border: 0; padding: 18px 16px 8px; }
   #when { font-size: 42px; }

@@ -106,7 +106,7 @@ export function mapPlace(hash: string): { lon: number; lat: number } | null {
   const found = /^#\/@(-?[\d.]+),(-?[\d.]+)$/.exec(hash);
   if (!found) return null;
   const [lon, lat] = found.slice(1).map(Number);
-  return Number.isFinite(lon) && Number.isFinite(lat) ? { lon, lat } : null;
+  return Math.abs(lon) <= 180 && Math.abs(lat) <= 90 ? { lon, lat } : null; // NaN fails too
 }
 
 /** Writes `hash` into the address, as a new entry (`push`) or into this one, unless it already

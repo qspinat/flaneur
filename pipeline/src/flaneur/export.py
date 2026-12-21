@@ -102,7 +102,9 @@ class WalkPhoto:
     moved_by_review: bool = False  # fixed by hand far from the proposed place or direction
     in_3d: bool = False  # shown in the 3D walk (placed in its panorama by the user)
     flipped: bool = False  # the print turned the right way round (it was mirrored)
-    no_3d: bool = False  # no panorama sees it (answered so on the placing page)
+    no_3d: bool = (
+        False  # no panorama sees it: answered so on the placing page, or none near (far_from_3d)
+    )
     # only a start (placements.SEED): matched, not shown until its camera is confirmed
     seeded: bool = False
     pin_approx: bool = False  # its photographer's place only approached (a print's panorama)
@@ -464,6 +466,23 @@ def write_seeds(
         if f"photos/{path.name}" not in kept:
             path.unlink()
     return there
+
+
+STREET_3D_M = 20.0  # no panorama of the 3D walk this near a camera: its street not offered there
+
+
+def far_from_3d(walk: list[WalkPhoto], panoramas: Collection[tuple[float, float]]) -> set[str]:
+    """The photos no panorama of the 3D walk (`panoramas`: lon, lat) stands within STREET_3D_M of:
+    the 3D walk opened there would show another street (those it holds stand within 15 m)."""
+    import numpy as np
+
+    at = np.array([(p.x, p.y) for p in (to_metres(Point(lon, lat)) for lon, lat in panoramas)])
+    far = set()
+    for me in walk:
+        here = to_metres(Point(me.lon, me.lat))
+        if not len(at) or np.hypot(*(at - (here.x, here.y)).T).min() > STREET_3D_M:
+            far.add(me.id)
+    return far
 
 
 def mark_3d(

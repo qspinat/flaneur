@@ -190,7 +190,7 @@ class Walker {
     $('door-3d').addEventListener('click', () => this.setWelcomeAside());
     // the plan's « En 3D »: where the plan is, the photograph chosen on it if any, its years
     const to3d = $<HTMLAnchorElement>('to-3d');
-    for (const type of ['pointerdown', 'focus'] as const) to3d.addEventListener(type, () => (to3d.href = this.here3d()));
+    for (const type of ['pointerdown', 'focus', 'click'] as const) to3d.addEventListener(type, () => (to3d.href = this.here3d()));
     $('print-close').addEventListener('click', () => this.choose(null));
     for (const id of ['enter', 'print-open']) {
       $(id).addEventListener('click', () => this.chosen && this.enter(this.chosen));
@@ -231,7 +231,7 @@ class Walker {
    *  seen chosen on it, however one came back to it). */
   private route(): void {
     const place = mapPlace(location.hash);
-    if (place) {
+    if (place && !this.here) {
       void this.showPlan().then(() => this.plan?.reveal(place, overlaysPadding()));
       return;
     }
@@ -262,7 +262,8 @@ class Walker {
     if (door) return door.href;
     const centre = this.plan?.centre();
     if (!centre) return '3d.html';
-    return `3d.html${format3d({ ...centre, heading: 0, range: this.years.range })}`;
+    const range: [number, number] = this.years.whole ? [FIRST_YEAR, LAST_YEAR] : this.years.range; // all: the 3D walk's all
+    return `3d.html${format3d({ ...centre, heading: 0, range })}`;
   }
 
   /** From a photograph back to the plan, on it (on the plan already: nothing to do). */
