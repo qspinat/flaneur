@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   arrondissementLabel,
-  offerOf3d,
+  door3d,
+  mapHash,
+  mapPlace,
+  parse3d,
   parsePhoto3d,
   photo3d,
   distanceLabel,
@@ -123,20 +126,34 @@ describe('the years chosen', () => {
 
 
 describe('the 3D walk, from a photo', () => {
-  it('is offered only for a photo placed in it', () => {
-    expect(offerOf3d(photo('a', { in_3d: true }))).toBe('link');
-    expect(offerOf3d(photo('b'))).toBeNull();
+  const range: [number, number] = [1890, 1930];
+
+  it('opens on the photo where the 3D walk holds it', () => {
+    expect(door3d(photo('a', { in_3d: true }), range)).toEqual({ href: `3d.html${photo3d('a', range)}`, label: 'Voir en 3D' });
   });
 
-  it('is said not to be for a photo no panorama sees', () => {
-    expect(offerOf3d(photo('c', { no_3d: true }))).toBe('far');
+  it('opens on the street where its camera stood, facing as it did, when it holds it not', () => {
+    const door = door3d(photo('b', { lon: 2.34712, lat: 48.85301, heading: 271 }), range);
+
+    expect(door?.label).toBe('La rue en 3D');
+    expect(parse3d(door!.href.replace('3d.html', ''))).toEqual({ lon: 2.34712, lat: 48.85301, heading: 271, range });
   });
 
-  it('is offered when a photo is placed in it, whatever else was answered', () => {
-    expect(offerOf3d(photo('d', { in_3d: true, no_3d: true }))).toBe('link');
+  it('is not offered where no panorama sees the place, unless the 3D walk holds the photo', () => {
+    expect(door3d(photo('c', { no_3d: true }), range)).toBeNull();
+    expect(door3d(photo('d', { in_3d: true, no_3d: true }), range)?.label).toBe('Voir en 3D');
   });
 });
 
+describe('the plan, opened on a place', () => {
+  it('writes the place in its address and reads it back', () => {
+    expect(mapPlace(mapHash({ lon: 2.347123, lat: 48.853014 }))).toEqual({ lon: 2.34712, lat: 48.85301 });
+    expect(mapPlace('#/paris_musees:75860')).toBeNull();
+    expect(mapPlace('#/@x,48.8')).toBeNull();
+    expect(mapPlace('#/@0,100')).toBeNull(); // no such latitude
+    expect(photoIdFrom(mapHash({ lon: 2.3, lat: 48.8 }))).toBeNull(); // a place, not a photo
+  });
+});
 
 describe('the 3D walk, opened on a photo', () => {
   it('names the photo and the years in its link, and reads them back', () => {

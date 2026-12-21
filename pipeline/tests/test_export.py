@@ -439,3 +439,25 @@ def test_a_seed_placed_by_a_print_said_yes_to_is_shown_its_pin_said_approached(t
     walk = export.build(conn, pilot_dir, export.photos(conn, pilot_dir, reviews, at_panorama))
 
     assert {w.id: w.pin_approx for w in walk} == {"pm:1": True, "pm:2": False}
+
+
+def test_a_photo_with_no_panorama_of_the_3d_walk_near_it_is_said_to_have_none():
+    from types import SimpleNamespace
+
+    from shapely.geometry import Point
+
+    from flaneur import export
+    from flaneur.gazetteer import to_degrees
+
+    def at(x, y):  # a place 652 000 + x m east, 6 861 500 + y m north (Lambert-93)
+        p = to_degrees(Point(652_000 + x, 6_861_500 + y))
+        return p.x, p.y
+
+    near, far = (
+        SimpleNamespace(id="near", lon=at(10, 0)[0], lat=at(10, 0)[1]),
+        SimpleNamespace(id="far", lon=at(60, 0)[0], lat=at(60, 0)[1]),
+    )
+    panoramas = [at(0, 0), at(0, 5)]
+
+    assert export.far_from_3d([near, far], panoramas) == {"far"}  # 10 m: its street; 60 m: none
+    assert export.far_from_3d([near], []) == {"near"}  # no 3D walk at all

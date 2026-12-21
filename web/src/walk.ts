@@ -82,10 +82,12 @@ export function largest(images: Record<string, string>): string {
   return fitting(images, Infinity);
 }
 
-/** The photo a URL points to: `#/paris_musees:75860`, or null. */
+/** The photo a URL points to: `#/paris_musees:75860`, or null (a place on the plan, `#/@…`,
+ *  names none: see mapPlace). */
 export function photoIdFrom(hash: string): string | null {
   try {
-    return decodeURIComponent(hash.replace(/^#\/?/, '')) || null;
+    const id = decodeURIComponent(hash.replace(/^#\/?/, ''));
+    return id && !id.startsWith('@') ? id : null;
   } catch {
     return null; // a malformed link: as if it named none
   }
@@ -93,6 +95,18 @@ export function photoIdFrom(hash: string): string | null {
 
 export function hashOf(id: string): string {
   return `#/${encodeURIComponent(id)}`;
+}
+
+/** The plan centred on a place (the 3D walk's « Plan »): `#/@2.34712,48.85301`. */
+export function mapHash({ lon, lat }: { lon: number; lat: number }): string {
+  return `#/@${lon.toFixed(5)},${lat.toFixed(5)}`;
+}
+
+export function mapPlace(hash: string): { lon: number; lat: number } | null {
+  const found = /^#\/@(-?[\d.]+),(-?[\d.]+)$/.exec(hash);
+  if (!found) return null;
+  const [lon, lat] = found.slice(1).map(Number);
+  return Math.abs(lon) <= 180 && Math.abs(lat) <= 90 ? { lon, lat } : null; // NaN fails too
 }
 
 /** Writes `hash` into the address, as a new entry (`push`) or into this one, unless it already
@@ -204,10 +218,14 @@ export async function json<T>(name: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-/** What the photo page offers of the 3D walk: a link to it, or a line saying no view of
- *  today is near enough (a photo no panorama sees), or nothing (not placed yet). */
-export function offerOf3d(photo: Photo): 'link' | 'far' | null {
-  return photo.in_3d ? 'link' : photo.no_3d ? 'far' : null;
+/** The 3D walk's door from a photograph: on it, where it stands in the 3D walk (« Voir en 3D »),
+ *  else in today's street where its camera stood, facing as it did (« La rue en 3D »); none
+ *  where no panorama sees the place. */
+export function door3d(photo: Photo, range: [number, number]): { href: string; label: string } | null {
+  if (photo.in_3d) return { href: `3d.html${photo3d(photo.id, range)}`, label: 'Voir en 3D' };
+  if (photo.no_3d) return null;
+  const place = format3d({ lon: photo.lon, lat: photo.lat, heading: photo.heading ?? 0, range });
+  return { href: `3d.html${place}`, label: 'La rue en 3D' };
 }
 
 /** The 3D walk's link opening on a photo, where it was placed: `#photo=<id>,<min>-<max>`. */

@@ -314,6 +314,8 @@ def export_walk(images: bool = True) -> None:
     with closing(db.connect(paths.DB_PATH)) as conn:
         every = _walk(conn, places)
         walk = export.build(conn, paths.PILOT, every)
+        spots = [(p.lon, p.lat) for p in panoramas.load(conn)]
+    no_3d = set(no_3d) | export.far_from_3d(walk, spots)  # answered so, or no panorama near
     elsewhere = len(in_3d) - len(_on_image_now(in_3d))
     if elsewhere:  # their image changed since: the placing page asks for them again
         typer.echo(f"{elsewhere} photos placées sur une image qu'elles n'ont plus : à revoir")

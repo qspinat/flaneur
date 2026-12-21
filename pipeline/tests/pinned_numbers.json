@@ -262,6 +262,7 @@
   "SEED_FRAMINGS": "'framings.json'",
   "SIZES": "[320, 960]",
   "SMALL_SIDE": "960",
+  "STREET_3D_M": "20.0",
   "THUMB_SIDE": "320",
   "TODAY_SIDE": "1200",
   "TURNED_DEG": "30",

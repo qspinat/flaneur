@@ -201,16 +201,21 @@ body {
 .era[aria-pressed='true'] { background: var(--albumen); color: var(--mount); border-color: var(--albumen); }
 .era.today { border-color: var(--enamel-rim); }
 .era.today[aria-pressed='true'] { background: var(--enamel-rim); color: #fff; }
-a.era { text-decoration: none; }
-.era.three { border-color: var(--enamel); }
 
 #notice summary { cursor: pointer; color: var(--sepia); font-style: italic; }
 #caption { font-size: 15px; color: var(--albumen); }
 #credit { font-size: 14px; color: var(--sepia); }
 #credit a { color: inherit; }
 
-/* Back to the plan, from a photograph. */
-#to-plan { position: absolute; top: 22px; right: calc(340px + 22px); z-index: 1; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
+/* A corner's pills: the plan and the 3D walk, side by side wherever one is. */
+.corner { position: absolute; z-index: 1; top: 22px; right: 22px; display: flex; gap: 10px; align-items: center; }
+.corner .pill { box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
+#walk-corner { right: calc(340px + 22px); }
+/* where the photograph's frame is narrow, its pills one above the other, the plate kept clear */
+@media (min-width: 821px) and (max-width: 1100px) {
+  #walk-corner { flex-direction: column; align-items: flex-end; }
+  #walk #plate { max-width: calc(100vw - 340px - 22px - 22px - 150px - 12px); }
+}
 
 #minimap {
   grid-column: 2;
@@ -251,13 +256,15 @@ a.era { text-decoration: none; }
   .plate-kind { font-size: 13px; }
   .plate-arrt { font-size: 11px; }
   #plate { top: 12px; left: 12px; }
-  #to-plan, #about-open { top: 12px; right: 12px; padding: 6px 13px; font-size: 15px; }
+  .corner, #walk-corner { top: 12px; right: 12px; gap: 8px; }
+  #walk-corner { flex-direction: column; align-items: flex-end; }
+  #walk #plate { max-width: calc(100vw - 12px - 12px - 130px - 10px); }
+  .corner .pill { padding: 6px 13px; font-size: 15px; }
   #about { border: 0; padding: 18px 16px 8px; }
   #when { font-size: 42px; }
   #minimap { height: 180px; margin: 0 16px 24px; }
   .step svg { width: 44px; height: 44px; }
 }
-
 
 /* The years: two handles on one bar, a mark at each year a photograph was taken. */
 .years { padding: 8px 18px 12px; border-radius: 10px; background: var(--veil); text-align: center; }
@@ -308,8 +315,6 @@ a.era { text-decoration: none; }
 
 #brand { position: absolute; top: 22px; left: 22px; z-index: 1; min-width: 0; padding: 8px 22px 10px; }
 #brand .plate-name { font-size: 34px; letter-spacing: 0.06em; }
-
-#about-open { position: absolute; top: 22px; right: 22px; z-index: 1; }
 
 /* The years of the photographs shown, at the foot of the plan between its panels. */
 #plan-years {
@@ -365,10 +370,38 @@ a.era { text-decoration: none; }
 }
 #welcome, #print { position: absolute; z-index: 1; }
 
-#welcome { left: 22px; bottom: 34px; width: min(400px, calc(100% - 44px)); padding: 24px 26px 20px; }
+#welcome { left: 22px; bottom: 34px; width: min(420px, calc(100% - 44px)); padding: 24px 26px 16px; }
 #welcome h1 { margin: 0 0 10px; font-size: 24px; font-weight: 500; line-height: 1.25; }
 #welcome p { margin: 0 0 18px; font-size: 16px; line-height: 1.6; color: var(--albumen); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+
+/* The welcome's two ways in, equal: each a print on its mount, its name, what it does. */
+.doors { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 0 0 6px; }
+.door {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--albumen);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.print-frame.door-print { margin: 0 0 8px; padding: 7px; cursor: inherit; transition: transform 0.2s ease, box-shadow 0.2s ease; }
+.door-print img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; object-fit: cover; }
+.door:hover .door-print, .door:focus-visible .door-print { transform: translateY(-3px); box-shadow: 0 10px 20px rgba(0, 0, 0, 0.5); }
+.door:focus-visible { outline: none; }
+.door:focus-visible .door-name { text-decoration: underline; text-underline-offset: 3px; }
+.door-name { font-family: var(--plate); font-size: 22px; font-weight: 500; line-height: 1.1; }
+.door-line { font-size: 14px; line-height: 1.4; color: var(--sepia); }
+#welcome-close { padding-left: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .print-frame.door-print { transition: none; }
+  .door:hover .door-print, .door:focus-visible .door-print { transform: none; }
+}
 
 /* A photograph chosen on the plan: its print, with its white margin, and what it is. */
 #print { right: 22px; bottom: 34px; width: min(360px, calc(100% - 44px)); padding: 18px; }
@@ -419,7 +452,13 @@ a.era { text-decoration: none; }
   #plan-years .years-label { font-size: 18px; }
   /* sheets along the bottom edge, the plan above them */
   #welcome, #print { left: 0; right: 0; bottom: 0; width: auto; border-radius: 10px 10px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
-  #welcome { padding: 20px 18px; }
+  #welcome { padding: 18px 16px 10px; }
+  #welcome p { margin-bottom: 14px; font-size: 15px; line-height: 1.5; }
+  .doors { gap: 12px; }
+  .print-frame.door-print { padding: 5px; margin-bottom: 6px; }
+  .door-print img { aspect-ratio: 4 / 3; } /* a sheet that leaves the plan above it */
+  .door-name { font-size: 19px; }
+  .door-line { font-size: 13px; }
   #welcome h1 { font-size: 21px; }
   #print { display: grid; grid-template-columns: 42% 1fr; gap: 14px; align-items: start; padding: 16px; }
   .print-frame { margin: 0; padding: 6px; }
