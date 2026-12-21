@@ -122,6 +122,7 @@ export class Maps {
   private next: Spot | null = null; // the place to show, kept while out of sight or not ready
   private inView = false;
   private made = false;
+  private rings: maplibregl.FilterSpecification = ['get', 'three']; // which photographs are ringed
 
   constructor(miniContainer: HTMLElement, photos: Dot[]) {
     this.photos = photos;
@@ -131,6 +132,12 @@ export class Maps {
       if (!this.made) this.make(miniContainer);
       else this.update();
     }).observe(miniContainer);
+  }
+
+  /** Ring only these photographs the 3D walk holds (null: all of them), as it shows them. */
+  ringsOnly(ids: string[] | null): void {
+    this.rings = ids ? ['all', ['get', 'three'], ['in', ['get', 'id'], ['literal', ids]]] : ['get', 'three'];
+    for (const map of [this.mini, this.plan]) if (map?.getLayer('photos-3d')) map.setFilter('photos-3d', this.rings);
   }
 
   /** Show where I stand and which way I look (drawn when the minimap can be seen). */
@@ -151,6 +158,7 @@ export class Maps {
     });
     mini.on('load', () => {
       addLayers(mini, this.photos);
+      mini.setFilter('photos-3d', this.rings);
       this.mini = mini;
       this.update();
     });
@@ -178,7 +186,10 @@ export class Maps {
     }
     const plan = planMap({ container, center: [here.lon, here.lat], zoom: 17.5 });
     this.plan = plan;
-    plan.on('load', () => addLayers(plan, this.photos, here.id ? here : undefined));
+    plan.on('load', () => {
+      addLayers(plan, this.photos, here.id ? here : undefined);
+      plan.setFilter('photos-3d', this.rings);
+    });
     plan.on('click', (event) => {
       const id = nearestAt(plan, event.point, 'photos'); // a tap beside every dot goes nowhere
       if (id) go(id);

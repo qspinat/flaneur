@@ -48,7 +48,19 @@ import {
 const URL_AFTER_MS = 300; // the link is written once the view rests
 const FADE_MS = 700; // from one panorama to the next
 const GROUND = -0.45; // radians below the horizon: where the ways on are shown
-const HIDDEN_DEG = 70; // a way or a pointer farther than this from the way one looks is hidden
+const HIDDEN_DEG = 70; // a way farther than this from the way one looks is hidden
+const EDGE_PX = 16; // an old photo's pin out of sight: on the screen's edge, this far in
+const EDGE_TOP = 0.42; // at this height of the screen, the next ones below it
+const EDGE_STEP_PX = 48;
+
+/** An old photo's pin, « Photo ancienne ici » or « … par là » (« ancienne » left out where the
+ *  screen is narrow: see walk3d.css). */
+function pin(where: string, act: () => void): HTMLButtonElement {
+  const b = button('pointer', 'Photo', act);
+  const old = Object.assign(document.createElement('span'), { className: 'long', textContent: ' ancienne' });
+  b.append(old, ` ${where}`);
+  return b;
+}
 
 const image = (p: Panorama) => (p.image.startsWith('https://') ? p.image : DATA + p.image);
 const fadeOf = () => Number($<HTMLInputElement>('fade').value) / 100;
@@ -234,13 +246,23 @@ class Walk3d {
     const { range, whole } = this.years;
     this.layer.only((photo) => shownIn(photo.years, range, whole));
     $('pointers').replaceChildren(
+      // those drawn here, out of sight: turned toward (none of them seen, nothing said)
+      ...shownHere(this.scene.photos, this.here.id, range, whole).map(([photo, shown]) => {
+        const heading = shown.registration.view.heading;
+        const b = pin('ici', () => this.viewer.animate({ yaw: yawOf(this.here, heading), pitch: 0, speed: '20rpm' }));
+        Object.assign(b.dataset, { bearing: String(heading), here: 'yes' });
+        b.setAttribute('aria-label', `${photo.title} : se tourner vers elle`);
+        return b;
+      }),
+      // those near, drawn elsewhere: gone to
       ...pointers(this.scene, this.here, range, whole).map(({ photo, home, bearing }) => {
-        const b = button('pointer', 'Photo ancienne par là', () => void this.go(home, photo.shown[0].registration.view.heading));
+        const b = pin('par là', () => void this.go(home, photo.shown[0].registration.view.heading));
         b.dataset.bearing = String(bearing);
         b.setAttribute('aria-label', `${photo.title} : y aller`);
         return b;
       }),
     );
+    this.ringYears();
     this.placeOnScreen();
     this.drawCredits();
   }
@@ -261,13 +283,29 @@ class Walk3d {
   /** The ways and the pointers where their bearing is on screen. */
   private placeOnScreen(): void {
     const looking = this.heading;
-    for (const b of [...$('ways').children, ...$('pointers').children] as HTMLElement[]) {
+    for (const b of $('ways').children as HTMLCollectionOf<HTMLElement>) {
       const bearing = Number(b.dataset.bearing);
-      const shown = Math.abs(turn(looking, bearing)) <= HIDDEN_DEG;
-      b.hidden = !shown;
-      if (!shown) continue;
-      const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: b.dataset.ground ? GROUND : 0.05 });
+      b.hidden = Math.abs(turn(looking, bearing)) > HIDDEN_DEG;
+      if (b.hidden) continue;
+      const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: GROUND });
       Object.assign(b.style, { left: `${at.x}px`, top: `${at.y}px` });
+    }
+    // an old photo's pin: where it is when in sight, else on the edge one would turn toward
+    const edges = { left: 0, right: 0 };
+    for (const b of $('pointers').children as HTMLCollectionOf<HTMLElement>) {
+      const bearing = Number(b.dataset.bearing);
+      const turned = turn(looking, bearing);
+      const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: 0.05 });
+      const inSight = Math.abs(turned) < 90 && at.x >= EDGE_PX && at.x <= innerWidth - EDGE_PX;
+      b.hidden = inSight && !!b.dataset.here; // drawn here and seen: nothing to say
+      const side = turned < 0 ? 'left' : 'right';
+      b.classList.toggle('edge', !inSight);
+      b.dataset.side = inSight ? '' : side;
+      if (inSight) Object.assign(b.style, { left: `${at.x}px`, top: `${at.y}px` });
+      else {
+        const top = innerHeight * EDGE_TOP + edges[side]++ * EDGE_STEP_PX;
+        Object.assign(b.style, { left: side === 'left' ? `${EDGE_PX}px` : `${innerWidth - EDGE_PX}px`, top: `${top}px` });
+      }
     }
   }
 
@@ -299,6 +337,13 @@ class Walk3d {
     const { Maps } = await maps;
     this.maps = new Maps($('minimap'), this.walk);
     this.maps.show(this.spot);
+    this.ringYears();
+  }
+
+  /** The maps ring only the photos of the years chosen, as the street shows them. */
+  private ringYears(): void {
+    const { range, whole } = this.years;
+    this.maps?.ringsOnly(whole ? null : this.scene.photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id));
   }
 
   private openPlan(): void {

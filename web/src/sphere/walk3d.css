@@ -133,9 +133,16 @@ body.three { background: var(--mount-deep); }
   background: rgba(38, 35, 31, 0.78);
   color: var(--albumen);
   font: 15px var(--serif);
+  white-space: nowrap; /* on the right edge its box would shrink to the 16 px left */
   cursor: pointer;
 }
 .pointer::after { content: " →"; }
+/* out of sight: on the edge one would turn toward, its arrow that way */
+.pointer.edge[data-side='left'] { transform: translate(0, -50%); }
+.pointer.edge[data-side='left']::before { content: "← "; }
+.pointer.edge[data-side='left']::after { content: none; }
+.pointer.edge[data-side='right'] { transform: translate(-100%, -50%); }
+@media (max-width: 600px) { .pointer.edge .long { display: none; } } /* a left and a right one side by side */
 
 /* Old and today, faded one into the other. */
 #fade-control {
