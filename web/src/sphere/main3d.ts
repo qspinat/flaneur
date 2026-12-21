@@ -13,6 +13,7 @@ import {
   fitting,
   format3d,
   hashOf,
+  photo3d,
   mapHash,
   setAddress,
   json,
@@ -27,6 +28,7 @@ import {
   type Place3d,
   type Walk,
 } from '../walk';
+import { clipToPlate } from '../plate';
 import { PhotoLayer } from './photo';
 import './walk3d.css';
 import {
@@ -34,6 +36,7 @@ import {
   correction,
   nearestTo,
   normalised,
+  photosNear,
   pinPlaces,
   pointers,
   shownHere,
@@ -51,6 +54,16 @@ const URL_AFTER_MS = 300; // the link is written once the view rests
 const FADE_MS = 700; // from one panorama to the next
 const GROUND = -0.45; // radians below the horizon: where the ways on are shown
 const HIDDEN_DEG = 70; // a way farther than this from the way one looks is hidden
+
+/** The map's mark of a photo's viewpoint, small: a wedge opening the way its camera looked. */
+function wedge(): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('class', 'wedge');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.innerHTML = '<path d="M10 10 L4.2 1.9 A10 10 0 0 1 15.8 1.9 Z"/><circle cx="10" cy="10" r="2.6"/>';
+  return svg;
+}
 
 /** An old photo's pin, « Photo ancienne ici » or « … par là » (« ancienne » left out where the
  *  screen is narrow: see walk3d.css). */
@@ -150,6 +163,7 @@ class Walk3d {
     this.going = heading;
     $('pointers').replaceChildren();
     $('ways').replaceChildren();
+    $('here-card').hidden = true; // the photos of here: those of the next place
     $('notice').hidden = true;
     try {
       await this.viewer.setPanorama(image(p), {
@@ -193,11 +207,15 @@ class Walk3d {
       if (e.key === 'ArrowLeft') this.viewer.rotate({ yaw: yaw - Math.PI / 12, pitch });
       else if (e.key === 'ArrowRight') this.viewer.rotate({ yaw: yaw + Math.PI / 12, pitch });
       else if (e.key === 'ArrowUp') this.step(this.heading);
-      else if (e.key === 'Escape') this.showCard(null);
+      else if (e.key === 'Escape') {
+        this.showCard(null);
+        $('here-card').hidden = true;
+      }
       else if (e.key === 'm' || e.key === 'M') this.openPlan();
     });
     $<HTMLInputElement>('fade').addEventListener('input', () => this.layer.setFade(fadeOf()));
     $('card-close').addEventListener('click', () => this.showCard(null));
+    $('here-close').addEventListener('click', () => ($('here-card').hidden = true));
     window.addEventListener('hashchange', () => {
       if (location.hash !== this.hash()) void this.followLink();
     });
@@ -263,8 +281,54 @@ class Walk3d {
       }),
     );
     this.ringYears();
+    this.drawStrip();
     this.placeOnScreen();
     this.drawCredits();
+  }
+
+  /** The old photos of here that the street does not show, a strip of prints from the left of
+   *  one's view to its right (see photosNear), each turned as its camera looked. */
+  private drawStrip(): void {
+    const { range, whole } = this.years;
+    const drawn = new Set(shownHere(this.scene.photos, this.here.id, range, whole).map(([photo]) => photo.id));
+    const near = photosNear(this.walk, this.here, drawn, range, whole, this.heading);
+    $('here-strip').hidden = !near.length;
+    $('here-prints').replaceChildren(
+      ...near.map(({ photo, metres }) => {
+        const b = Object.assign(document.createElement('button'), { type: 'button', className: 'here-print' });
+        b.dataset.heading = String(photo.heading ?? '');
+        const img = Object.assign(document.createElement('img'), { alt: '', loading: 'lazy', src: DATA + fitting(photo.images, 100 * density()) });
+        img.classList.toggle('mirrored', !!photo.flipped);
+        const frame = Object.assign(document.createElement('span'), { className: 'print-frame here-thumb' });
+        frame.append(img);
+        const when = Object.assign(document.createElement('span'), { className: 'here-when', textContent: yearsLabel(photo.years) || 's. d.' });
+        when.prepend(wedge());
+        const far = Object.assign(document.createElement('span'), { className: 'here-far', textContent: `${Math.round(metres)} m` });
+        b.append(frame, when, far);
+        b.setAttribute('aria-label', `${photo.title}, ${whenLabel(photo.years)}, prise à ${Math.round(metres)} m : la voir`);
+        b.addEventListener('click', () => this.showNear(photo, metres));
+        return b;
+      }),
+    );
+  }
+
+  /** An old photo of here, large beside the street, the view turned the way its camera looked. */
+  private showNear(photo: Photo, metres: number): void {
+    if (photo.heading != null) this.viewer.animate({ yaw: yawOf(this.here, photo.heading), pitch: 0, speed: '20rpm' });
+    const img = $<HTMLImageElement>('here-img');
+    img.src = DATA + fitting(photo.images, 420 * density());
+    img.alt = photo.title;
+    img.classList.toggle('mirrored', !!photo.flipped);
+    clipToPlate(img, photo); // an Albert-Kahn plate: its frame left out
+    $('here-when').textContent = whenLabel(photo.years);
+    $('here-title').textContent = photo.title;
+    $('here-where').textContent = `Prise à ${Math.round(metres)} m d'ici${photo.heading != null ? ', dans la direction où vous regardez' : ''}.`;
+    $('here-credit').textContent = `${photo.photographer}. ${photo.credit}.`;
+    $<HTMLAnchorElement>('here-enter').href = `./${hashOf(photo.id)}`;
+    const in3d = $<HTMLAnchorElement>('here-3d');
+    in3d.hidden = !photo.in_3d; // drawn at another panorama: gone to there
+    in3d.href = photo3d(photo.id, this.years.range);
+    $('here-card').hidden = false;
   }
 
   /** The ways on from this panorama, on the ground toward each. */
@@ -288,6 +352,11 @@ class Walk3d {
       if (b.hidden) continue;
       const at = this.viewer.dataHelper.sphericalCoordsToViewerCoords({ yaw: yawOf(this.here, bearing), pitch: GROUND });
       Object.assign(b.style, { left: `${at.x}px`, top: `${at.y}px` });
+    }
+    // the strip's wedges: which way each photo looked, from the way one looks
+    for (const w of document.querySelectorAll<SVGElement>('#here-prints .wedge')) {
+      const heading = (w.closest('.here-print') as HTMLElement).dataset.heading;
+      w.style.rotate = heading ? `${turn(looking, Number(heading))}deg` : '0deg';
     }
     // the old photos' pins: where their photo is when in sight, else on the edge to turn toward
     const pins = [...$('pointers').children] as HTMLElement[];

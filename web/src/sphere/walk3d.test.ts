@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Photo } from '../walk';
 import {
+  photosNear,
   pinPlaces,
   bearingOf,
   normalised,
@@ -200,5 +202,28 @@ describe("the old photos' pins", () => {
     const shown = pinPlaces(many, { width: 1000, height: 700 }).filter((p) => !p.hidden);
 
     expect(shown.length).toBe(4); // from 42 % of 700 px, 48 px each, 240 px kept free at the foot
+  });
+});
+
+describe('the old photos of here', () => {
+  const here = { lon: 2.3466, lat: 48.852 };
+  const at = (east: number) => ({ lon: here.lon + east / 73000, lat: here.lat }); // ~73 km a degree of longitude here
+  const photo = (id: string, east: number, heading: number | null, years: [number, number] = [1900, 1900]) =>
+    ({ id, ...at(east), heading, years }) as unknown as Photo;
+
+  it('are those taken within 25 m that the street does not show here, from the left of the view to its right', () => {
+    const walk = [photo('right', 10, 90), photo('far', 60, 0), photo('drawn', 5, 0), photo('left', 20, 270), photo('ahead', 0, 0)];
+
+    const near = photosNear(walk, here, new Set(['drawn']), [1850, 2026], true, 0);
+
+    expect(near.map((n) => n.photo.id)).toEqual(['left', 'ahead', 'right']);
+    expect(near.map((n) => n.turned)).toEqual([-90, 0, 90]);
+    expect(near[0].metres).toBeCloseTo(20, 0);
+  });
+
+  it('are only those of the years chosen', () => {
+    const walk = [photo('old', 5, 0, [1865, 1868]), photo('new', 5, 0, [1923, 1923])];
+
+    expect(photosNear(walk, here, new Set(), [1860, 1873], false, 0).map((n) => n.photo.id)).toEqual(['old']);
   });
 });
