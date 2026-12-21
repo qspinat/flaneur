@@ -11,8 +11,9 @@ import {
   fitting,
   hashOf,
   setAddress,
-  offerOf3d,
-  photo3d,
+  door3d,
+  format3d,
+  mapPlace,
   json,
   largest,
   photoIdFrom,
@@ -32,12 +33,19 @@ const LINGER_MS = 1500; // looking at a photograph this long, one may turn: its 
 const AROUND_YEARS = 5; // the 3D walk opens on the photo's years, and this many either side
 const PLAN_LAST = 1950; // the plan's years end here, or at the last year a photograph has
 
-/** The 3D walk at a photo's place, looking its way, around its years. */
-/** The 3D walk opened on a photo: on the panorama it was placed in, facing it. */
-function in3d(photo: Photo): string {
+const DOOR_3D = 'paris_musees:171323'; // the welcome's 3D door shows it in today's street (doors/en-3d)
+
+/** The years the 3D walk opens on from a photo: its own, and this many either side. */
+function around(photo: Photo): [number, number] {
   const years = span(photo.years);
-  const range: [number, number] = years ? [years[0] - AROUND_YEARS, years[1] + AROUND_YEARS] : [FIRST_YEAR, LAST_YEAR];
-  return photo3d(photo.id, range);
+  return years ? [years[0] - AROUND_YEARS, years[1] + AROUND_YEARS] : [FIRST_YEAR, LAST_YEAR];
+}
+
+/** A link of the site's into the 3D walk from `photo` (see door3d): shown, or hidden where none. */
+function setDoor3d(link: HTMLAnchorElement, photo: Photo): void {
+  const door = door3d(photo, around(photo));
+  link.hidden = !door;
+  if (door) Object.assign(link, { href: door.href, textContent: door.label });
 }
 
 const WAYS: { way: Direction; label: string; key: string; arrow: string }[] = [
@@ -125,7 +133,7 @@ function keepCreditClear(): void {
 }
 
 // the home page is the plan: its code is fetched at once, beside the photographs' list
-const planCode = photoIdFrom(location.hash) ? undefined : import('./map');
+const planCode = photoIdFrom(location.hash) && !mapPlace(location.hash) ? undefined : import('./map');
 
 class Walker {
   private byId: Map<string, Photo>;
@@ -170,6 +178,13 @@ class Walker {
       this.enter(richest(this.photos));
     });
     $('welcome-close').addEventListener('click', () => this.setWelcomeAside());
+    const showcase = this.byId.get(DOOR_3D)?.in_3d ? this.byId.get(DOOR_3D)! : this.photos.find((p) => p.in_3d);
+    const door = showcase && door3d(showcase, around(showcase));
+    if (door) $<HTMLAnchorElement>('door-3d').href = door.href; // its picture and words kept
+    $('door-3d').addEventListener('click', () => rememberWelcomed());
+    // the plan's « En 3D »: where the plan is, the photograph chosen on it if any, its years
+    const to3d = $<HTMLAnchorElement>('to-3d');
+    for (const type of ['pointerdown', 'focus', 'click'] as const) to3d.addEventListener(type, () => (to3d.href = this.here3d()));
     $('print-close').addEventListener('click', () => this.choose(null));
     for (const id of ['enter', 'print-open']) {
       $(id).addEventListener('click', () => this.chosen && this.enter(this.chosen));
@@ -209,6 +224,11 @@ class Walker {
   /** Show what the address names: a photograph, or else the plan (with the last photograph
    *  seen chosen on it, however one came back to it). */
   private route(): void {
+    const place = mapPlace(location.hash);
+    if (place) {
+      void this.showPlan().then(() => this.plan?.centerOn(place));
+      return;
+    }
     const id = photoIdFrom(location.hash);
     const photo = id ? this.byId.get(id) : undefined;
     if (photo) this.showPhoto(photo);
@@ -227,6 +247,16 @@ class Walker {
       this.step(way.way);
     } else if (event.key === 't' || event.key === 'T') this.toggleToday();
     else if (event.key === 'm' || event.key === 'M' || event.key === 'Escape') this.toPlan();
+  }
+
+  /** The 3D walk where the plan is: on the photograph chosen, else at the plan's centre, around
+   *  the years it shows. */
+  private here3d(): string {
+    const door = this.chosen && door3d(this.chosen, around(this.chosen));
+    if (door) return door.href;
+    const centre = this.plan?.centre();
+    if (!centre) return '3d.html';
+    return `3d.html${format3d({ ...centre, heading: 0, range: this.years.range })}`;
   }
 
   /** From a photograph back to the plan, on it (on the plan already: nothing to do). */
@@ -269,6 +299,7 @@ class Walker {
     clipToPlate(img, photo); // an Albert-Kahn plate: its frame left out
     $('print-when').textContent = whenLabel(photo.years);
     $('print-title').textContent = photo.title;
+    setDoor3d($('print-3d'), photo);
     if (reveal) {
       // once the print has its picture (and the sheet its height): what is left clear is known
       const place = () => this.chosen === photo && this.plan?.reveal(photo, overlaysPadding());
@@ -472,19 +503,12 @@ class Walker {
             return era;
           })
         : [];
-    const offer = offerOf3d(photo);
-    if (offer === 'link') {
-      buttons.push(Object.assign(document.createElement('a'), { href: `3d.html${in3d(photo)}`, textContent: 'En 3D', className: 'era three' }));
-    }
-    $('no-3d').hidden = offer !== 'far'; // a statement, not one of the dates
+    setDoor3d($('photo-3d'), photo);
+    $('no-3d').hidden = !$('photo-3d').hidden; // a statement, not one of the dates
     if (photo.today) {
       const today = button('era today', "Aujourd'hui", () => this.toggleToday());
       today.setAttribute('aria-pressed', String(this.showingToday));
       buttons.push(today);
-    } else {
-      // no view of today matched for sure: Panoramax, open at this spot
-      const map = `https://api.panoramax.xyz/#focus=map&map=19/${photo.lat}/${photo.lon}`;
-      buttons.push(...outLinks(map, "Aujourd'hui, sur Panoramax", 'era today'));
     }
     $('eras').replaceChildren(...buttons);
   }

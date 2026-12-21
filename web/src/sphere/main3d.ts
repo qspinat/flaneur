@@ -13,6 +13,7 @@ import {
   fitting,
   format3d,
   hashOf,
+  mapHash,
   setAddress,
   json,
   parse3d,
@@ -205,7 +206,7 @@ class Walk3d {
     const facing = toward(this.walk, this.here, this.heading);
     if (stepped || (facing?.id ?? '') !== this.facing) {
       this.facing = facing?.id ?? '';
-      $<HTMLAnchorElement>('back').href = facing ? `./${hashOf(facing.id)}` : './';
+      $<HTMLAnchorElement>('back').href = `./${mapHash(this.here)}`; // the plan, where one stands
       drawPlate(facing);
     }
     window.clearTimeout(this.restTimer);
