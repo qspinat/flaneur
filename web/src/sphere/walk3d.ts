@@ -73,7 +73,7 @@ const UNKNOWN_TURN_DEG = 90; // a photo whose direction is not known: as if faci
 const EDGE_PX = 16; // an old photo's pin out of sight: on the screen's edge, this far in
 const EDGE_TOP = 0.42; // at this height of the screen, the next ones on that edge below it
 const EDGE_STEP_PX = 48;
-const EDGE_FREE_PX = 240; // kept free at the foot for the controls (old and today, the years, the map)
+const EDGE_FREE_PX = 270; // kept free at the foot for the controls (old and today, the years, the map, the photos of here)
 
 /** A pin: how far the way to its photo turns from the way one looks (degrees), where its photo
  *  falls on the screen, and whether the photo is drawn here. */

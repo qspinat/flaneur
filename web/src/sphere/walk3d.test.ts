@@ -201,7 +201,7 @@ describe("the old photos' pins", () => {
 
     const shown = pinPlaces(many, { width: 1000, height: 700 }).filter((p) => !p.hidden);
 
-    expect(shown.length).toBe(4); // from 42 % of 700 px, 48 px each, 240 px kept free at the foot
+    expect(shown.length).toBe(3); // from 42 % of 700 px, 48 px each, 270 px kept free at the foot
   });
 });
 

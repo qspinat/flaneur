@@ -159,7 +159,10 @@ class Walk3d {
     this.going = heading;
     $('pointers').replaceChildren();
     $('ways').replaceChildren();
-    this.showNear(null); // the photos of here: those of the next place
+    this.showNear(null); // the photos of here: those of the next place, once there
+    this.strip = [];
+    $('here-prints').replaceChildren();
+    $('here-strip').hidden = true;
     $('notice').hidden = true;
     try {
       await this.viewer.setPanorama(image(p), {
@@ -302,9 +305,9 @@ class Walk3d {
         year.insertAdjacentHTML('afterbegin', WEDGE);
         (year.firstElementChild as SVGElement).style.setProperty('--heading', `${photo.heading}deg`);
       }
-      const far = Object.assign(document.createElement('span'), { className: 'here-far', textContent: distanceLabel(metres) });
+      const far = Object.assign(document.createElement('span'), { className: 'here-far', textContent: Math.round(metres) ? distanceLabel(metres) : 'ici' });
       b.append(frame, year, far);
-      b.setAttribute('aria-label', `${photo.title}, ${whenLabel(photo.years)}, prise à ${distanceLabel(metres)} : la voir`);
+      b.setAttribute('aria-label', `${photo.title}, ${whenLabel(photo.years)}, prise ${Math.round(metres) ? `à ${distanceLabel(metres)}` : 'ici'} : la voir`);
       return [b, photo];
     });
     $('here-prints').replaceChildren(...this.strip.map(([b]) => b));
@@ -315,6 +318,7 @@ class Walk3d {
   private showNear(near: { photo: Photo; metres: number } | null): void {
     $('here-card').hidden = !near;
     if (!near) return;
+    this.showCard(null);
     const { photo, metres } = near;
     if (photo.heading != null) this.viewer.animate({ yaw: yawOf(this.here, photo.heading), pitch: 0, speed: '20rpm' });
     const phone = window.innerWidth <= 820; // as walk3d.css: a sheet the screen wide, else a card
@@ -327,7 +331,8 @@ class Walk3d {
     clipToPlate(img, photo);
     $('here-when').textContent = whenLabel(photo.years);
     $('here-title').textContent = photo.title;
-    $('here-where').textContent = `Prise à ${distanceLabel(metres)} d'ici${photo.heading != null ? ', dans la direction où vous regardez' : ''}.`;
+    const where = Math.round(metres) ? `Prise à ${distanceLabel(metres)} d'ici` : 'Prise ici';
+    $('here-where').textContent = `${where}${photo.heading != null ? ', dans la direction où vous regardez' : ''}.`;
     $('here-credit').textContent = `${photo.photographer}. ${photo.credit}.`;
     $<HTMLAnchorElement>('here-enter').href = `./${hashOf(photo.id)}`;
     const in3d = $<HTMLAnchorElement>('here-3d');
@@ -393,6 +398,7 @@ class Walk3d {
   private showCard(photo: OldPhoto | null): void {
     $('card').hidden = !photo;
     if (!photo) return;
+    this.showNear(null); // one card at a time (on a phone, the sheet would hide it)
     $('card-when').textContent = whenLabel(photo.years);
     $('card-title').textContent = photo.title;
     $('card-credit').textContent = photo.credit;
