@@ -5,7 +5,8 @@
 // cut to its plate (its margin and label never drawn, a flipped one too), its edge soft as
 // the pipeline's), no script
 // error, nothing refused, the credits, a click on the photo opening its card (saying how sure its
-// placement is), a step forward.
+// placement is), a step forward, a photo taken near that the street does not show among the
+// photos here (a click shows it, the view turned its way).
 // Usage: node tests/visual/walk3d.mjs <base-url> <fixture-folder> [screenshot-folder]
 import { chromium, firefox } from 'playwright';
 import { readFileSync } from 'node:fs';
@@ -31,6 +32,15 @@ await page.route('**/data/scene.json', async (route) => {
     scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
   }
   await route.fulfill({ json: scene });
+});
+// a photo of the walk taken where the test photos are, that the street does not show
+await page.route('**/data/walk.json', async (route) => {
+  const walk = await (await route.fetch()).json();
+  walk.photos.push({
+    ...walk.photos[0], id: 'test:strip', title: "Essai d'ici", years: [1901, 1901], lon: fixture.lon, lat: fixture.lat, heading: 200,
+    images: { 960: 'photos/test-board.png' }, in_3d: false, no_3d: false, flipped: false, plate: undefined, aspect: null,
+  });
+  await route.fulfill({ json: walk });
 });
 await page.route(`**/data/panoramas/${fixture.panorama}.jpg`, (route) => route.fulfill({ path: `${fixtures}/panorama.jpg` }));
 await page.route('**/data/photos/test-*.png', (route) => route.fulfill({ path: `${fixtures}/${new URL(route.request().url()).pathname.split('/test-').pop()}` }));
@@ -108,6 +118,18 @@ await page.keyboard.press('ArrowUp');
 await ready();
 await page.waitForTimeout(500); // the link is written once the view rests
 check((await page.evaluate(() => location.hash)) !== before, 'a step forward goes to the next panorama');
+const print = page.locator('#here-prints .here-print[aria-label^="Essai d\'ici, 1901"]');
+check((await print.count()) === 1, 'a photo taken near that the street does not show is among the photos here');
+await print.click();
+const heading = async () => Number((await page.evaluate(() => location.hash)).split(',')[2]);
+for (let i = 0; i < 50 && Math.abs((await heading()) - 200) > 2; i++) await page.waitForTimeout(100); // the view turned, then its link written
+check(
+  (await page.locator('#here-title').textContent()) === "Essai d'ici" && Math.abs((await heading()) - 200) <= 2,
+  `a click on it shows it large, the view turned the way its camera looked (${await heading()}°)`,
+);
+await page.screenshot({ path: `${out}/walk3d-here.png` });
+await page.keyboard.press('Escape');
+check(!(await page.locator('#here-card').isVisible()), 'Escape puts it away');
 // a panorama that cannot be loaded: one stays where one stood, told so
 await page.route(/panoramax|\/data\/panoramas\//, (route) => route.abort());
 await page.evaluate(() => (window.ready = false));

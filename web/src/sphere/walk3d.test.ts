@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import type { Photo } from '../walk';
 import {
+  photosNear,
   pinPlaces,
   bearingOf,
   normalised,
@@ -199,6 +201,22 @@ describe("the old photos' pins", () => {
 
     const shown = pinPlaces(many, { width: 1000, height: 700 }).filter((p) => !p.hidden);
 
-    expect(shown.length).toBe(4); // from 42 % of 700 px, 48 px each, 240 px kept free at the foot
+    expect(shown.length).toBe(3); // from 42 % of 700 px, 48 px each, 270 px kept free at the foot
+  });
+});
+
+describe('the old photos of here', () => {
+  const here = { lon: 2.3466, lat: 48.852 };
+  const east = (m: number) => here.lon + m / 73250; // metres east: a degree of longitude here
+  const photo = (id: string, m: number, heading: number | null) => ({ id, lon: east(m), lat: here.lat, heading }) as unknown as Photo;
+
+  it('are those taken within 20 m that the street neither shows nor points to, from the left of the view to its right', () => {
+    const walk = [photo('right', 10, 90), photo('far', 30, 0), photo('shown', 5, 0), photo('left', 15, 270), photo('ahead', 0, 0)];
+
+    const near = photosNear(walk, here, new Set(['shown']), 0);
+
+    expect(near.map((n) => n.photo.id)).toEqual(['left', 'ahead', 'right']);
+    expect(near.map((n) => n.turned)).toEqual([-90, 0, 90]);
+    expect(near[0].metres).toBeCloseTo(15, 0);
   });
 });

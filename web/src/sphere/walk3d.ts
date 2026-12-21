@@ -73,7 +73,7 @@ const UNKNOWN_TURN_DEG = 90; // a photo whose direction is not known: as if faci
 const EDGE_PX = 16; // an old photo's pin out of sight: on the screen's edge, this far in
 const EDGE_TOP = 0.42; // at this height of the screen, the next ones on that edge below it
 const EDGE_STEP_PX = 48;
-const EDGE_FREE_PX = 240; // kept free at the foot for the controls (old and today, the years, the map)
+const EDGE_FREE_PX = 270; // kept free at the foot for the controls (old and today, the years, the map, the photos of here)
 
 /** A pin: how far the way to its photo turns from the way one looks (degrees), where its photo
  *  falls on the screen, and whether the photo is drawn here. */
@@ -170,6 +170,27 @@ export function shownHere(photos: OldPhoto[], panorama: string, range: [number, 
   }
   const under = ([photo, here]: [OldPhoto, Shown]) => (photo.shown[0].panorama === panorama ? -1 : here.metres);
   return found.sort((a, b) => under(b) - under(a) || a[1].strength - b[1].strength); // before the prints, by strength
+}
+
+/** An old photo taken this near where one stands is « d'ici »: as near as a panorama must be to
+ *  a camera for the 3D walk to show its street (the export's STREET_3D_M). */
+const HERE_M = 20;
+
+/** The old photos taken near where one stands (`here`) that the street does not show, nor
+ *  points to (`shownNear`: their ids): each with how far its camera stood and how far the way it
+ *  looked turns from the way one looks (`looking`), from the left of one's view to its right. */
+export function photosNear(
+  walk: Photo[],
+  here: { lon: number; lat: number },
+  shownNear: Set<string>,
+  looking: number,
+): { photo: Photo; metres: number; turned: number }[] {
+  return walk
+    .filter((p) => !shownNear.has(p.id))
+    .map((photo) => ({ photo, metres: metres(here, photo) }))
+    .filter(({ metres: m }) => m <= HERE_M)
+    .map((near) => ({ ...near, turned: turn(looking, near.photo.heading ?? looking) }))
+    .sort((a, b) => a.turned - b.turned);
 }
 
 /** The photos near, in the years chosen, not shown on this panorama: the way to their home. */
