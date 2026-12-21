@@ -180,6 +180,11 @@ export function shownIn(years: [number | null, number | null], [min, max]: [numb
   return known ? known[0] <= max && known[1] >= min : whole;
 }
 
+/** The ids of `photos` shown in these years (null: all, nothing to leave out). */
+export function idsShownIn(photos: { id: string; years: [number | null, number | null] }[], range: [number, number], whole: boolean): string[] | null {
+  return whole ? null : photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id);
+}
+
 /** Every year some of these photographs were taken, once each, in order (for marks on a bar). */
 export function yearsTaken(photos: { years: [number | null, number | null] }[]): number[] {
   const years = new Set<number>();

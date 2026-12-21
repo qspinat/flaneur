@@ -70,6 +70,40 @@ const RETURN_M = 60;
 const METRES_PER_DEGREE_TURNED = 0.2; // facing the other way weighs as 36 m further
 const UNKNOWN_TURN_DEG = 90; // a photo whose direction is not known: as if facing aside
 
+const EDGE_PX = 16; // an old photo's pin out of sight: on the screen's edge, this far in
+const EDGE_TOP = 0.42; // at this height of the screen, the next ones on that edge below it
+const EDGE_STEP_PX = 48;
+const EDGE_FREE_PX = 240; // kept free at the foot for the controls (old and today, the years, the map)
+
+/** A pin: how far the way to its photo turns from the way one looks (degrees), where its photo
+ *  falls on the screen, and whether the photo is drawn here. */
+export interface Pin {
+  turned: number;
+  at: { x: number; y: number };
+  here: boolean;
+}
+
+/** Where the pins stand: a pin whose photo is in sight (on the screen, ahead) where the photo is,
+ *  hidden if the photo is drawn here (seen: nothing to say); the others on the edge one would
+ *  turn toward, the nearest to the way one looks first, as many as fit above the controls (the
+ *  others hidden: their order kept as one turns). */
+export function pinPlaces(pins: Pin[], { width, height }: { width: number; height: number }): { hidden: boolean; side: 'left' | 'right' | null; left: number; top: number }[] {
+  const inSight = ({ turned, at }: Pin) =>
+    Math.abs(turned) < 90 && at.x >= EDGE_PX && at.x <= width - EDGE_PX && at.y >= EDGE_PX && at.y <= height - EDGE_PX;
+  const fit = Math.max(1, Math.floor((height * (1 - EDGE_TOP) - EDGE_FREE_PX) / EDGE_STEP_PX) + 1);
+  const rank = new Map<Pin, number>();
+  for (const side of ['left', 'right'] as const) {
+    const there = pins.filter((p) => !inSight(p) && (p.turned < 0) === (side === 'left'));
+    there.sort((a, b) => Math.abs(a.turned) - Math.abs(b.turned)).forEach((p, n) => rank.set(p, n));
+  }
+  return pins.map((p) => {
+    if (inSight(p)) return { hidden: p.here, side: null, left: p.at.x, top: p.at.y };
+    const side = p.turned < 0 ? 'left' : 'right';
+    const n = rank.get(p)!;
+    return { hidden: n >= fit, side, left: side === 'left' ? EDGE_PX : width - EDGE_PX, top: height * EDGE_TOP + n * EDGE_STEP_PX };
+  });
+}
+
 /** From a to b, in degrees within (-180, 180]. */
 export function turn(a: number, b: number): number {
   const d = ((((b - a) % 360) + 540) % 360) - 180;

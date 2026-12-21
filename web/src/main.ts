@@ -20,6 +20,7 @@ import {
   span,
   srcsetOf,
   richest,
+  idsShownIn,
   shownIn,
   yearsTaken,
   whenLabel,
@@ -220,6 +221,7 @@ class Walker {
         void import('./map').then(({ Maps }) => {
           this.maps = new Maps($('minimap'), this.photos);
           this.maps.show(this.here);
+          this.showYears(); // its photographs, of the years chosen
         });
       },
       { once: true },
@@ -321,7 +323,9 @@ class Walker {
     this.yearsFrame = requestAnimationFrame(() => {
       this.yearsFrame = 0;
       const [range, whole] = [this.years.range, this.years.whole];
-      this.plan?.only(whole ? null : this.photos.filter((p) => shownIn(p.years, range, whole)).map((p) => p.id));
+      const ids = idsShownIn(this.photos, range, whole);
+      this.plan?.only(ids);
+      this.maps?.only(ids, ids); // the small map alike, its rings among them
       if (this.chosen && !shownIn(this.chosen.years, range, whole)) this.choose(null);
     });
   }

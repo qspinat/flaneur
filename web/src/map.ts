@@ -96,9 +96,22 @@ function points(photos: { id?: string; lon: number; lat: number; in_3d?: boolean
   };
 }
 
-/** Every photograph, laid once; the one here drawn apart over them (moving it redraws one
- *  point, not all of them). */
-function addLayers(map: MapLibre, photos: Dot[], here?: Spot): void {
+const ALL_3D: maplibregl.FilterSpecification = ['get', 'three']; // every photograph the 3D walk holds
+
+/** Only the photographs of these ids (null: all of them). */
+function onlyIds(ids: string[] | null): maplibregl.FilterSpecification | null {
+  return ids && ['in', ['get', 'id'], ['literal', ids]];
+}
+
+/** What the small maps show of the photographs: the dots (null: all of them) and the rings. */
+interface Shown3d {
+  dots: maplibregl.FilterSpecification | null;
+  rings: maplibregl.FilterSpecification;
+}
+
+/** Every photograph, laid once (`shown`: which of them); the one here drawn apart over them
+ *  (moving it redraws one point, not all of them). */
+function addLayers(map: MapLibre, photos: Dot[], here?: Spot, shown: Shown3d = { dots: null, rings: ALL_3D }): void {
   map.addSource('photos', { type: 'geojson', data: points(photos) });
   map.addSource('here', { type: 'geojson', data: points(here ? [here] : []) });
   map.addSource('cone', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
@@ -108,10 +121,10 @@ function addLayers(map: MapLibre, photos: Dot[], here?: Spot): void {
     id: 'photos-3d', // a ring around the photographs the 3D walk holds (their shape, as on the plan)
     type: 'circle',
     source: 'photos',
-    filter: ['get', 'three'],
+    filter: shown.rings,
     paint: { 'circle-radius': 10, 'circle-color': 'rgba(0, 0, 0, 0)', 'circle-stroke-color': ENAMEL, 'circle-stroke-width': 2.5 },
   });
-  map.addLayer({ id: 'photos', type: 'circle', source: 'photos', paint: dot(ENAMEL, 6) });
+  map.addLayer({ id: 'photos', type: 'circle', source: 'photos', paint: dot(ENAMEL, 6), ...(shown.dots && { filter: shown.dots }) });
   map.addLayer({ id: 'here', type: 'circle', source: 'here', paint: dot(RIM, 8) }); // as on the plan: green
 }
 
@@ -122,6 +135,8 @@ export class Maps {
   private next: Spot | null = null; // the place to show, kept while out of sight or not ready
   private inView = false;
   private made = false;
+  private shown: Shown3d = { dots: null, rings: ALL_3D }; // which photographs, and which ringed
+  private shownKey = ''; // what they were set from: the same again changes nothing
 
   constructor(miniContainer: HTMLElement, photos: Dot[]) {
     this.photos = photos;
@@ -131,6 +146,21 @@ export class Maps {
       if (!this.made) this.make(miniContainer);
       else this.update();
     }).observe(miniContainer);
+  }
+
+  /** Only the photographs of these years (`dots`: their ids, null: all) and, of those the 3D
+   *  walk holds, these ringed (`rings`). */
+  only(dots: string[] | null, rings: string[] | null): void {
+    const key = JSON.stringify([dots, rings]);
+    if (key === this.shownKey) return;
+    this.shownKey = key;
+    const ringed = onlyIds(rings);
+    this.shown = { dots: onlyIds(dots), rings: ringed ? (['all', ALL_3D, ringed] as maplibregl.FilterSpecification) : ALL_3D };
+    for (const map of [this.mini, this.plan]) {
+      if (!map?.getLayer('photos')) continue;
+      map.setFilter('photos', this.shown.dots);
+      map.setFilter('photos-3d', this.shown.rings);
+    }
   }
 
   /** Show where I stand and which way I look (drawn when the minimap can be seen). */
@@ -150,7 +180,7 @@ export class Maps {
       fadeDuration: 0, // a jump at each step: its labels shown at once, not faded in over 300 ms
     });
     mini.on('load', () => {
-      addLayers(mini, this.photos);
+      addLayers(mini, this.photos, undefined, this.shown);
       this.mini = mini;
       this.update();
     });
@@ -178,7 +208,9 @@ export class Maps {
     }
     const plan = planMap({ container, center: [here.lon, here.lat], zoom: 17.5 });
     this.plan = plan;
-    plan.on('load', () => addLayers(plan, this.photos, here.id ? here : undefined));
+    plan.on('load', () => {
+      addLayers(plan, this.photos, here.id ? here : undefined, this.shown);
+    });
     plan.on('click', (event) => {
       const id = nearestAt(plan, event.point, 'photos'); // a tap beside every dot goes nowhere
       if (id) go(id);
@@ -330,7 +362,7 @@ export class Plan {
 
   /** Only these photographs (null: all of them). */
   only(ids: string[] | null): void {
-    const filter: maplibregl.FilterSpecification | null = ids && ['in', ['get', 'id'], ['literal', ids]];
+    const filter = onlyIds(ids);
     this.filter = filter;
     if (this.map.getLayer('views')) this.map.setFilter('views', filter);
   }
