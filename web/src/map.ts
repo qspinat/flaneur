@@ -10,6 +10,7 @@ export interface Dot {
   id: string;
   lon: number;
   lat: number;
+  in_3d?: boolean; // held by the 3D walk: ringed
 }
 
 /** Where I stand and which way I look; `id`: the photo there, marked. */
@@ -84,12 +85,12 @@ function cone(lon: number, lat: number, heading: number): GeoJSON.Feature {
   return { type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [ring] } };
 }
 
-function points(photos: { id?: string; lon: number; lat: number }[]): GeoJSON.FeatureCollection {
+function points(photos: { id?: string; lon: number; lat: number; in_3d?: boolean }[]): GeoJSON.FeatureCollection {
   return {
     type: 'FeatureCollection',
     features: photos.map((p) => ({
       type: 'Feature',
-      properties: { id: p.id },
+      properties: { id: p.id, three: !!p.in_3d }, // held by the 3D walk: ringed, as on the plan
       geometry: { type: 'Point', coordinates: [p.lon, p.lat] },
     })),
   };
@@ -103,6 +104,13 @@ function addLayers(map: MapLibre, photos: Dot[], here?: Spot): void {
   map.addSource('cone', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
   map.addLayer({ id: 'cone', type: 'fill', source: 'cone', paint: { 'fill-color': RIM, 'fill-opacity': 0.35 } });
   const dot = (color: string, radius: number) => ({ 'circle-radius': radius, 'circle-color': color, 'circle-stroke-color': '#fff', 'circle-stroke-width': 1.5 });
+  map.addLayer({
+    id: 'photos-3d', // a ring around the photographs the 3D walk holds (their shape, as on the plan)
+    type: 'circle',
+    source: 'photos',
+    filter: ['get', 'three'],
+    paint: { 'circle-radius': 10, 'circle-color': 'rgba(0, 0, 0, 0)', 'circle-stroke-color': ENAMEL, 'circle-stroke-width': 2.5 },
+  });
   map.addLayer({ id: 'photos', type: 'circle', source: 'photos', paint: dot(ENAMEL, 6) });
   map.addLayer({ id: 'here', type: 'circle', source: 'here', paint: dot(RIM, 8) }); // as on the plan: green
 }
@@ -179,7 +187,7 @@ export class Maps {
 }
 
 /** A photo on the plan: where its camera stood and which way it looked. */
-export type Viewpoint = Dot & { heading: number | null; in_3d?: boolean };
+export type Viewpoint = Dot & { heading: number | null };
 
 /** The mark of a photo on the plan, as old maps drew a viewpoint: a wedge opening the way the
  *  camera looked (drawn pointing up; the map turns it), from a round foot where it stood; a ring
