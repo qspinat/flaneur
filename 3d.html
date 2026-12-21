@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net https://panoramax.openstreetmap.fr https://panoramax.ign.fr; connect-src 'self' https://data.geopf.fr https://panoramax-storage-public-fast.s3.gra.perf.cloud.ovh.net https://panoramax.openstreetmap.fr https://panoramax.ign.fr; worker-src blob:; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'" />
+    <link rel="preconnect" href="https://data.geopf.fr" crossorigin />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Flâneur en 3D, le vieux Paris sur la rue d'aujourd'hui</title>
+    <meta name="description" content="Se promener dans la rue d'aujourd'hui, les photographies d'archive à leur place dans la vue." />
+    <script type="module" crossorigin src="./assets/three-cW881ORA.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/preload-helper-R-UopjY0.js">
+    <link rel="stylesheet" crossorigin href="./assets/preload-helper-CX46KmUn.css">
+    <link rel="stylesheet" crossorigin href="./assets/three-h6UUPhCJ.css">
+  </head>
+  <body class="three">
+    <div id="view" aria-label="Vue de la rue : faites glisser pour regarder autour de vous"></div>
+    <div id="ways"></div>
+    <div id="pointers"></div>
+
+    <a id="plate" class="plate" href="#" aria-label="Rue" hidden>
+      <span id="plate-arrt" class="plate-arrt"></span>
+      <span id="plate-kind" class="plate-kind"></span>
+      <span id="plate-name" class="plate-name"></span>
+    </a>
+
+    <a id="back" class="pill" href="./">Plan</a>
+
+    <p id="notice" role="status" hidden></p>
+
+    <section id="card" hidden aria-live="polite">
+      <button id="card-close" type="button" aria-label="Fermer">×</button>
+      <p id="card-when"></p>
+      <h1 id="card-title"></h1>
+      <p id="card-credit"></p>
+      <p id="card-status"></p>
+      <p id="card-links"></p>
+    </section>
+
+    <div id="minimap" role="button" tabindex="0" aria-label="Ouvrir le plan"></div>
+
+    <form id="range" class="years" aria-label="Années montrées"></form>
+
+    <label id="fade-control">aujourd'hui <input id="fade" type="range" min="0" max="100" value="85" aria-label="Autrefois ou aujourd'hui" /> autrefois</label>
+
+    <section id="here-card" aria-live="polite" hidden>
+      <button id="here-close" class="close" type="button" aria-label="Fermer">×</button>
+      <span class="print-frame here-frame"><img id="here-img" alt="" /></span>
+      <p id="here-when"></p>
+      <h2 id="here-title"></h2>
+      <p id="here-where"></p>
+      <p id="here-credit"></p>
+      <div class="actions">
+        <a id="here-enter" class="pill" href="./">Entrer dans la photo</a>
+        <a id="here-3d" class="link" href="#" hidden>Voir en 3D</a>
+      </div>
+    </section>
+    <div id="corner-right">
+      <!-- the photos of here above the credits: the one that is there takes the corner -->
+      <section id="here-strip" aria-label="Photos d'ici, que la rue ne montre pas" hidden>
+        <p id="here-label">Photos d'ici</p>
+        <div id="here-prints"></div>
+      </section>
+      <details id="credits">
+        <summary>Crédits</summary>
+        <div id="credits-list"></div>
+      </details>
+    </div>
+
+    <div id="plan" hidden>
+      <div id="plan-map"></div>
+      <button id="plan-close" class="pill" type="button">Revenir à la rue</button>
+      <p id="plan-hint">Touchez un point pour vous y rendre.</p>
+    </div>
+
+  </body>
+</html>
