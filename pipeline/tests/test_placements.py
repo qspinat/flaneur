@@ -295,3 +295,31 @@ def test_a_negative_is_shown_by_the_print_a_person_placed_rather_than_one_only_s
     rows = placements.publishable(conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True)
 
     assert [r["photo_id"] for r in rows] == ["pm:b"]
+
+
+def test_a_photo_starts_at_the_panorama_most_like_it_when_one_was_found(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    _photo(conn, tmp_path / "pilot", "pm:door", door=pilot.AREAS["cite"].centroid)
+    found = {"pm:door": {"lon": 2.3521, "lat": 48.8549, "heading": 135.0}}
+
+    (seed,) = placements.seeds(conn, tmp_path / "pilot", pilot.AREA, found=found)
+
+    assert (seed["lon"], seed["lat"], seed["heading"]) == (2.3521, 48.8549, 135.0)
+    assert seed["confidence"] == placements.SEED
+
+
+def test_a_photo_is_looked_for_around_the_museums_position_or_its_door(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    door = pilot.AREAS["cite"].centroid
+    _photo(conn, tmp_path / "pilot", "ak:1", camera=(2.3525, 48.8547))
+    _photo(conn, tmp_path / "pilot", "pm:door", door=door)
+
+    said = placements.said(conn, ["ak:1", "pm:door", "pm:unknown"])
+
+    assert set(said) == {"ak:1", "pm:door"}
+    assert said["ak:1"].contains(to_metres(Point(2.3525, 48.8547)))
+    assert said["pm:door"].centroid.distance(door) < 0.5
