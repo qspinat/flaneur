@@ -77,6 +77,7 @@ from flaneur import (
     review,
     scene,
     segment,
+    starts,
     stats,
     stood,
     survey,
@@ -205,7 +206,7 @@ def import_placements() -> None:
     with closing(db.connect(paths.DB_PATH)) as conn:
         found = placements.inherit(placements.load(paths.PILOT), dedup.negatives(conn))
         placed = {p["photo_id"] for p in found}  # its own placement, or its negative's
-        seeded = placements.seeds(conn, paths.PILOT, pilot.AREA, placed)
+        seeded = placements.seeds(conn, paths.PILOT, pilot.AREA, placed, read_json(paths.STARTS))
         placements.save(conn, found + seeded)
         distances = placements.distances_to_truth(conn)
     typer.echo(f"{len(found)} placements enregistrés, et {len(seeded)} amorces (à situer)")
@@ -362,6 +363,56 @@ def _buildings(area) -> list[dict]:
     """Today's buildings in `area` (downloaded once)."""
     with httpx.Client(timeout=120) as client:
         return buildings.fetch(client, area, paths.RAW / "buildings")
+
+
+@app.command("amorces")
+def find_starts() -> None:
+    """Cherche où commencer pour chaque photo que personne n'a placée : le panorama qui lui
+    ressemble le plus (MegaLoc) dans la rue, ou autour du point, que donne sa légende. Une
+    photo déjà cherchée (match) ou qui a déjà son amorce la garde. Après `export` (les images)
+    et `panoramas` ; puis `placements` les enregistre."""
+    with closing(db.connect(paths.DB_PATH)) as conn:
+        walk = {me.id: me for me in _walk(conn) if me.seeded}
+        said = placements.said(conn, walk)
+        pictures = panoramas.load(conn)
+    kept, tried = read_json(paths.STARTS), read_json(paths.MATCHES)
+    todo = [i for i in walk if i not in kept and i not in tried and i in said]
+    near_by = _panoramas(pictures, lambda x, y: 0.0)
+    xs, ys = np.array([p.x for p in near_by]), np.array([p.y for p in near_by])
+    describer = starts.Describer(paths.RAW / "models")
+
+    def described(panorama: match.Panorama) -> np.ndarray:
+        path = paths.ALIKE / f"{_levelled_name(panorama)}.npy"
+        if not path.exists():
+            seen = starts.views(cv2.imread(str(panorama.path)), panorama.axes)
+            found = describer(seen).astype(np.float16)
+            write_atomic(path, lambda out: np.save(out, found))
+        return np.load(path)
+
+    nowhere = 0
+    for done, photo_id in enumerate(todo, 1):
+        among = [near_by[n] for n in starts.inside(said[photo_id], xs, ys)]
+        (photo,) = describer([cv2.imread(str(_exported(photo_id)))])
+        start = starts.most_alike(photo, [described(p) for p in among])
+        if start is None:
+            nowhere += 1
+            continue
+        there = among[start.panorama]
+        at = to_degrees(Point(there.x, there.y))
+        kept[photo_id] = {
+            "panorama": there.id,
+            "lon": at.x,
+            "lat": at.y,
+            "heading": start.heading,
+            "likeness": round(start.likeness, 3),
+        }
+        write_json(paths.STARTS, kept)
+        if done % 20 == 0:
+            typer.echo(f"{done}/{len(todo)}")
+    typer.echo(
+        f"{len(todo) - nowhere} amorces trouvées ; {nowhere} photos sans panorama dans leur rue"
+        f" ; écrit dans {paths.STARTS}"
+    )
 
 
 @app.command("buildings")

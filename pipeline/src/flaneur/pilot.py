@@ -43,10 +43,12 @@ def _square(lon: float, lat: float) -> Polygon:
 
 # The areas walked, each a square around the densest point measured in it: Saint-Séverin (the
 # pilot, 5e), then the Île de la Cité (4e, 11/11: next to the pilot by the Petit-Pont, with 195
-# Albert-Kahn photos whose camera position is known).
+# Albert-Kahn photos whose camera position is known), then Odéon and Saint-André-des-Arts (6e,
+# 24/12: the first of all Paris, touching the pilot on its west; 377 photos located).
 AREAS = {
     "saint-severin": _square(2.3459, 48.8518),
     "cite": _square(2.35251, 48.85467),
+    "odeon": _square(2.33908, 48.8518),
 }
 AREA = unary_union(list(AREAS.values()))
 # A street belongs to the pilot when at least this share of its footprint is inside.
