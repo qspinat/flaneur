@@ -15,7 +15,7 @@ Links (thresholds fixed in the design before looking at the result):
 import json
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, astuple, dataclass, field
 from pathlib import Path
@@ -198,7 +198,7 @@ def photos(
     reviews_path: Path,
     situated: dict[str, dict] | None = None,
     placed: dict[str, dict] | None = None,
-    matched: Collection[str] = (),
+    known: Mapping[str, int] | None = None,
     likely: Collection[str] = (),
 ) -> list[WalkPhoto]:
     """The walk's photos, with the last decision of the review applied: a photo judged not a
@@ -208,15 +208,14 @@ def photos(
     set on the placing page (`placed`: lon, lat, heading, at, by print; on any print of the
     negative) wins over a review made before it. A place `situated` only approached (`approx`:
     a print's panorama, the photographer elsewhere) says so; today's picture is chosen as for
-    any camera found (not a place set by hand). A print among these, or whose camera was found
-    (`matched`), stands for its negative. One only started from, but whose start is `likely` (see
-    starts.LIKELY), is shown there, said approximate."""
+    any camera found (not a place set by hand). Of a negative's prints, one whose place is
+    `known` stands for it (see placements.publishable). One only started from, but whose start
+    is `likely` (see starts.LIKELY), is shown there, said approximate."""
     situated, placed = situated or {}, placed or {}
     negatives = dedup.negatives(conn)
     decisions = review.decisions_by_photo(reviews_path, negatives)
     walk = []
-    known = {*situated, *placed, *matched}
-    for r in placements.publishable(conn, pilot_dir, negatives, seeded=True, situated=known):
+    for r in placements.publishable(conn, pilot_dir, negatives, seeded=True, first=known):
         info = json.loads(
             (pilot_dir / "photos" / safe_name(r["photo_id"]) / "info.json").read_text()
         )
@@ -262,7 +261,8 @@ def photos(
                 moved_by_review=bool(by_hand) and _moved(r, by_hand),
                 flipped=flipped,
                 seeded=seeded,
-                approximate=seeded and r["photo_id"] in likely,
+                # one with a heading: its start still holds (see placements.seeds)
+                approximate=seeded and r["photo_id"] in likely and r["heading"] is not None,
                 pin_approx=place is found and bool(found.get("approx")),
             )
         )

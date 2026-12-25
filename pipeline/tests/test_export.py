@@ -413,7 +413,7 @@ def test_a_seed_is_matched_but_not_shown_until_its_camera_is_confirmed(tmp_path)
 
 def test_a_seed_likely_where_it_starts_is_shown_as_approximate_with_no_other_date(tmp_path):
     conn = two_photos(tmp_path)
-    conn.execute("UPDATE placements SET confidence = 'seed' WHERE photo_id = 'pm:1'")
+    conn.execute("UPDATE placements SET confidence = 'seed', heading = 90 WHERE photo_id = 'pm:1'")
     pilot_dir, reviews = tmp_path / "pilot", tmp_path / "reviews.jsonl"
     seen = export.photos(conn, pilot_dir, reviews, likely={"pm:1", "pm:2"})
 

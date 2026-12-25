@@ -9,6 +9,7 @@ folder and listens on localhost.
 import io
 import json
 import sqlite3
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from http.server import HTTPServer
 from pathlib import Path
@@ -91,7 +92,11 @@ def _today_tile(
 
 
 def queue(
-    conn: sqlite3.Connection, pilot_dir: Path, gazetteer: Gazetteer, reviews_path: Path
+    conn: sqlite3.Connection,
+    pilot_dir: Path,
+    gazetteer: Gazetteer,
+    reviews_path: Path,
+    first: Mapping[str, int] | None = None,
 ) -> list[Item]:
     """What is left to review: placed street views of photos that may be published (those
     whose crop is in doubt first, then those with no matched picture of today: the least
@@ -105,7 +110,7 @@ def queue(
     done = decisions_by_photo(reviews_path, negatives)
     # a negative is shown once, with the other prints' captions
     items = []
-    for r in placements.publishable(conn, pilot_dir, negatives):
+    for r in placements.publishable(conn, pilot_dir, negatives, first=first):
         folder = pilot_dir / "photos" / safe_name(r["photo_id"])
         if r["photo_id"] in done:
             continue
@@ -236,7 +241,12 @@ def inside(root: Path, relative: str) -> Path | None:
 
 
 def serve(
-    conn: sqlite3.Connection, pilot_dir: Path, gazetteer: Gazetteer, reviews_path: Path, port: int
+    conn: sqlite3.Connection,
+    pilot_dir: Path,
+    gazetteer: Gazetteer,
+    reviews_path: Path,
+    port: int,
+    first: Callable[[], Mapping[str, int]] = dict,
 ) -> HTTPServer:
     class Handler(localpage.Handler):
         def do_GET(self) -> None:  # noqa: N802 (http.server's naming)
@@ -244,7 +254,7 @@ def serve(
             if path == "/":
                 self._send(200, localpage.page(PAGE), "text/html; charset=utf-8")
             elif path == "/api/queue":
-                items = queue(conn, pilot_dir, gazetteer, reviews_path)
+                items = queue(conn, pilot_dir, gazetteer, reviews_path, first())
                 self._json([asdict(i) for i in items])
             elif path.startswith("/tile/"):
                 try:

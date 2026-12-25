@@ -75,3 +75,11 @@ def test_a_street_driven_again_adds_only_what_stands_apart_and_the_known_stay_as
 
     assert [p.id for p in kept] == ["a", "b", "n2", "n4"]
     assert kept[0] is known[0]
+
+
+def test_a_panorama_of_no_drive_is_added_too():
+    alone = picture("alone", 652020, 6861000, None, None)
+
+    kept = panoramas.joined([], [picture("n", 652000, 6861000, "s", 3), alone])
+
+    assert {p.id for p in kept} == {"alone", "n"}

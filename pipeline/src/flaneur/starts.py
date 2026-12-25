@@ -8,6 +8,7 @@ Measured on 98 photos whose camera is known (24/12/2026): the first panorama wit
 at the median. A start, never a placement: its likeness does not tell the wrong ones."""
 
 import functools
+import hashlib
 from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
@@ -15,7 +16,7 @@ from typing import NamedTuple
 import cv2
 import httpx
 import numpy as np
-from shapely import contains_xy
+import shapely
 from shapely.geometry.base import BaseGeometry
 
 from flaneur import match
@@ -94,9 +95,16 @@ def searched(point: BaseGeometry | None, street: BaseGeometry | None) -> BaseGeo
     return None if street is None else street.buffer(BESIDE_M)
 
 
+def mark(where: BaseGeometry | None) -> str:
+    """What a start was looked for within, hashed (to the metre): found elsewhere, it is stale."""
+    if where is None:
+        return ""
+    return hashlib.sha256(shapely.set_precision(where, 1.0).normalize().wkb).hexdigest()[:16]
+
+
 def inside(where: BaseGeometry, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     """Which panoramas (by index) stand in `where`."""
-    return np.flatnonzero(contains_xy(where, xs, ys))
+    return np.flatnonzero(shapely.contains_xy(where, xs, ys))
 
 
 def most_alike(photo: np.ndarray, panoramas: Sequence[np.ndarray]) -> Start | None:

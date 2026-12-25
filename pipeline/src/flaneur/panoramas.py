@@ -58,7 +58,8 @@ def joined(known: list[Picture], found: list[Picture]) -> list[Picture]:
     for p in known:
         cells.setdefault(cell(p.point), []).append(p.point)
     kept, ids = list(known), {p.id for p in known}
-    for p in sorted(found, key=lambda p: (p.sequence, p.rank)):  # a drive, whole before the next
+    # a drive, whole before the next (one of no drive, or no rank, first)
+    for p in sorted(found, key=lambda p: (p.sequence or "", p.rank or 0, p.id)):
         x, y = cell(p.point)
         around = (cells.get((x + i, y + j), ()) for i, j in product((-1, 0, 1), repeat=2))
         if p.id in ids or any(p.point.distance(at) < APART_M for at in chain(*around)):

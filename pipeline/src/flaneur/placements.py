@@ -87,17 +87,14 @@ def publishable(
     pilot_dir: Path,
     negatives: dict[str, list[str]],
     seeded: bool = False,
-    situated: Collection[str] = (),
+    first: Mapping[str, int] | None = None,
 ) -> list[sqlite3.Row]:
     """The pilot's placed street views that may be published, one per negative (see
     dedup.one_per_negative), with their photo's text and street; those with no matched
     picture of today first (the least certain). Seeds (no one's placement) only when
     `seeded`: for what matches or exports them, never for what a person decided on. A print
-    whose camera is known (`situated`) stands for its negative before any other, seeded or not:
-    another would lose its place in 3D."""
-    negatives = {
-        i: sorted(prints, key=lambda j: j not in situated) for i, prints in negatives.items()
-    }
+    ranked in `first` (the lower, the sooner: its place is known, see cli._known_prints) alone
+    stands for its negative, seeded or not: another would lose its place in 3D."""
     rows = [
         r
         for r in conn.execute(
@@ -113,17 +110,14 @@ def publishable(
         )
         if (pilot_dir / "photos" / safe_name(r["photo_id"]) / "info.json").exists()
     ]
+    ranked = {r["photo_id"]: first[r["photo_id"]] for r in rows if r["photo_id"] in (first or {})}
+    alone = {}  # each print of a negative with one ranked: the one standing for it
+    for i, prints in negatives.items():
+        if known := [j for j in prints if j in ranked]:
+            alone[i] = min(known, key=ranked.__getitem__)
+    rows = [r for r in rows if alone.get(r["photo_id"], r["photo_id"]) == r["photo_id"]]
     # a negative shown by a print a person placed, else (only then) by a seeded one
-    known = {negatives[i][0] for i in situated if i in negatives}  # its negative: by it alone
-    people = dedup.one_per_negative(
-        [
-            r
-            for r in rows
-            if r["confidence"] != SEED
-            and (negatives.get(r["photo_id"], [""])[0] not in known or r["photo_id"] in situated)
-        ],
-        negatives,
-    )
+    people = dedup.one_per_negative([r for r in rows if r["confidence"] != SEED], negatives)
     shown = {negatives.get(r["photo_id"], [r["photo_id"]])[0] for r in people}
     only_seeded = [
         r
@@ -163,6 +157,7 @@ def seeds(
     ]
     found = found or {}
     unplaced = [i for i in unplaced if i not in placed]  # `placed`: given its negative's
+    where = said(conn, [i for i in unplaced if i in found])
     started = []
     for r in conn.execute(
         "SELECT p.id, p.camera_lon, p.camera_lat, l.point, s.geometry, g.kind "
@@ -174,6 +169,8 @@ def seeds(
         if r["kind"] in read.NOT_A_STREET_VIEW:
             continue
         alike = found.get(r["id"])
+        if alike and alike["within"] != starts.mark(where.get(r["id"])):
+            alike = None  # found where its caption put it before: to look for again
         if alike:
             lon, lat = alike["lon"], alike["lat"]
         elif r["camera_lon"] is not None:
