@@ -297,6 +297,33 @@ def test_a_negative_is_shown_by_the_print_a_person_placed_rather_than_one_only_s
     assert [r["photo_id"] for r in rows] == ["pm:b"]
 
 
+def test_a_negative_is_shown_by_the_print_whose_camera_is_known_even_if_only_seeded(tmp_path):
+    from flaneur import dedup
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    for photo_id, confidence in (("pm:a", "seed"), ("pm:b", "high")):
+        conn.execute(
+            "INSERT INTO photos (id, source, source_id, license, credit, raw) "
+            f"VALUES ('{photo_id}', 'pm', '{photo_id}', 'CC0', 'x', '{{}}')"
+        )
+        conn.execute(
+            "INSERT INTO placements (photo_id, is_street_view, lon, lat, confidence) "
+            f"VALUES ('{photo_id}', 1, 2.35, 48.85, '{confidence}')"
+        )
+        folder = tmp_path / "pilot" / "photos" / photo_id.replace(":", "_")
+        folder.mkdir(parents=True)
+        (folder / "info.json").write_text("{}")
+    conn.execute(
+        "INSERT INTO copies (photo_id, negative) VALUES ('pm:a', 'pm:b'), ('pm:b', 'pm:b')"
+    )
+
+    rows = placements.publishable(
+        conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True, situated={"pm:a"}
+    )
+
+    assert [r["photo_id"] for r in rows] == ["pm:a"]
+
+
 def test_a_photo_starts_at_the_panorama_most_like_it_when_one_was_found(tmp_path):
     from flaneur import pilot
 

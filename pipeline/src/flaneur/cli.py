@@ -261,7 +261,8 @@ def _walk(conn, places: dict[str, dict] | None = None) -> list[export.WalkPhoto]
     """The walk's photos where each is best known now: the placing page (`places`, else read),
     the review, a match confirmed or a print said yes to (see _pins), the caption."""
     places = _placing_answers()[0] if places is None else places
-    return export.photos(conn, paths.PILOT, paths.REVIEWS, _pins(), places)
+    matched = {i for i, m in read_json(paths.MATCHES).items() if m.get("x") is not None}
+    return export.photos(conn, paths.PILOT, paths.REVIEWS, _pins(), places, matched)
 
 
 def _pins() -> dict[str, dict]:
