@@ -204,6 +204,8 @@ body {
 
 #notice summary { cursor: pointer; color: var(--sepia); font-style: italic; }
 #caption { font-size: 15px; color: var(--albumen); }
+.place-note { font-size: 14px; font-style: italic; color: var(--sepia); }
+.place-note:empty { display: none; }
 #credit { font-size: 14px; color: var(--sepia); }
 #credit a { color: inherit; }
 
@@ -420,6 +422,7 @@ body {
 #print-img { display: block; width: 100%; height: auto; max-height: 38vh; object-fit: contain; background: var(--mount); }
 #print-when { margin: 0 40px 0 0; font-family: var(--plate); font-size: 40px; font-weight: 500; line-height: 1; font-variant-numeric: lining-nums; }
 #print-title { margin: 6px 0 16px; font-size: 16px; line-height: 1.45; }
+#print-place { margin: -8px 0 16px; }
 
 /* The À propos page, over the plan. */
 #about-site {
