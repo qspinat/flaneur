@@ -936,7 +936,7 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
     }.items():
         monkeypatch.setattr(cli, name, value)
     monkeypatch.setattr(cli.db, "connect", lambda path: SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(cli.export, "photos", lambda *args: photos)
+    monkeypatch.setattr(cli.export, "photos", lambda *args, **_: photos)
     nothing = lambda *a, **k: None  # noqa: E731
     no_store = SimpleNamespace(
         features=nothing, save_observed=nothing, save_points=nothing, stood=nothing
@@ -1076,7 +1076,7 @@ def _alone(tmp_path, monkeypatch, before: dict) -> list[str]:
     tried, in order."""
     tries = []
     _match_world(tmp_path, monkeypatch, {"pm:1": dict(before)}, lambda m: tries.append(m))
-    monkeypatch.setattr(cli.export, "photos", lambda *args: [SimpleNamespace(id="pm:1")])
+    monkeypatch.setattr(cli.export, "photos", lambda *args, **_: [SimpleNamespace(id="pm:1")])
     return tries
 
 
@@ -3482,7 +3482,7 @@ def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:
     monkeypatch.setattr(
         cli.proposals, "References", lambda *a: SimpleNamespace(missing=set(), boxes={})
     )
-    monkeypatch.setattr(cli.export, "photos", lambda *a: walk)
+    monkeypatch.setattr(cli.export, "photos", lambda *a, **_: walk)
     monkeypatch.setattr(cli, "_exported", lambda photo_id: paths.REFERENCES)  # there
     monkeypatch.setattr(cli, "_image", lambda photo_id: "image")
     monkeypatch.setattr(cli.cv2, "imread", lambda path: None)
