@@ -2,6 +2,7 @@
 CC BY-SA for OpenStreetMap France), used to see what an old photo's street looks like now."""
 
 import re
+import time
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -13,6 +14,8 @@ from shapely.geometry.base import BaseGeometry
 from flaneur.gazetteer import long_axis, to_degrees, to_metres
 
 SEARCH_URL = "https://api.panoramax.xyz/api/search"
+WAITS_S = (5, 10, 20, 40, 80)  # between tries of a search refused as one too many
+MOST_WAIT_S = 120
 # A picture counts as "on the street" when taken within this distance of its footprint.
 ON_STREET_M = 8
 
@@ -80,8 +83,15 @@ def _parse(feature: dict) -> Picture:
 
 def search(client: httpx.Client, bounds: tuple[float, ...], limit: int) -> list[Picture]:
     """Pictures inside a box in degrees (lon_min, lat_min, lon_max, lat_max), at most
-    `limit`: the search gives no next page."""
-    response = client.get(SEARCH_URL, params={"bbox": ",".join(map(str, bounds)), "limit": limit})
+    `limit`: the search gives no next page. Told it asks too often (429), it waits as long as
+    asked, else twice longer each time."""
+    params = {"bbox": ",".join(map(str, bounds)), "limit": limit}
+    for wait in (*WAITS_S, None):
+        response = client.get(SEARCH_URL, params=params)
+        if response.status_code != httpx.codes.TOO_MANY_REQUESTS or wait is None:
+            break
+        asked = response.headers.get("retry-after", "")
+        time.sleep(min(int(asked), MOST_WAIT_S) if asked.isdigit() else wait)
     response.raise_for_status()
     return [_parse(f) for f in response.json()["features"]]
 

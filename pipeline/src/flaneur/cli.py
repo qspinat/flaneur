@@ -349,6 +349,8 @@ def find_panoramas(margin_m: float = 50) -> None:
     with closing(db.connect(paths.DB_PATH)) as conn:
         with httpx.Client(timeout=60) as client:
             found, full = panoramas.harvest(client, placements.area(conn, margin_m))
+        # one known keeps its place as recorded: photos were matched, and confirmed, against it
+        found = list({p.id: p for p in [*found, *panoramas.load(conn)]}.values())
         panoramas.save(conn, found)
     s = panoramas.summary(found)
     typer.echo(
