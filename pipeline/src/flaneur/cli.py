@@ -261,7 +261,10 @@ def _walk(conn, places: dict[str, dict] | None = None) -> list[export.WalkPhoto]
     """The walk's photos where each is best known now: the placing page (`places`, else read),
     the review, a match confirmed or a print said yes to (see _pins), the caption."""
     places = _placing_answers()[0] if places is None else places
-    return export.photos(conn, paths.PILOT, paths.REVIEWS, _pins(), places, _cameras_found())
+    likely = {i for i, s in read_json(paths.STARTS).items() if s["likeness"] >= starts.LIKELY}
+    return export.photos(
+        conn, paths.PILOT, paths.REVIEWS, _pins(), places, _cameras_found(), likely
+    )
 
 
 def _cameras_found() -> set[str]:
@@ -337,7 +340,8 @@ def export_walk(images: bool = True) -> None:
             if (now := _placed_on(answering)) != placed_on:
                 export.mark_3d(walk, paths.WEB_DATA, now, no_3d)
                 write_json(paths.WEB_DATA / "walk.json", {"photos": [p.for_site() for p in walk]})
-            seeds = [me for me in every if me.seeded]  # for matching only, kept apart
+            # for matching only, kept apart
+            seeds = [me for me in every if me.seeded and not me.approximate]
             kept = export.write_seeds(seeds, client, paths.RAW / "images", paths.SEEDED)
         typer.echo(f"{kept} images d'amorces gardées à part ({paths.SEEDED})")
         typer.echo(f"écrit dans {paths.WEB_DATA}")

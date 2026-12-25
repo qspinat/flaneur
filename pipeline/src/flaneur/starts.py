@@ -36,6 +36,11 @@ AROUND_M = 60.0  # how far from a point (a door, a corner, the museum's position
 BESIDE_M = 40.0  # how far from the footprint of a street, when only the street is known
 
 
+# Likely enough to show the photo there, as approximate. Of 100 around Odéon looked at: at this
+# likeness or more, 20 of 34 surely there and 1 no street view; under it, 7 of 66 and 22.
+LIKELY = 0.2
+
+
 class Start(NamedTuple):
     """The panorama most like a photo: its place in `panoramas` as given, which way it looks
     most like it (degrees), and how much (the cosine of their descriptors)."""
