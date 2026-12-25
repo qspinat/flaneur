@@ -4,11 +4,13 @@ next ones."""
 import sqlite3
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from itertools import product
+from itertools import chain, product
+from math import floor
 
 import httpx
 import numpy as np
 from shapely import STRtree
+from shapely.geometry import Point
 from shapely.geometry.base import BaseGeometry
 
 from flaneur import db, panoramax
@@ -17,7 +19,8 @@ from flaneur.panoramax import Picture
 
 TILE_DEG = 0.0007  # about 50 × 75 m: under the search's limit of 1000 pictures in Paris
 TILE_LIMIT = 1000
-TILES_AT_ONCE = 6
+APART_M = 2.0  # a panorama found nearer than this to one kept shows nothing new (see joined)
+TILES_AT_ONCE = 2  # more, over a wide area, and Panoramax refuses (429)
 LINK_M = (2, 15)
 SECTOR_DEG = 45
 DOUBTFUL_DEG = 30
@@ -40,6 +43,29 @@ def harvest(client: httpx.Client, area: BaseGeometry) -> tuple[list[Picture], in
         answers = list(pool.map(lambda t: panoramax.search(client, t, TILE_LIMIT), tiles))
     found = {p.id: p for a in answers for p in a if p.panoramic and p.point.within(area)}
     return list(found.values()), sum(len(a) >= TILE_LIMIT for a in answers)
+
+
+def joined(known: list[Picture], found: list[Picture]) -> list[Picture]:
+    """The panoramas `known`, as recorded (photos were matched, and confirmed, against them),
+    and those `found` since that stand APART_M from every one kept: a street driven through
+    again and again would else be worked, and shown, as many times (0.9 m apart at the median
+    around Odéon, 2.4 m in the first two areas)."""
+    cells: dict[tuple[int, int], list[Point]] = {}
+
+    def cell(at: Point) -> tuple[int, int]:
+        return floor(at.x / APART_M), floor(at.y / APART_M)
+
+    for p in known:
+        cells.setdefault(cell(p.point), []).append(p.point)
+    kept, ids = list(known), {p.id for p in known}
+    for p in sorted(found, key=lambda p: (p.sequence, p.rank)):  # a drive, whole before the next
+        x, y = cell(p.point)
+        around = (cells.get((x + i, y + j), ()) for i, j in product((-1, 0, 1), repeat=2))
+        if p.id in ids or any(p.point.distance(at) < APART_M for at in chain(*around)):
+            continue
+        cells.setdefault((x, y), []).append(p.point)
+        kept.append(p)
+    return kept
 
 
 def travel_bearing(pictures: list[Picture]) -> dict[str, float]:

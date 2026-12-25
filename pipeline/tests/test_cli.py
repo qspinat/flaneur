@@ -936,7 +936,7 @@ def _match_world(tmp_path, monkeypatch, previous: dict, places) -> None:
     }.items():
         monkeypatch.setattr(cli, name, value)
     monkeypatch.setattr(cli.db, "connect", lambda path: SimpleNamespace(close=lambda: None))
-    monkeypatch.setattr(cli.export, "photos", lambda *args: photos)
+    monkeypatch.setattr(cli.export, "photos", lambda *args, **_: photos)
     nothing = lambda *a, **k: None  # noqa: E731
     no_store = SimpleNamespace(
         features=nothing, save_observed=nothing, save_points=nothing, stood=nothing
@@ -1076,7 +1076,7 @@ def _alone(tmp_path, monkeypatch, before: dict) -> list[str]:
     tried, in order."""
     tries = []
     _match_world(tmp_path, monkeypatch, {"pm:1": dict(before)}, lambda m: tries.append(m))
-    monkeypatch.setattr(cli.export, "photos", lambda *args: [SimpleNamespace(id="pm:1")])
+    monkeypatch.setattr(cli.export, "photos", lambda *args, **_: [SimpleNamespace(id="pm:1")])
     return tries
 
 
@@ -1521,7 +1521,16 @@ def test_a_photo_in_an_area_no_check_passes_is_matched_with_every_matcher(tmp_pa
     assert (kept["matcher"], kept["tried"]) == ("disk", ["lomag", "disk"])
 
 
-def test_match_writes_the_areas_checked(tmp_path, monkeypatch):
+@pytest.fixture
+def two_areas(monkeypatch):
+    """Two areas, whatever others are walked now."""
+    from flaneur import pilot
+
+    kept = {name: pilot.AREAS[name] for name in ("saint-severin", "cite")}
+    monkeypatch.setattr(pilot, "AREAS", kept)
+
+
+def test_match_writes_the_areas_checked(tmp_path, monkeypatch, two_areas):
     _match_world(tmp_path, monkeypatch, {}, lambda matcher: None)
     check = {"cite": {"passed": True, "setup": cli._check_setup("disk", "cite", [])}}
     (tmp_path / "match_check.json").write_text(json.dumps(check))  # DISK's, in the Cité only
@@ -1532,7 +1541,9 @@ def test_match_writes_the_areas_checked(tmp_path, monkeypatch):
     assert written == {"saint-severin": [], "cite": ["disk"]}
 
 
-def test_match_check_stale_only_checks_the_areas_whose_setup_changed(tmp_path, monkeypatch):
+def test_match_check_stale_only_checks_the_areas_whose_setup_changed(
+    tmp_path, monkeypatch, two_areas
+):
     checked = []
     heights = SimpleNamespace(streets=None, origin_z=0.0)
     monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "check.json")
@@ -1559,7 +1570,9 @@ def test_match_check_stale_only_checks_the_areas_whose_setup_changed(tmp_path, m
     }  # what the list says of each area follows the check
 
 
-def test_match_check_stale_loads_no_matcher_when_every_check_is_current(tmp_path, monkeypatch):
+def test_match_check_stale_loads_no_matcher_when_every_check_is_current(
+    tmp_path, monkeypatch, two_areas
+):
     heights = SimpleNamespace(streets=None, origin_z=0.0)
 
     def no_matcher(matcher="disk"):
@@ -2444,7 +2457,7 @@ def test_the_export_checks_a_hand_placement_against_the_image_it_writes(monkeypa
 
 
 def test_the_areas_message_tells_a_check_not_made_from_one_that_failed(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, two_areas
 ):
     monkeypatch.setattr(paths, "MATCH_CHECK", tmp_path / "check.json")
     monkeypatch.setattr(cli, "_check_setup", lambda matcher, area, near_by: "now")
@@ -3469,7 +3482,7 @@ def _stale_landmarks(monkeypatch, n: int) -> tuple[list, list]:
     monkeypatch.setattr(
         cli.proposals, "References", lambda *a: SimpleNamespace(missing=set(), boxes={})
     )
-    monkeypatch.setattr(cli.export, "photos", lambda *a: walk)
+    monkeypatch.setattr(cli.export, "photos", lambda *a, **_: walk)
     monkeypatch.setattr(cli, "_exported", lambda photo_id: paths.REFERENCES)  # there
     monkeypatch.setattr(cli, "_image", lambda photo_id: "image")
     monkeypatch.setattr(cli.cv2, "imread", lambda path: None)

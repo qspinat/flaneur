@@ -411,6 +411,22 @@ def test_a_seed_is_matched_but_not_shown_until_its_camera_is_confirmed(tmp_path)
     assert then["pm:1"] == (2.347, 100)  # until its camera is confirmed
 
 
+def test_a_seed_likely_where_it_starts_is_shown_as_approximate_with_no_other_date(tmp_path):
+    conn = two_photos(tmp_path)
+    conn.execute("UPDATE placements SET confidence = 'seed' WHERE photo_id = 'pm:1'")
+    pilot_dir, reviews = tmp_path / "pilot", tmp_path / "reviews.jsonl"
+    seen = export.photos(conn, pilot_dir, reviews, likely={"pm:1", "pm:2"})
+
+    shown = {me.id: me for me in export.build(conn, pilot_dir, seen)}
+
+    assert {i: me.for_site()["approximate"] for i, me in shown.items()} == {
+        "pm:1": True,
+        "pm:2": False,  # someone placed it
+    }
+    assert shown["pm:1"].today is None
+    assert not shown["pm:1"].eras and not shown["pm:2"].eras
+
+
 def test_seeds_images_are_written_again_each_time_and_others_removed(tmp_path):
     from PIL import Image
 

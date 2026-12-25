@@ -36,6 +36,7 @@ export interface Photo extends Framed {
   eras: string[]; // the same view at other dates, one per date, oldest first
   in_3d: boolean; // shown in the 3D walk (placed in its panorama)
   no_3d: boolean; // no panorama sees it: no 3D walk from it
+  approximate?: boolean; // shown about where it was taken (not in an older export)
   flipped?: boolean; // the print turned the right way round: shown mirrored (not in an older export)
   aspect: number | null; // height over width (null in an older export)
 }
@@ -137,6 +138,11 @@ export function yearsLabel([start, end]: [number | null, number | null]): string
 /** A photo's date as shown under it: its years, or that they are not known. */
 export function whenLabel(years: [number | null, number | null]): string {
   return yearsLabel(years) || 'Date inconnue';
+}
+
+/** What is said of a photo whose place is only about right; '' for the others. */
+export function placeNote(photo: { approximate?: boolean }): string {
+  return photo.approximate ? "Lieu approximatif : l'endroit exact reste à trouver." : '';
 }
 
 /** "40 m", "1,2 km". */

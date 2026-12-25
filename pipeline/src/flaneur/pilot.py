@@ -43,10 +43,12 @@ def _square(lon: float, lat: float) -> Polygon:
 
 # The areas walked, each a square around the densest point measured in it: Saint-Séverin (the
 # pilot, 5e), then the Île de la Cité (4e, 11/11: next to the pilot by the Petit-Pont, with 195
-# Albert-Kahn photos whose camera position is known).
+# Albert-Kahn photos whose camera position is known), then Odéon and Saint-André-des-Arts (6e,
+# 24/12: the first of all Paris, touching the pilot on its west; 377 photos located).
 AREAS = {
     "saint-severin": _square(2.3459, 48.8518),
     "cite": _square(2.35251, 48.85467),
+    "odeon": _square(2.33908, 48.8518),
 }
 AREA = unary_union(list(AREAS.values()))
 # A street belongs to the pilot when at least this share of its footprint is inside.
@@ -109,10 +111,18 @@ Tile = tuple[Image.Image, dict]
 DOWNLOADS_AT_ONCE = 8
 
 
-def get_image(client: httpx.Client, url: str) -> Image.Image:
+# The museum's largest scans pass Pillow's guess of a malicious file (one of 209 million pixels).
+Image.MAX_IMAGE_PIXELS = 300_000_000  # refused from twice this
+
+
+def get_image(client: httpx.Client, url: str, side: int | None = None) -> Image.Image:
+    """The image at `url`; with `side`, a JPEG decoded no larger than needed for that side."""
     response = client.get(url)
     response.raise_for_status()
-    return Image.open(io.BytesIO(response.content)).convert("RGB")
+    image = Image.open(io.BytesIO(response.content))
+    if side is not None:
+        image.draft("RGB", (2 * side, 2 * side))
+    return image.convert("RGB")
 
 
 def save_image(image: Image.Image, path: Path, quality: int) -> None:
@@ -138,7 +148,7 @@ def _save_photo(client: httpx.Client, url: str, path: Path) -> None:
     """The archive photo, at most MAX_SIDE pixels."""
     if path.exists():
         return
-    image = get_image(client, url)
+    image = get_image(client, url, MAX_SIDE)
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     save_image(image, path, quality=85)
 

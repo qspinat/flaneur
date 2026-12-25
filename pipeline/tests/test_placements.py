@@ -295,3 +295,58 @@ def test_a_negative_is_shown_by_the_print_a_person_placed_rather_than_one_only_s
     rows = placements.publishable(conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True)
 
     assert [r["photo_id"] for r in rows] == ["pm:b"]
+
+
+def test_a_negative_is_shown_by_the_print_whose_camera_is_known_even_if_only_seeded(tmp_path):
+    from flaneur import dedup
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    for photo_id, confidence in (("pm:a", "seed"), ("pm:b", "high")):
+        conn.execute(
+            "INSERT INTO photos (id, source, source_id, license, credit, raw) "
+            f"VALUES ('{photo_id}', 'pm', '{photo_id}', 'CC0', 'x', '{{}}')"
+        )
+        conn.execute(
+            "INSERT INTO placements (photo_id, is_street_view, lon, lat, confidence) "
+            f"VALUES ('{photo_id}', 1, 2.35, 48.85, '{confidence}')"
+        )
+        folder = tmp_path / "pilot" / "photos" / photo_id.replace(":", "_")
+        folder.mkdir(parents=True)
+        (folder / "info.json").write_text("{}")
+    conn.execute(
+        "INSERT INTO copies (photo_id, negative) VALUES ('pm:a', 'pm:b'), ('pm:b', 'pm:b')"
+    )
+
+    rows = placements.publishable(
+        conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True, situated={"pm:a"}
+    )
+
+    assert [r["photo_id"] for r in rows] == ["pm:a"]
+
+
+def test_a_photo_starts_at_the_panorama_most_like_it_when_one_was_found(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    _photo(conn, tmp_path / "pilot", "pm:door", door=pilot.AREAS["cite"].centroid)
+    found = {"pm:door": {"lon": 2.3521, "lat": 48.8549, "heading": 135.0}}
+
+    (seed,) = placements.seeds(conn, tmp_path / "pilot", pilot.AREA, found=found)
+
+    assert (seed["lon"], seed["lat"], seed["heading"]) == (2.3521, 48.8549, 135.0)
+    assert seed["confidence"] == placements.SEED
+
+
+def test_a_photo_is_looked_for_around_the_museums_position_or_its_door(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    door = pilot.AREAS["cite"].centroid
+    _photo(conn, tmp_path / "pilot", "ak:1", camera=(2.3525, 48.8547))
+    _photo(conn, tmp_path / "pilot", "pm:door", door=door)
+
+    said = placements.said(conn, ["ak:1", "pm:door", "pm:unknown"])
+
+    assert set(said) == {"ak:1", "pm:door"}
+    assert said["ak:1"].contains(to_metres(Point(2.3525, 48.8547)))
+    assert said["pm:door"].centroid.distance(door) < 0.5
