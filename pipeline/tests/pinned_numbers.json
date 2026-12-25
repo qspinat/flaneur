@@ -466,6 +466,7 @@
   "UPRIGHT": "2.0"
  },
  "flaneur.panoramas": {
+  "APART_M": "2.0",
   "DOUBTFUL_DEG": "30",
   "LINK_M": "[2, 15]",
   "PANORAMA_HEIGHT_M": "2.5",

@@ -13,6 +13,7 @@ import threading
 import time
 from collections import Counter, OrderedDict, defaultdict
 from collections.abc import Callable, Collection, Iterable, Iterator, Sequence, Set
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import asdict, fields, replace
 from datetime import date
@@ -343,21 +344,39 @@ def export_walk(images: bool = True) -> None:
     )
 
 
+def _fetch_panoramas(client: httpx.Client, pictures: list[Picture]) -> int:
+    """Downloads the panoramas' pictures not at hand yet; how many could not be (tried again
+    next time: a panorama without its picture is left out of every step)."""
+
+    def one(p: Picture) -> bool:
+        try:
+            pilot.cached_image(client, p.sd_url, paths.PANORAMAS / f"{p.id}.jpg").close()
+        except (httpx.HTTPError, OSError):
+            return False
+        return True
+
+    with ThreadPoolExecutor(pilot.DOWNLOADS_AT_ONCE) as pool:
+        return sum(not done for done in pool.map(one, pictures))
+
+
 @app.command("panoramas")
 def find_panoramas(margin_m: float = 50) -> None:
-    """Récolte les panoramas 360° de Panoramax autour des photos placées (balade en 3D)."""
+    """Récolte les panoramas 360° de Panoramax autour des photos placées (balade en 3D), et
+    leurs images : ceux déjà connus tels quels, les nouveaux à 2 m au moins les uns des autres."""
     with closing(db.connect(paths.DB_PATH)) as conn:
         with httpx.Client(timeout=60) as client:
             found, full = panoramas.harvest(client, placements.area(conn, margin_m))
-        # one known keeps its place as recorded: photos were matched, and confirmed, against it
-        found = list({p.id: p for p in [*found, *panoramas.load(conn)]}.values())
+        found = panoramas.joined(panoramas.load(conn), found)
         panoramas.save(conn, found)
+        with httpx.Client(timeout=120, follow_redirects=True) as client:
+            missing = _fetch_panoramas(client, found)
     s = panoramas.summary(found)
     typer.echo(
         f"{s['panoramas']} panoramas ; cap douteux : {s['doubtful']} "
         f"({s['doubtful'] / max(s['panoramas'], 1):.0%}) ; liens, distance médiane "
         f"{s['median_link_m']:.1f} m"
         + (f" ; {full} cases pleines (panoramas peut-être manquants)" if full else "")
+        + (f" ; {missing} images non téléchargées (relancer)" if missing else "")
     )
 
 
@@ -376,7 +395,7 @@ def find_starts() -> None:
     with closing(db.connect(paths.DB_PATH)) as conn:
         walk = {me.id: me for me in _walk(conn) if me.seeded}
         said = placements.said(conn, walk)
-        pictures = panoramas.load(conn)
+        pictures = _lined_up(panoramas.load(conn))
     kept, tried = read_json(paths.STARTS), read_json(paths.MATCHES)
     todo = [i for i in walk if i not in kept and i not in tried and i in said]
     near_by = _panoramas(pictures, lambda x, y: 0.0)
