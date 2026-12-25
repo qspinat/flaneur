@@ -64,3 +64,14 @@ def test_saved_panoramas_load_back(tmp_path):
     panoramas.save(conn, [here])
 
     assert panoramas.load(conn) == [here]
+
+
+def test_a_street_driven_again_adds_only_what_stands_apart_and_the_known_stay_as_recorded():
+    known = [picture("a", 652000, 6861000), picture("b", 652000.5, 6861000)]  # near: both kept
+    moved = picture("a", 652050, 6861000)  # as the search gives it now
+    again = [picture(f"n{i}", 652001 + i, 6861000.2, "later", i) for i in range(5)]
+
+    kept = panoramas.joined(known, [*again, moved])
+
+    assert [p.id for p in kept] == ["a", "b", "n2", "n4"]
+    assert kept[0] is known[0]
