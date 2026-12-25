@@ -111,10 +111,18 @@ Tile = tuple[Image.Image, dict]
 DOWNLOADS_AT_ONCE = 8
 
 
-def get_image(client: httpx.Client, url: str) -> Image.Image:
+# The museum's largest scans pass Pillow's guess of a malicious file (one of 209 million pixels).
+Image.MAX_IMAGE_PIXELS = 300_000_000  # refused from twice this
+
+
+def get_image(client: httpx.Client, url: str, side: int | None = None) -> Image.Image:
+    """The image at `url`; with `side`, a JPEG decoded no larger than needed for that side."""
     response = client.get(url)
     response.raise_for_status()
-    return Image.open(io.BytesIO(response.content)).convert("RGB")
+    image = Image.open(io.BytesIO(response.content))
+    if side is not None:
+        image.draft("RGB", (2 * side, 2 * side))
+    return image.convert("RGB")
 
 
 def save_image(image: Image.Image, path: Path, quality: int) -> None:
@@ -140,7 +148,7 @@ def _save_photo(client: httpx.Client, url: str, path: Path) -> None:
     """The archive photo, at most MAX_SIDE pixels."""
     if path.exists():
         return
-    image = get_image(client, url)
+    image = get_image(client, url, MAX_SIDE)
     image.thumbnail((MAX_SIDE, MAX_SIDE))
     save_image(image, path, quality=85)
 

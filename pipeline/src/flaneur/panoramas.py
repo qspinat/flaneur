@@ -17,7 +17,7 @@ from flaneur.panoramax import Picture
 
 TILE_DEG = 0.0007  # about 50 × 75 m: under the search's limit of 1000 pictures in Paris
 TILE_LIMIT = 1000
-TILES_AT_ONCE = 6
+TILES_AT_ONCE = 2  # more, over a wide area, and Panoramax refuses (429)
 LINK_M = (2, 15)
 SECTOR_DEG = 45
 DOUBTFUL_DEG = 30
