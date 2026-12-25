@@ -87,11 +87,17 @@ def publishable(
     pilot_dir: Path,
     negatives: dict[str, list[str]],
     seeded: bool = False,
+    situated: Collection[str] = (),
 ) -> list[sqlite3.Row]:
     """The pilot's placed street views that may be published, one per negative (see
     dedup.one_per_negative), with their photo's text and street; those with no matched
     picture of today first (the least certain). Seeds (no one's placement) only when
-    `seeded`: for what matches or exports them, never for what a person decided on."""
+    `seeded`: for what matches or exports them, never for what a person decided on. A print
+    whose camera is known (`situated`) stands for its negative before any other, seeded or not:
+    another would lose its place in 3D."""
+    negatives = {
+        i: sorted(prints, key=lambda j: j not in situated) for i, prints in negatives.items()
+    }
     rows = [
         r
         for r in conn.execute(
@@ -108,7 +114,16 @@ def publishable(
         if (pilot_dir / "photos" / safe_name(r["photo_id"]) / "info.json").exists()
     ]
     # a negative shown by a print a person placed, else (only then) by a seeded one
-    people = dedup.one_per_negative([r for r in rows if r["confidence"] != SEED], negatives)
+    known = {negatives[i][0] for i in situated if i in negatives}  # its negative: by it alone
+    people = dedup.one_per_negative(
+        [
+            r
+            for r in rows
+            if r["confidence"] != SEED
+            and (negatives.get(r["photo_id"], [""])[0] not in known or r["photo_id"] in situated)
+        ],
+        negatives,
+    )
     shown = {negatives.get(r["photo_id"], [r["photo_id"]])[0] for r in people}
     only_seeded = [
         r

@@ -196,6 +196,7 @@ def photos(
     reviews_path: Path,
     situated: dict[str, dict] | None = None,
     placed: dict[str, dict] | None = None,
+    matched: Collection[str] = (),
 ) -> list[WalkPhoto]:
     """The walk's photos, with the last decision of the review applied: a photo judged not a
     street view is left out, a confirmed or fixed one takes the reviewed place and direction;
@@ -204,12 +205,14 @@ def photos(
     set on the placing page (`placed`: lon, lat, heading, at, by print; on any print of the
     negative) wins over a review made before it. A place `situated` only approached (`approx`:
     a print's panorama, the photographer elsewhere) says so; today's picture is chosen as for
-    any camera found (not a place set by hand)."""
+    any camera found (not a place set by hand). A print among these, or whose camera was found
+    (`matched`), stands for its negative."""
     situated, placed = situated or {}, placed or {}
     negatives = dedup.negatives(conn)
     decisions = review.decisions_by_photo(reviews_path, negatives)
     walk = []
-    for r in placements.publishable(conn, pilot_dir, negatives, seeded=True):
+    known = {*situated, *placed, *matched}
+    for r in placements.publishable(conn, pilot_dir, negatives, seeded=True, situated=known):
         info = json.loads(
             (pilot_dir / "photos" / safe_name(r["photo_id"]) / "info.json").read_text()
         )
