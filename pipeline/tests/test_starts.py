@@ -22,10 +22,6 @@ def test_the_start_is_the_panorama_most_like_the_photo_and_the_way_it_looks_ther
     assert abs(start.likeness - 0.8) < 1e-3
 
 
-def test_no_panorama_there_no_start():
-    assert starts.most_alike(np.ones(4, np.float32), []) is None
-
-
 def test_a_photo_is_looked_for_around_its_point_else_along_its_street():
     street = box(0, 0, 500, 10)
     xs, ys = np.array([250.0, 0.0, 480.0, 250.0]), np.array([5.0, 0.0, 45.0, 300.0])

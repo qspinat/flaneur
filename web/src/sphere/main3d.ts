@@ -10,7 +10,7 @@ import {
   FIRST_YEAR,
   LAST_YEAR,
   density,
-  distanceLabel,
+  takenLabel,
   fitting,
   format3d,
   hashOf,
@@ -305,9 +305,10 @@ class Walk3d {
         year.insertAdjacentHTML('afterbegin', WEDGE);
         (year.firstElementChild as SVGElement).style.setProperty('--heading', `${photo.heading}deg`);
       }
-      const far = Object.assign(document.createElement('span'), { className: 'here-far', textContent: photo.approximate ? 'vers ici' : Math.round(metres) ? distanceLabel(metres) : 'ici' });
+      const taken = takenLabel(photo, metres);
+      const far = Object.assign(document.createElement('span'), { className: 'here-far', textContent: taken.replace('à ', '') });
       b.append(frame, year, far);
-      b.setAttribute('aria-label', `${photo.title}, ${whenLabel(photo.years)}, prise ${photo.approximate ? 'vers ici' : Math.round(metres) ? `à ${distanceLabel(metres)}` : 'ici'} : la voir`);
+      b.setAttribute('aria-label', `${photo.title}, ${whenLabel(photo.years)}, prise ${taken} : la voir`);
       return [b, photo];
     });
     $('here-prints').replaceChildren(...this.strip.map(([b]) => b));
@@ -331,10 +332,10 @@ class Walk3d {
     clipToPlate(img, photo);
     $('here-when').textContent = whenLabel(photo.years);
     $('here-title').textContent = photo.title;
-    const where = Math.round(metres) ? `Prise à ${distanceLabel(metres)} d'ici` : 'Prise ici';
+    const taken = `${takenLabel(photo, metres)}${Math.round(metres) ? " d'ici" : ''}`;
     $('here-where').textContent = photo.approximate
-      ? "Prise près d'ici : l'endroit exact reste à trouver."
-      : `${where}${photo.heading != null ? ', dans la direction où vous regardez' : ''}.`;
+      ? "Prise vers ici : l'endroit exact reste à trouver."
+      : `Prise ${taken}${photo.heading != null ? ', dans la direction où vous regardez' : ''}.`;
     $('here-credit').textContent = `${photo.photographer}. ${photo.credit}.`;
     $<HTMLAnchorElement>('here-enter').href = `./${hashOf(photo.id)}`;
     const in3d = $<HTMLAnchorElement>('here-3d');

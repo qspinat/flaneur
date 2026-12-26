@@ -139,25 +139,20 @@ def fixes(found: dict[str, SetRight], applied: Applied) -> dict[str, tuple[float
 
 
 def kept(
-    before: dict[str, dict],
+    before: dict[str, tuple[SetRight, tuple]],
     found: dict[str, SetRight],
     still: Collection[str],
     where: dict[str, tuple],
 ) -> dict[str, SetRight]:
-    """What was set right `before` (as saved: see save) stays so; what is `found` now is for the
+    """What was set right `before` (see load) stays so; what is `found` now is for the
     others, but those to leave as they were even if not set right (`still`: the agreement was
     solved with them, or the user answered on them); and for those standing elsewhere since
     (`where`). An area added beside gives old panoramas new neighbours: a few set right
     otherwise would undo the agreement of all, and every photo confirmed against them."""
-    set_right = {
-        i: SetRight(b["turn"], b["shift"] and tuple(b["shift"]), b["hops"], b["references"])
-        for i, b in before.items()
-        if i in where and poses.stands(b["placed"], where[i])
+    holds = {
+        i: f for i, (f, placed) in before.items() if i in where and poses.stands(placed, where[i])
     }
-    moved = {i for i in before if i in where and i not in set_right}
-    return set_right | {
-        i: f for i, f in found.items() if i in moved or i not in {*set_right, *still}
-    }
+    return {i: f for i, f in found.items() if i in before or i not in still} | holds
 
 
 def save(path: Path, found: dict[str, SetRight], where: dict[str, tuple]) -> None:

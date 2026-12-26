@@ -145,6 +145,12 @@ export function placeNote(photo: { approximate?: boolean }): string {
   return photo.approximate ? "Lieu approximatif : l'endroit exact reste à trouver." : '';
 }
 
+/** Where a photo was taken, from here: "vers ici", "ici", "à 40 m". */
+export function takenLabel(photo: { approximate?: boolean }, metres: number): string {
+  if (photo.approximate) return 'vers ici';
+  return Math.round(metres) ? `à ${distanceLabel(metres)}` : 'ici';
+}
+
 /** "40 m", "1,2 km". */
 export function distanceLabel(metres: number): string {
   if (metres < 1000) return `${Math.round(metres)} m`;

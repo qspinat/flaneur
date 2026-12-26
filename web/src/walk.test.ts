@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   placeNote,
+  takenLabel,
   arrondissementLabel,
   door3d,
   mapHash,
@@ -206,5 +207,13 @@ describe('a photo shown about where it was taken', () => {
     expect(placeNote({ approximate: true })).toBe("Lieu approximatif : l'endroit exact reste à trouver.");
     expect(placeNote({ approximate: false })).toBe('');
     expect(placeNote({})).toBe(''); // an older export
+  });
+});
+
+describe('where a photo was taken, from here', () => {
+  it('is how far, unless here or only about', () => {
+    expect(takenLabel({}, 12.4)).toBe('à 12 m');
+    expect(takenLabel({}, 0.3)).toBe('ici');
+    expect(takenLabel({ approximate: true }, 12.4)).toBe('vers ici');
   });
 });

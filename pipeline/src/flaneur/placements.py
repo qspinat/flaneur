@@ -157,7 +157,6 @@ def seeds(
     ]
     found = found or {}
     unplaced = [i for i in unplaced if i not in placed]  # `placed`: given its negative's
-    where = said(conn, [i for i in unplaced if i in found])
     started = []
     for r in conn.execute(
         "SELECT p.id, p.camera_lon, p.camera_lat, l.point, s.geometry, g.kind "
@@ -169,7 +168,7 @@ def seeds(
         if r["kind"] in read.NOT_A_STREET_VIEW:
             continue
         alike = found.get(r["id"])
-        if alike and alike["within"] != starts.mark(where.get(r["id"])):
+        if alike and alike["within"] != starts.mark(_searched(r)):
             alike = None  # found where its caption put it before: to look for again
         if alike:
             lon, lat = alike["lon"], alike["lat"]
@@ -196,9 +195,18 @@ def seeds(
     return started
 
 
+def _searched(r: sqlite3.Row) -> BaseGeometry | None:
+    """Where to look for a photo (see starts.searched): around the museum's camera position,
+    else the point its caption names, else along its street."""
+    if r["camera_lon"] is not None:
+        point = to_metres(Point(r["camera_lon"], r["camera_lat"]))
+    else:
+        point = from_geojson(r["point"]) if r["point"] else None
+    return starts.searched(point, from_geojson(r["geometry"]) if r["geometry"] else None)
+
+
 def said(conn: sqlite3.Connection, ids: Collection[str]) -> dict[str, BaseGeometry]:
-    """Where to look for each photo (Lambert-93; see starts.searched): around the museum's
-    camera position or the point its caption names, else along its street."""
+    """Where to look for each photo (Lambert-93; see _searched), those with somewhere to."""
     found = {}
     for r in conn.execute(
         "SELECT p.id, p.camera_lon, p.camera_lat, l.point, s.geometry FROM photos p "
@@ -206,13 +214,7 @@ def said(conn: sqlite3.Connection, ids: Collection[str]) -> dict[str, BaseGeomet
         "WHERE p.id IN (SELECT value FROM json_each(?))",
         [json.dumps(list(ids))],
     ):
-        if r["camera_lon"] is not None:
-            point = to_metres(Point(r["camera_lon"], r["camera_lat"]))
-        else:
-            point = from_geojson(r["point"]) if r["point"] else None
-        street = from_geojson(r["geometry"]) if r["geometry"] else None
-        where = starts.searched(point, street)
-        if where is not None:
+        if (where := _searched(r)) is not None:
             found[r["id"]] = where
     return found
 

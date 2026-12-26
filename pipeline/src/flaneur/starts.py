@@ -107,10 +107,8 @@ def inside(where: BaseGeometry, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
     return np.flatnonzero(shapely.contains_xy(where, xs, ys))
 
 
-def most_alike(photo: np.ndarray, panoramas: Sequence[np.ndarray]) -> Start | None:
+def most_alike(photo: np.ndarray, panoramas: Sequence[np.ndarray]) -> Start:
     """The panorama (each: a descriptor a heading) most like a photo's descriptor."""
-    if not len(panoramas):
-        return None
     alike = np.stack(panoramas).astype(np.float32) @ photo.astype(np.float32)
     n, facing = np.unravel_index(int(alike.argmax()), alike.shape)
     return Start(int(n), float(HEADINGS[facing]), float(alike[n, facing]))

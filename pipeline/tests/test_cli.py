@@ -3553,3 +3553,16 @@ def test_where_panoramas_are_few_the_nearest_are_all_compared():
     few = [_panorama(n, 3.0 * n) for n in range(cli.MATCH_PANORAMAS)]
 
     assert cli._compared_with(few, (0.0, 0.0)) == few
+
+
+def test_a_yes_ranks_a_print_first_only_while_its_camera_is_kept(tmp_path, monkeypatch):
+    for name in ("MATCHES", "CHAINS", "PROPOSED_CAMERAS", "ANCHORS", "PRINT_ANSWERS", "PLACINGS"):
+        monkeypatch.setattr(paths, name, tmp_path / name)
+    monkeypatch.setattr(paths, "REVIEWS", tmp_path / "reviews")
+    paths.MATCHES.write_text(json.dumps({"found": {"x": 1.0}, "yes": {"x": 1.0}, "no": {"x": 1.0}}))
+    paths.CHAINS.write_text(json.dumps({"photos": {"chained": {}}}))
+    said = {"yes": "yes", "chained": "yes", "camera gone": "yes", "no": "no"}
+    rows = [{"photo_id": i, "verdict": v, "inputs": "", "at": "1"} for i, v in said.items()]
+    paths.ANCHORS.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+    assert cli._known_prints() == {"yes": 0, "chained": 0, "found": 2}

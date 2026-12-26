@@ -105,9 +105,8 @@ class WalkPhoto:
     no_3d: bool = (
         False  # no panorama sees it: answered so on the placing page, or none near (far_from_3d)
     )
-    # only a start (placements.SEED): matched, not shown until its camera is confirmed,
-    seeded: bool = False
-    approximate: bool = False  # unless its start is likely enough: shown there, said approximate
+    seeded: bool = False  # only a start (placements.SEED): matched, its camera not confirmed
+    approximate: bool = False  # one likely enough to be shown there (starts.LIKELY)
     pin_approx: bool = False  # its photographer's place only approached (a print's panorama)
     image: str | None = None  # path of the exported image, relative to the data folder
     # each size's width as written, by its side
@@ -120,6 +119,16 @@ class WalkPhoto:
     today: Today | None = None
     links: dict[str, Link | None] = field(default_factory=dict)
     eras: list[str] = field(default_factory=list)
+
+    @property
+    def shown(self) -> bool:
+        """On the site: not a start only, or one likely enough."""
+        return not self.seeded or self.approximate
+
+    @property
+    def heading_seen(self) -> float | None:
+        """The way it looked, unless only guessed (a start's): then every view is to try."""
+        return None if self.seeded else self.heading
 
     def for_site(self) -> dict:
         """What the site reads (walk.json)."""
@@ -355,7 +364,7 @@ def build(
     """The walk (its photos where each is best known: see photos), linked, each photo with its
     view of today chosen (images not yet written); a seed not confirmed is left out, unless
     shown as approximate: then with no view of today, nor other dates of the same view."""
-    walk = [me for me in walk if not me.seeded or me.approximate]
+    walk = [me for me in walk if me.shown]
     link(walk)
     tiles = _tiles(pilot_dir)
     matched = dict(conn.execute("SELECT photo_id, match_panoramax_id FROM placements"))

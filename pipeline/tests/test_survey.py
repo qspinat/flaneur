@@ -135,14 +135,8 @@ def test_what_was_set_right_is_read_back_with_where_each_stood(tmp_path):
 def test_an_area_added_beside_leaves_what_was_set_right_and_what_was_not():
     here = {"set": (0.0, 0.0, 90.0), "not": (5.0, 0.0, 90.0), "moved": (9.0, 0.0, 90.0)}
     before = {
-        "set": {
-            "turn": 3.0,
-            "shift": [1.0, 0.0],
-            "hops": 1,
-            "references": 4,
-            "placed": here["set"],
-        },
-        "moved": {"turn": 2.0, "shift": None, "hops": 1, "references": 2, "placed": (0, 0, 90)},
+        "set": (survey.SetRight(3.0, (1.0, 0.0), 1, 4), here["set"]),
+        "moved": (survey.SetRight(2.0, None, 1, 2), (0.0, 0.0, 90.0)),
     }
     now = {i: survey.SetRight(7.0, None, 2, 2) for i in ("not", "moved", "new")}
 

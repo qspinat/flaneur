@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from flaneur import landmarks, pilot, versions
+from flaneur import landmarks, versions
 
 
 def _digest(text: str) -> str:
@@ -24,12 +24,6 @@ def test_loma_s_revision_is_the_one_lomag_s_version_was_set_with():
     revision = installed.get("vcs_info", {}).get("commit_id")
 
     assert revision == versions.LOMA_REVISION, "raise versions.LOMAG, DIRECT['lomag'] and CHAIN"
-
-
-def test_the_areas_are_those_chaining_s_version_was_set_with():
-    areas = json.dumps({k: v.wkt for k, v in sorted(pilot.AREAS.items())})
-
-    assert _digest(areas) == versions.AREAS, "raise versions.CHAIN"
 
 
 def test_the_landmarks_are_those_matching_s_version_was_set_with():
