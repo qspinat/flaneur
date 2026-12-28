@@ -509,9 +509,16 @@ def find_buildings() -> None:
     )
 
 
+# The grid of the street's heights, and the height they are counted from (metres NGF), as they
+# stood for the first three areas (28/12/2026): they followed the area's edge, so that each area
+# added moved every height a little (2 cm at the median) and every wall kept was fitted again.
+GROUND_PHASE = (8.139430827228352, 1.1775954496115446)
+GROUND_FROM = 34.91527242092654
+
+
 def _heights(features: list[dict], area) -> scene.CameraHeights:
-    ground = scene.Ground.from_buildings(features, area)
-    return scene.CameraHeights(ground, float(np.median(ground.heights)))
+    ground = scene.Ground.from_buildings(features, area, phase=GROUND_PHASE)
+    return scene.CameraHeights(ground, GROUND_FROM)
 
 
 def _panoramas(pictures: list[Picture], heights: scene.CameraHeights) -> list[match.Panorama]:
@@ -868,8 +875,8 @@ class _Scenes:
 
     def stamp(self, home: match.Panorama) -> str:
         """What a panorama's walls fitted from the pairs on disk are made from: its neighbours
-        matched with it (see _asked), where each stands from it (its height too: the frame of
-        heights moves as the area grows), BD TOPO's facades the fit starts from, and the
+        matched with it (see _asked), where each stands from it (its height too:
+        buildings added near may move it), BD TOPO's facades the fit starts from, and the
         code."""
         panoramas = [
             (_levelled_name(p), *(round(v, 2) for v in (p.x - home.x, p.y - home.y, p.z - home.z)))
@@ -884,7 +891,7 @@ class _Scenes:
     def _read_or_fit(self, home: match.Panorama, asked: list[match.Panorama]) -> facades.Scene:
         """A panorama's walls fitted from the pairs on disk: as kept if made from what it is
         matched with now (see stamp), else fitted and kept. Heights are kept from the
-        panorama's: the frame of heights moves as the area grows."""
+        panorama's, whatever they are all counted from (GROUND_FROM)."""
         path, stamp = self.kept / f"{_levelled_name(home)}.json", self.stamp(home)
         try:
             row = json.loads(path.read_text())
@@ -1138,7 +1145,8 @@ def _scene_of(near: Sequence[match.Panorama], here: tuple[float, float], version
     """What one photo's match is found from besides the photo itself: the panoramas within
     SCENE_REACH_M of it (`near`: where each stands, faces and leans), its place (`here`: where its
     camera may stand) and matching's `version` (see versions). A panorama added out of their
-    reach, or moved there, leaves it be: photos and areas are added step by step."""
+    reach, or moved there, leaves it be: photos and areas are added step by step. Not how high
+    they stand: buildings added near may move that a little, too little to match again for."""
     seen = [
         (
             p.id,

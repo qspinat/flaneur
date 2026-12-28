@@ -43,3 +43,19 @@ def test_the_ground_comes_out_the_same_in_batches(monkeypatch):
     monkeypatch.setattr("flaneur.scene.MOST_PAIRS", 50)  # a few grid nodes at a time
 
     np.testing.assert_allclose(scene.Ground.from_buildings(features, area, step=5).heights, whole)
+
+
+def test_an_area_added_leaves_the_cameras_heights_where_the_smaller_stood():
+    from flaneur import cli
+
+    def heights(area):  # as fetched: the buildings of each area's own box
+        corners = [(x, y) for x in range(0, 700, 25) for y in range(0, 600, 25)]
+        inside = [(x, y) for x, y in corners if area.contains(Point(x, y))]
+        return cli._heights([feature(x, y, 30 + x / 50 + y / 90) for x, y in inside], area)
+
+    small, wide = heights(box(203.3, 101.7, 497, 398)), heights(box(37.9, 12.2, 671, 588))
+    well_inside = [(320.0, 210.0), (350.5, 251.2), (390.0, 290.0)]
+
+    np.testing.assert_allclose(
+        [small(x, y) for x, y in well_inside], [wide(x, y) for x, y in well_inside]
+    )
