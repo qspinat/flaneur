@@ -30,8 +30,14 @@ class Ground:
 
     @classmethod
     def from_buildings(
-        cls, features: list[dict], area: BaseGeometry, step: float = GROUND_STEP_M
+        cls,
+        features: list[dict],
+        area: BaseGeometry,
+        step: float = GROUND_STEP_M,
+        phase: tuple[float, float] = (0.0, 0.0),
     ) -> "Ground":
+        """The grid over `area`, its nodes whole steps from `phase` wherever the area begins: a
+        wider one has the same nodes, and so the same heights, where the smaller stood."""
         bases = np.array(
             [
                 (
@@ -45,6 +51,9 @@ class Ground:
         if not len(bases):
             raise ValueError("no building with a ground altitude: no street heights")
         x0, y0, x1, y1 = area.bounds
+        x0, y0 = (
+            at + np.floor((v - at) / step) * step for v, at in zip((x0, y0), phase, strict=True)
+        )
         xs, ys = np.arange(x0, x1 + step, step), np.arange(y0, y1 + step, step)
         nodes = np.stack(np.meshgrid(xs, ys), axis=-1).reshape(-1, 2)
 

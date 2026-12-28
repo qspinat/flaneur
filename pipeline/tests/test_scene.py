@@ -43,3 +43,17 @@ def test_the_ground_comes_out_the_same_in_batches(monkeypatch):
     monkeypatch.setattr("flaneur.scene.MOST_PAIRS", 50)  # a few grid nodes at a time
 
     np.testing.assert_allclose(scene.Ground.from_buildings(features, area, step=5).heights, whole)
+
+
+def test_a_wider_area_keeps_the_heights_where_the_smaller_stood():
+    corners = [(x, y) for x in range(0, 500, 25) for y in range(0, 400, 25)]
+    features = [feature(x, y, 30 + x / 50 + y / 90) for x, y in corners]
+    small, wide = box(203.3, 101.7, 297, 198), box(37.9, 12.2, 471, 388)
+    xs, ys = np.array([210.0, 250.5, 290.0]), np.array([110.0, 151.2, 190.0])
+
+    kept, grown = (
+        scene.Ground.from_buildings(features, area, step=10, phase=(8.1, 1.2)).at_many(xs, ys)
+        for area in (small, wide)
+    )
+
+    np.testing.assert_allclose(kept, grown)

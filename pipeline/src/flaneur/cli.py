@@ -509,9 +509,16 @@ def find_buildings() -> None:
     )
 
 
+# The grid of the street's heights, and the height they are counted from (metres NGF), as they
+# stood for the first three areas (28/12/2026): they followed the area's edge, so that each area
+# added moved every height a little (2 cm at the median) and every wall kept was fitted again.
+GROUND_PHASE = (8.139430827228352, 1.1775954496115446)
+GROUND_FROM = 34.91527242092654
+
+
 def _heights(features: list[dict], area) -> scene.CameraHeights:
-    ground = scene.Ground.from_buildings(features, area)
-    return scene.CameraHeights(ground, float(np.median(ground.heights)))
+    ground = scene.Ground.from_buildings(features, area, phase=GROUND_PHASE)
+    return scene.CameraHeights(ground, GROUND_FROM)
 
 
 def _panoramas(pictures: list[Picture], heights: scene.CameraHeights) -> list[match.Panorama]:
