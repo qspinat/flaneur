@@ -26,6 +26,7 @@ from flaneur import (
     db,
     depth,
     facades,
+    fixing,
     match,
     nightly,
     panoramas,
@@ -35,13 +36,14 @@ from flaneur import (
     poses,
     registration,
     segment,
+    settled,
     survey,
     versions,
 )
 from flaneur.cli import app
 from flaneur.gazetteer import to_degrees
 from flaneur.panoramax import Picture
-from flaneur.sources import read_json
+from flaneur.sources import append_row, read_json, write_json
 
 
 def test_help_lists_the_pipeline():
@@ -269,12 +271,15 @@ def test_panoramas_stand_agreed_unless_asked_otherwise(monkeypatch, applied, ask
     assert found == (agreement.corrected(here, np.array(rotation)) if agreed else here)
 
 
-def _agreed(here: Picture, rotation: tuple[float, float, float], heading: float = 40.0) -> None:
+def _agreed(
+    here: Picture,
+    rotation: tuple[float, float, float],
+    heading: float = 40.0,
+    setup: str = versions.AGREEMENT,
+) -> None:
     """`here` corrected by `rotation`, as accorder keeps it, solved with `here` facing so."""
     stood = {here.id: agreement.stance(replace(here, azimuth=heading))}
-    agreement.save(
-        paths.AGREED, agreement.Agreement(versions.AGREEMENT, {here.id: rotation}, stood)
-    )
+    agreement.save(paths.AGREED, agreement.Agreement(setup, {here.id: rotation}, stood))
 
 
 def _said_once(monkeypatch) -> None:
@@ -725,6 +730,112 @@ def test_accorder_run_again_on_the_same_pairs_turns_no_panorama_anew(monkeypatch
     assert again.exit_code == 0, again.output
     assert "aucun panorama ne prend de nouveaux angles" in again.output
     assert "segmenter" not in again.output
+
+
+SOLVED, BEFORE = (0.3, -0.6, 1.0), (0.1, 0.2, 0.3)  # v's turn by its pair; one kept before
+NO_TURN = (0.0, 0.0, 0.0)
+
+
+def _stands(id: str, pictures: list[Picture]) -> tuple:
+    p = next(p for p in cli._levelled(pictures) if p.id == id)
+    return p.lon, p.lat, p.azimuth, p.roll, p.pitch
+
+
+def _accorder(*args: str) -> str:
+    result = CliRunner().invoke(app, ["accorder", *args])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+@pytest.mark.parametrize(
+    ("kept", "args", "turn"),
+    [
+        ({}, [], BEFORE),
+        ({}, ["--force"], SOLVED),
+        ({"setup": "old"}, [], SOLVED),
+        ({"heading": 33.0}, [], SOLVED),  # v faced elsewhere then
+    ],
+)
+def test_accorder_leaves_a_panorama_agreed_before_as_it_stands(monkeypatch, kept, args, turn):
+    pictures, _ = _accorder_world(monkeypatch)
+    v = pictures[1]
+    _agreed(v, BEFORE, **{"heading": v.azimuth, **kept})
+
+    _accorder(*args)
+
+    expected = agreement.corrected(v, np.array(turn))
+    assert _stands("v", pictures)[2:] == pytest.approx(
+        (expected.azimuth, expected.roll, expected.pitch), abs=0.01
+    )
+
+
+REG = registration.Registration("v", (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0), registration.ViewOf(0))
+PRINT = {"made": "m1", "key": ["v", 0.1], "panorama": "v"}
+
+
+def _placed_by_hand(at: Picture) -> None:
+    spot = {"lon": at.lon, "lat": at.lat, "heading": 10.0}
+    placings.record(paths.PLACINGS, "pm:1", "fits", 5.0, **spot, registration=REG)
+
+
+def _print_said(*answers: str) -> None:
+    for answer in answers:
+        confirming.record_print(paths.PRINT_ANSWERS, "pm:1", PRINT, answer, 1.0, "print")
+
+
+def _camera_said(verdict: str) -> None:
+    write_json(paths.REGISTERED, {"pm:1": {"made": "m", "registration": {"panorama": "v"}}})
+    append_row(paths.ANCHORS, {"photo_id": "pm:1", "verdict": verdict, "inputs": "i"})
+
+
+@pytest.mark.parametrize(
+    ("answered", "stays"),
+    [
+        (_placed_by_hand, True),
+        (lambda _: _print_said("yes"), True),
+        (lambda _: _print_said("no"), False),
+        (lambda _: _print_said("yes", "no"), False),  # taken back
+        (lambda _: _camera_said("near"), True),
+        (lambda _: _camera_said("no"), False),
+    ],
+)
+def test_accorder_leaves_a_panorama_the_user_answered_on_as_it_stands(monkeypatch, answered, stays):
+    pictures, _ = _accorder_world(monkeypatch)
+    s, v, _ = pictures
+    _agreed(s, NO_TURN, heading=s.azimuth)  # v came since
+    answered(v)
+
+    _accorder()
+
+    unturned = (v.lon, v.lat, v.azimuth, v.roll, v.pitch)
+    assert (_stands("v", pictures) == unturned) is stays  # to the last digit: its caches' names
+
+
+def test_a_panorama_settled_stands_the_same_whatever_a_step_finds_since(monkeypatch):
+    pictures, _ = _accorder_world(monkeypatch)
+    _accorder()
+    turned = _stands("v", pictures)
+    cli._settle(pictures)
+
+    v = pictures[1]
+    at = fixing.recorded(v.point.x, v.point.y, v.azimuth)
+    write_json(paths.FIXES, {"v": {"fix": [2.0, 1.0, 5.0], "recorded": at}})  # COLMAP's, since
+    agreement.save(paths.AGREED, agreement.Agreement("old", {}, {}))
+
+    assert _stands("v", pictures) == turned
+    assert "v" not in cli._fixed_by_colmap(pictures, read_json(paths.FIXES))  # nor its rank
+    moved = [replace(p, azimuth=60.0) if p.id == "v" else p for p in pictures]  # recorded anew
+    assert _stands("v", moved)[2] == pytest.approx(60.0)  # nothing kept is of that place
+
+
+def test_an_agreement_that_no_longer_holds_settles_nothing(monkeypatch):
+    pictures, _ = _accorder_world(monkeypatch)
+    _agreed(pictures[1], BEFORE, setup="old")  # v read unturned: not to be kept so
+    _placed_by_hand(pictures[1])
+
+    cli._settle(pictures)
+
+    assert settled.load(paths.SETTLED, pictures) == {}
 
 
 def _kept(**more) -> dict:
@@ -2971,6 +3082,21 @@ def surveyed(monkeypatch) -> tuple[list[Picture], object]:
     assert _releve(monkeypatch) == 1
     assert survey.load(paths.SURVEYED).keys() == {"v"}
     return world
+
+
+def test_releve_leaves_a_panorama_agreed_as_it_stands(monkeypatch, surveyed):
+    pictures, pair = surveyed
+    _accorder()
+    stood, row = _stands("v", pictures), survey.load(paths.SURVEYED)["v"]
+    s = pictures[0]
+    at = fixing.recorded(s.point.x, s.point.y, s.azimuth)
+    write_json(paths.FIXES, {"s": {"fix": [1.0, 0.0, 4.0], "recorded": at}})  # its reference's
+    pair.unlink()
+
+    assert _releve(monkeypatch, "--force") == 1
+
+    assert _stands("v", pictures) == stood
+    assert survey.load(paths.SURVEYED)["v"] == row
 
 
 def test_releve_with_nothing_changed_keeps_the_file_as_it_was(monkeypatch, surveyed):

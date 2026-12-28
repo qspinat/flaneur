@@ -47,6 +47,7 @@ WALLS = OVERRIDES / "walls.jsonl"  # today's walls drawn and removed by hand
 TILTS = PILOT / "panorama_tilts.json"  # how each one's camera leaned (level)
 AGREED = PILOT / "panorama_agreed.json"  # each turned to agree with its neighbours
 # (accorder)
+SETTLED = PILOT / "panorama_settled.json"  # those kept as they stand for good (settled)
 PANORAMAS = RAW / "panoramas"  # their pictures
 MATCHES = PILOT / "matches.json"  # old photos situated against today (match)
 # how far each photo got with each matcher, and why not further
