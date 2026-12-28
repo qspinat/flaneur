@@ -9,14 +9,13 @@ within 2° in 98 % of 3,276 tries, the bearing within 1 m in 97 %; through 1 to 
 on its own it agreed with the survey 58 % of the time."""
 
 import math
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import NamedTuple
 
 import numpy as np
 
-from flaneur import poses
 from flaneur.poses import Applied
 from flaneur.sources import read_json, write_json
 
@@ -136,23 +135,6 @@ def fixes(found: dict[str, SetRight], applied: Applied) -> dict[str, tuple[float
         for i, f in found.items()
         if abs(f.turn) > LEAST_TURN_DEG
     }
-
-
-def kept(
-    before: dict[str, tuple[SetRight, tuple]],
-    found: dict[str, SetRight],
-    still: Collection[str],
-    where: dict[str, tuple],
-) -> dict[str, SetRight]:
-    """What was set right `before` (see load) stays so; what is `found` now is for the
-    others, but those to leave as they were even if not set right (`still`: the agreement was
-    solved with them, or the user answered on them); and for those standing elsewhere since
-    (`where`). An area added beside gives old panoramas new neighbours: a few set right
-    otherwise would undo the agreement of all, and every photo confirmed against them."""
-    holds = {
-        i: f for i, (f, placed) in before.items() if i in where and poses.stands(placed, where[i])
-    }
-    return {i: f for i, f in found.items() if i in before or i not in still} | holds
 
 
 def save(path: Path, found: dict[str, SetRight], where: dict[str, tuple]) -> None:

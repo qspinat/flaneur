@@ -78,6 +78,7 @@ from flaneur import (
     review,
     scene,
     segment,
+    settled,
     starts,
     stats,
     stood,
@@ -542,7 +543,7 @@ def _panoramas(pictures: list[Picture], heights: scene.CameraHeights) -> list[ma
 
 
 def _lined_up(
-    pictures: list[Picture], corrected: bool = True, agreed: bool = True
+    pictures: list[Picture], corrected: bool = True, agreed: bool = True, anew: bool = False
 ) -> list[Picture]:
     """The panoramas where they were taken, and levelled (see _levelled), when their tilts
     were measured as tilts are now."""
@@ -550,11 +551,11 @@ def _lined_up(
         raise typer.BadParameter(
             "les inclinaisons des panoramas ont été mesurées autrement : lancer `flaneur level`"
         )
-    return _levelled(pictures, corrected, agreed)
+    return _levelled(pictures, corrected, agreed, anew)
 
 
 def _levelled(
-    pictures: list[Picture], corrected: bool = True, agreed: bool = True
+    pictures: list[Picture], corrected: bool = True, agreed: bool = True, anew: bool = False
 ) -> list[Picture]:
     """The panoramas where they were taken (see _placed), and levelled: those not measured
     leaning as their run's neighbours, else taken as level (see level.borrowed); then,
@@ -564,35 +565,85 @@ def _levelled(
     is said once (their unturned caches are still on disk: `flaneur accorder` agrees them
     again, from their pairs under whatever names they were kept). accorder reads them as
     levelled before (`agreed` False): what it wrote never feeds what it computes. A panorama
-    turned so has caches of its own (_levelled_name)."""
+    turned so has caches of its own (_levelled_name). Those settled stand as they were kept,
+    whatever all this says of them now (`corrected`; see settled), unless `anew`."""
     placed = _placed(pictures, corrected)
     tilts = level.borrowed(level.kept(paths.TILTS), placed)
     levelled = [
         replace(p, roll=tilt[0], pitch=tilt[1]) if (tilt := tilts.get(p.id)) else p for p in placed
     ]
-    if not (corrected and agreed) or agreement.APPLIED == "none":
+    if not corrected:
         return levelled
-    kept = _agreement_holding(levelled)
-    if kept is None and paths.AGREED.exists():
-        _not_agreed()
-    return agreement.applied(levelled, kept, agreement.APPLIED)
+    stay = {} if anew else settled.load(paths.SETTLED, pictures)
+    if agreed and agreement.APPLIED != "none":
+        kept = _agreement_holding(levelled, stay)
+        if kept is None and paths.AGREED.exists():
+            _not_agreed()
+        levelled = agreement.applied(levelled, kept, agreement.APPLIED)
+    return settled.applied(levelled, stay)
 
 
-def _agreement_holding(levelled: list[Picture]) -> agreement.Agreement | None:
-    """The corrections accorder kept, if they hold for the panoramas so levelled (see
-    agreement.holds); none else, or if none are kept or they cannot be read."""
+def _agreement_holding(
+    levelled: list[Picture], stay: Collection[str]
+) -> agreement.Agreement | None:
+    """The corrections accorder kept for the panoramas not settled (`stay`: those that are,
+    which stand without it), if they hold for the panoramas so levelled (see agreement.holds);
+    none else, or if none are kept or they cannot be read."""
+    kept = _agreement_kept()
+    if kept is None:
+        return None
+    turns, stood = ({i: v for i, v in d.items() if i not in stay} for d in kept[1:])
+    kept = kept._replace(turns=turns, stood=stood)
+    return kept if not stood or agreement.holds(kept, levelled) else None
+
+
+def _agreement_kept() -> agreement.Agreement | None:
+    """What accorder kept, holding or not; none if nothing is, or not as it is kept now."""
     try:
-        kept = agreement.load(paths.AGREED)
+        return agreement.load(paths.AGREED)
     except ValueError:  # unreadable, or kept otherwise before
         return None
-    return kept if kept is not None and agreement.holds(kept, levelled) else None
+
+
+def _answered_on() -> set[str]:
+    """The panoramas the user's last answers speak of: a photo placed by hand there, a print
+    said to be there (or near), and the one a camera so judged is registered in."""
+    placed = (r["registration"] for r in placings.holding(paths.PLACINGS).values())
+    judged = {i for i, v in _verdicts().items() if v["verdict"] != "no"}
+    found = (r["registration"] for i, r in read_json(paths.REGISTERED).items() if i in judged)
+    return {reg["panorama"] for reg in (*placed, *found) if reg} | {
+        print_key[0]
+        for said in _Judged(paths.PRINT_ANSWERS).by_photo.values()
+        for print_key, answer in _last_said(said)
+        if answer != "no"
+    }
+
+
+def _settle(pictures: list[Picture]) -> None:
+    """Keeps for good, as they stand now, the panoramas (`pictures`: as recorded) the agreement
+    was solved with, while it holds, and those the user answered on (see settled): called once
+    accorder has solved it, and before each step that sets panoramas right anew. While an
+    agreement no longer holds, none more: what was made on them was not as they stand now."""
+    kept, levelled = settled.load(paths.SETTLED, pictures), _levelled(pictures, agreed=False)
+    agreed = _agreement_holding(levelled, kept)
+    if agreed is None and paths.AGREED.exists():
+        _not_agreed()
+        return
+    more = (_answered_on() | (agreed.stood.keys() if agreed else set())) - kept.keys()
+    if not more:
+        return
+    stand = {p.id: p for p in _levelled(pictures) if p.id in more}
+    fixed = _fixed_by_colmap(pictures, read_json(paths.FIXES))
+    kept |= {p.id: settled.row(p, stand[p.id], p.id in fixed) for p in pictures if p.id in more}
+    settled.save(paths.SETTLED, kept)
 
 
 @functools.cache  # said once a run
 def _not_agreed() -> None:
     typer.echo(
         f"{paths.AGREED.name} ne tient plus (calculé autrement, un panorama a bougé depuis, ou "
-        "illisible) : panoramas lus sans l'accord ; lancer `flaneur accorder`",
+        "illisible) : les panoramas pas encore réglés (voir settled) sont lus sans l'accord ; "
+        "lancer `flaneur accorder`",
         err=True,
     )
 
@@ -604,7 +655,7 @@ def _placed(pictures: list[Picture], corrected: bool = True) -> list[Picture]:
     (poses.APPLIED: none today). A panorama turned so has caches of its own (_levelled_name:
     its views are other pixels), made when asked."""
     fixes = read_json(paths.FIXES)
-    found = {i: tuple(fixes[i]["fix"]) for i in _fixed_by_colmap(pictures, fixes)}
+    found = {p.id: tuple(f["fix"]) for p in pictures if fixing.still(f := fixes.get(p.id), p)}
     placed = fixing.applied(pictures, reconstruct.borrowed(found, pictures))
     if not corrected:
         return placed
@@ -1052,18 +1103,34 @@ def _placing_world(
 def _fixed_by_colmap(pictures: list[Picture], fixes: dict) -> set[str]:
     """The panoramas COLMAP placed itself (`fixes`: read_json(FIXES)), as they are recorded
     now (the others borrow a fix from their run, or stay as recorded: see _placed)."""
-    return {p.id for p in pictures if fixing.still(fixes.get(p.id), p)}
+    stay = settled.load(paths.SETTLED, pictures)  # as it was then, for those settled
+    return {
+        p.id
+        for p in pictures
+        if (stay[p.id]["fixed"] if p.id in stay else fixing.still(fixes.get(p.id), p))
+    }
 
 
 @app.command("reconstruct")
 def reconstruct_panoramas() -> None:
     """Place les panoramas les uns par rapport aux autres (COLMAP, par fenêtres, portes et
-    corniches en commun), puis sur le plan par l'ensemble de leurs GPS : tuile par tuile."""
+    corniches en commun), puis sur le plan par l'ensemble de leurs GPS : tuile par tuile. Ceux
+    déjà accordés, ou sur lesquels l'utilisateur a répondu, restent où ils sont (voir
+    settled)."""
     with closing(db.connect(paths.DB_PATH)) as conn:
         pictures = panoramas.load(conn)
+    _settle(pictures)
     fixes, tried = reconstruct.run(
         pictures, paths.PANORAMAS, paths.RAW / "reconstruction", paths.FIXES
     )
+    stay = settled.load(paths.SETTLED, pictures)
+    now = {p.id: p for p in settled.applied(pictures, stay)}
+    apart = [  # those settled stay; the new ones beside them stand as COLMAP places them now
+        math.hypot(p.point.x + east - now[p.id].point.x, p.point.y + north - now[p.id].point.y)
+        for p in pictures
+        if p.id in stay and p.id in fixes and p.producer == survey.PRODUCER
+        for east, north, _ in [fixes[p.id]["fix"]]
+    ]
     s = reconstruct.summary(fixes)
     typer.echo(
         f"{s['placed']} panoramas placés sur {tried} utilisables ({len(pictures)} en tout) ; "
@@ -1071,6 +1138,11 @@ def reconstruct_panoramas() -> None:
         f"{s['median_shift_m']:.1f} m, rotation médiane {s['median_turn_deg']:.1f}° ; "
         f"écrit dans {paths.FIXES}"
     )
+    if apart:
+        typer.echo(
+            f"  {len(apart)} panoramas du relevé restent où ils étaient, à {median(apart):.2f} m "
+            f"(médiane) et {np.percentile(apart, 90):.2f} m (9 sur 10) de leur nouvelle place"
+        )
 
 
 @app.command("level")
@@ -1079,6 +1151,7 @@ def level_panoramas() -> None:
     arêtes verticales des murs qu'il montre : ses vues sont ensuite coupées d'aplomb."""
     with closing(db.connect(paths.DB_PATH)) as conn:
         pictures = panoramas.load(conn)
+    _settle(pictures)
     spheres = reconstruct.usable(pictures, paths.PANORAMAS)
     measured = level.measure({p.id: paths.PANORAMAS / f"{p.id}.jpg" for p in spheres}, paths.TILTS)
     s = level.summary(measured)
@@ -5664,8 +5737,8 @@ def set_on_survey(
     son nom tourné : un bénévole arrivé depuis ne passe plus par lui) ; écrit
     data/pilot/panorama_survey.json, lu selon survey.APPLIED (après la mesure E du plan).
 
-    Un panorama déjà remis, accordé (voir accorder) ou sur lequel l'utilisateur a répondu reste
-    tel quel, sauf déplacé depuis, `--force` ou une autre version (voir survey.kept).
+    Un panorama déjà accordé (voir accorder), ou sur lequel l'utilisateur a répondu, reste où il
+    est, quoi qu'il en soit dit ici (voir settled).
 
     Ne lit que les paires rangées sous les noms que COLMAP a laissés : un panorama de bénévole
     ajouté depuis n'est donc remis sur le relevé que si de telles paires existent pour lui."""
@@ -5673,7 +5746,10 @@ def set_on_survey(
         area = placements.area(conn, buildings.MARGIN_M)
         pictures = panoramas.load(conn)
     features = _buildings(area)
-    spheres = _panoramas(_lined_up(pictures, corrected=False), _heights(features, area))
+    _settle(pictures)
+    stay = settled.load(paths.SETTLED, pictures)  # as they stand: their pairs are named so
+    left = settled.applied(_lined_up(pictures, corrected=False), stay)
+    spheres = _panoramas(left, _heights(features, area))
     producer = {p.id: p.producer for p in pictures}
     made = _surveyed_from(spheres, producer)
     last = read_json(paths.SURVEYED_FROM)
@@ -5711,17 +5787,12 @@ def set_on_survey(
         in_street, unread = _in_street_or_not(client)
         found = survey.set_right(refs, others, neighbours, seen, in_street)
     where = placings.where(spheres)
-    if not force and last.get("version") == versions.SURVEY:
-        try:
-            agreed = agreement.load(paths.AGREED)
-        except ValueError:  # kept otherwise: nothing solved with them holds
-            agreed = None
-        # those the user answered on: a print said yes to is there, in the panorama as it stands
-        answers = (*jsonl_rows(paths.PRINT_ANSWERS), *jsonl_rows(paths.PLACINGS))
-        answered = {r["panorama"] for r in answers if r.get("panorama")}
-        still = answered | (agreed.stood.keys() if agreed else set())
-        found = survey.kept(survey.load(paths.SURVEYED), found, still, where)
-    survey.save(paths.SURVEYED, found, where)
+    # of those settled, what set them right then: how they stand comes of it
+    before = {i: row for i, row in survey.load(paths.SURVEYED).items() if i in stay}
+    found = {i: f for i, f in found.items() if i not in stay} | {
+        i: f for i, (f, _) in before.items()
+    }
+    survey.save(paths.SURVEYED, found, where | {i: at for i, (_, at) in before.items()})
     write_json(
         paths.SURVEYED_FROM,
         {
@@ -5742,7 +5813,9 @@ def set_on_survey(
 
 
 @app.command("accorder")
-def agree_panoramas() -> None:
+def agree_panoramas(
+    force: Annotated[bool, typer.Option(help="tout accorder à neuf (voir settled)")] = False,
+) -> None:
     """Accorde les panoramas des bénévoles avec leurs voisins, par les paires déjà faites (sans
     apparieur) : chaque lien de la balade dont la paire se recale bien dit de combien tourner le
     voisin ; une petite rotation par panorama en est tirée, pour tous à la fois, ceux du relevé
@@ -5756,26 +5829,35 @@ def agree_panoramas() -> None:
     `flaneur accorder`, qui lit chaque paire sous le nom qu'elle a, quel que soit l'accord
     d'alors (les angles exacts du dernier accord gardé, sinon ceux du nom, arrondis) ; un
     panorama arrivé depuis reste non tourné, les autres gardent leur rotation, jusqu'à
-    relancer `flaneur accorder` une fois ses paires faites par `flaneur murs`."""
+    relancer `flaneur accorder` une fois ses paires faites par `flaneur murs` : il s'accorde
+    alors avec eux.
+
+    Un panorama déjà accordé, ou sur lequel l'utilisateur a répondu, reste tel quel (voir
+    settled), les nouveaux s'accordant avec lui ; avec `--force`, aucun : les places de `match`
+    et les réponses données sur ceux qui tournent sont alors à reprendre."""
     with closing(db.connect(paths.DB_PATH)) as conn:
         area = placements.area(conn, buildings.MARGIN_M)
         pictures = panoramas.load(conn)
+    if not force:
+        _settle(pictures)
+    stay = settled.load(paths.SETTLED, pictures)
     levelled = _lined_up(pictures, agreed=False)  # what it wrote is not read back
+    # the last kept, held or not: the names murs gave lately, the caches kept under them
+    named = settled.applied(agreement.applied(levelled, _agreement_kept(), "all"), stay)
+    if force:
+        stay, levelled = {}, _lined_up(pictures, agreed=False, anew=True)
     spheres = _panoramas(levelled, _heights(_buildings(area), area))  # pairs set right in 3D
     files = [_pair_files(paths.PAIR_MATCHES)]  # read only, whatever their levelling: murs
     # names a pair after its panoramas as they stood, turned by the agreement then in force
-    try:  # the last kept, held or not: the names murs gave lately, the caches kept under them
-        named = agreement.applied(levelled, agreement.load(paths.AGREED), "all")
-    except ValueError:  # unreadable, or kept otherwise: as levelled
-        named = levelled
     exact = {_levelled_name(p): p.axes for p in _panoramas(named, lambda x, y: 0.0)}
+    held = {p.id for p in pictures if p.producer == survey.PRODUCER} | stay.keys()
     links = agreement.links(
         pictures,
         spheres,
         lambda h, o: frozenset((h.id, o.id)) in files[0],
         lambda h, o: _pair_in_world(h, o, files, exact),
+        held,
     )
-    held = {p.id for p in pictures if p.producer == survey.PRODUCER}
     found = agreement.averaged(links, held)
     graph = {i for i, j, _ in links} | {j for i, j, _ in links}
     kept = agreement.Agreement(
@@ -5784,10 +5866,14 @@ def agree_panoramas() -> None:
         {p.id: agreement.stance(p) for p in levelled if p.id in graph},
     )
     agreement.save(paths.AGREED, kept)
+    if force:
+        settled.save(paths.SETTLED, {})
+    _settle(pictures)  # at once: nothing found since is to undo what is made on them
     turned = [float(np.linalg.norm(c)) for c in found.values()]
+    measured = sum(r is not None for *_, r in links)  # the others: between two held
     typer.echo(
-        f"liens mesurés : {len(links)} ; panoramas accordés : {len(found)} ; correction "
-        f"médiane {median(turned):.2f}°"
+        f"liens mesurés : {measured} ; panoramas accordés : {len(found)}, {len(stay)} gardés "
+        f"tels quels ; correction médiane {median(turned):.2f}°"
     )
     names = [
         {s.id: _levelled_name(s) for s in _panoramas(turned, lambda x, y: 0.0)}
