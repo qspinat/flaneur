@@ -234,12 +234,12 @@ def test_the_queue_puts_prints_after_cameras_to_judge_and_answered_ones_last():
     assert [(p["id"], p.get("kind", "camera")) for p in queue] == [
         ("b", "camera"),
         ("r", "print"),  # near first
-        ("q", "print"),  # its answer was for a print made from other inputs
         ("p", "print"),  # its answer was for another print
         ("a", "camera"),
         ("s", "print"),
+        ("q", "print"),  # the same print found again from other inputs: answered already
     ]
-    assert queue[-1]["answer"] == "yes" and queue[2]["answer"] is None
+    assert [p["answer"] for p in queue[-2:]] == ["yes", "no"] and queue[2]["answer"] is None
 
 
 def test_a_camera_s_proposal_comes_back_with_its_answer():
@@ -359,10 +359,11 @@ def test_on_a_camera_s_print_view_the_answers_go_to_the_print(tmp_path, ask):
 def test_an_answer_holds_for_the_print_it_was_given_to():
     said = {"answer": "no", "made": "m1", "print": ["p1", 0.1]}
 
-    assert confirming.holds(said, PRINT)
-    assert not confirming.holds({**said, "made": "m0"}, PRINT)
-    assert not confirming.holds({**said, "print": ["p2", 0.1]}, PRINT)  # another print
-    assert not confirming.holds({"answer": "no"}, PRINT) and not confirming.holds(None, PRINT)
+    assert confirming.holds(said, PRINT["key"])
+    assert confirming.holds({**said, "made": "m0"}, PRINT["key"])  # found again, the same
+    assert not confirming.holds({**said, "print": ["p2", 0.1]}, PRINT["key"])  # another print
+    assert not confirming.holds({"answer": "no"}, PRINT["key"])
+    assert not confirming.holds(None, PRINT["key"])
 
 
 @pytest.mark.parametrize("view", ["parallax", "photographe"])

@@ -105,13 +105,11 @@ def _checked(verdict: object, reason: object) -> None:
         raise ValueError(f"une raison va avec un « non » et est l'une de {REASONS}")
 
 
-def holds(said: dict | None, proposed: dict) -> bool:
-    """Whether an answer to a print (see record_print) was given to this print (`proposed`:
-    what it was `made` from, its `key`): another print's (made from other inputs, or in
-    another panorama) holds no more."""
-    return (
-        bool(said) and said.get("made") == proposed["made"] and said.get("print") == proposed["key"]
-    )
+def holds(said: dict | None, key: list) -> bool:
+    """Whether an answer to a print (see record_print) was given to this very print (its `key`:
+    its panorama and where it lies there, see placing.print_key), whatever it was found from
+    since: the same print, the same answer."""
+    return bool(said) and said.get("print") == key
 
 
 def answered(path: Path) -> dict[str, dict]:
@@ -180,7 +178,7 @@ def queue(
 
     def answer(photo_id: str, proposed: dict) -> str | None:
         said = answers.get(photo_id)
-        return said["answer"] if holds(said, proposed) else None
+        return said["answer"] if holds(said, proposed["key"]) else None
 
     cameras = []
     for photo in placed:

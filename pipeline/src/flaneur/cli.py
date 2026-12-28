@@ -5218,6 +5218,13 @@ def _proposal_made(
     return _digest([seen, _image(photo_id), cut_by, versions.PRINT_PROPOSALS])
 
 
+def _print_of(photo_id: str, cut_by: tuple, sphere: match.Panorama | None) -> str:
+    """What a print said yes to is of, whatever it was found from: the photo's image, what its
+    plate is cut by, the panorama it lies in as it stands and leans, its version."""
+    stands = sphere and _levelled_name(sphere)
+    return _digest([_image(photo_id), cut_by, stands, versions.PRINT_PROPOSALS])
+
+
 def _made_by_photo(ids: Iterable[str], scenes: dict[str, str]) -> dict[str, tuple]:
     """For each photo, what its print proposed is made from now (see _proposal_made), each
     matcher's observation made from its inputs now (see chain.Store.observed; none: stale or
@@ -5250,30 +5257,37 @@ def _printed_now() -> dict[str, dict]:
         for k, said in answers.items()
         if said[-1].get("answer") == "yes" and k in scenes and _exported(k).exists()
     ]
+    spheres = _spheres_now().spheres if asked else {}
     return {
         k: {
             "registration": proposals[k]["registration"],
             "inputs": _image(k),
             "at": answers[k][-1].get("at", ""),
         }
-        for k, (made, _, _) in _made_by_photo(asked, scenes).items()
-        if _said_yes(answers[k][-1], made, proposals.get(k) or {})
+        for k, (made, _, cut_by) in _made_by_photo(asked, scenes).items()
+        if _said_yes(k, answers[k][-1], made, proposals.get(k) or {}, cut_by, spheres)
     }
 
 
-def _said_yes(said: dict | None, made: str, proposal: dict) -> bool:
-    """Whether the print `proposal` (as kept, see propose_prints), made from what the photo is
-    made from now (`made`), is the one its last answer (`said`) said yes to (see
-    confirming.holds)."""
-    return bool(
-        proposal.get("registration")
-        and proposal.get("made") == made
-        and said
-        and said.get("answer") == "yes"
-        and confirming.holds(
-            said, {"made": made, "key": placing.print_key(proposal["registration"])}
-        )
+def _said_yes(
+    photo_id: str,
+    said: dict | None,
+    made: str,
+    proposal: dict,
+    cut_by: tuple,
+    spheres: dict[str, match.Panorama],
+) -> bool:
+    """Whether the print `proposal` (as kept, see propose_prints) is the one its last answer
+    (`said`) said yes to (see confirming.holds), and still of the same photo in the same panorama
+    (`of`, see _print_of) or, one kept before that was noted, made from what the photo is made
+    from now (`made`). As a camera said yes to, it stands while the photo is the same."""
+    if not proposal.get("registration") or not said or said.get("answer") != "yes":
+        return False
+    registered = proposal["registration"]
+    same = proposal["made"] == made or proposal.get("of") == _print_of(
+        photo_id, cut_by, spheres.get(registered["panorama"])
     )
+    return same and confirming.holds(said, placing.print_key(registered))
 
 
 def _proposal_limits(photo: _Unplaced) -> str:
@@ -5407,8 +5421,10 @@ def propose_prints(
     out, redone = {}, 0
     for photo in _unplaced(judged):
         limits, before = _proposal_limits(photo), was.get(photo.id) or {}
-        if _said_yes(photo.said_last, photo.made, before):  # kept: an answer to take back
-            out[photo.id] = before
+        if _said_yes(photo.id, photo.said_last, photo.made, before, photo.cut_by, spheres):
+            sphere = spheres.get(before["registration"]["panorama"])
+            # kept, an answer to take back; one kept before `of` was noted: noted now
+            out[photo.id] = {"of": _print_of(photo.id, photo.cut_by, sphere)} | before
             continue
         if (
             before.get("made") == photo.made
@@ -5430,6 +5446,9 @@ def propose_prints(
             "made": photo.made,
             "limits": limits,
         }
+        if registered := found.get("registration"):
+            sphere = spheres.get(registered["panorama"])
+            out[photo.id]["of"] = _print_of(photo.id, photo.cut_by, sphere)
         redone += 1
     if out != was or not path.exists():
         write_json(path, out)

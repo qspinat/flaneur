@@ -509,6 +509,17 @@ def test_a_print_said_yes_to_places_its_photo_until_a_later_no(tmp_path, monkeyp
     assert PHOTO not in cli._placed_photos()  # gone from the 3D walk, its copies with it
 
 
+def test_a_print_said_yes_to_holds_when_panoramas_come_near(tmp_path, monkeypatch):
+    row = _said_yes_to_print(tmp_path, monkeypatch)
+    monkeypatch.setattr(cli, "_proposal_made", lambda *_: "from other observations")
+    cli._printed_now.cache_clear()  # the next run
+
+    cli.propose_prints()
+
+    assert _proposed()[PHOTO] == row
+    assert set(cli._printed_now()) == {PHOTO}
+
+
 def test_a_print_said_yes_to_no_longer_holds_once_the_photo_changed(tmp_path, monkeypatch):
     _said_yes_to_print(tmp_path, monkeypatch)
     before = set(cli._printed_now())
