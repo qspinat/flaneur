@@ -1289,7 +1289,9 @@ def _sights() -> dict[str, tuple[match.Sight, ...]]:
 
 def _photo_part(photo_id: str) -> str:
     """What a photo itself gives its match: its image as exported (cropped), and the landmarks
-    marked in it."""
+    marked in it; nothing when no image of it is kept."""
+    if not _exported(photo_id).exists():
+        return ""
     part = _image(photo_id)
     if sights := _sights().get(photo_id):
         part += f":{hashlib.sha1(repr(sights).encode()).hexdigest()[:8]}"
@@ -2508,7 +2510,8 @@ class _Judged:
 
     def holds(self, photo_id: str, placed: dict) -> bool:
         """Whether a placement the user said yes to stands as it is: the photo is the same (see
-        _photo_part), whatever became of the panoramas (its camera is in the world)."""
+        _photo_part), whatever became of the panoramas (its camera is in the world). Not that of
+        a photo whose image is no longer kept: another print of its negative is on the site."""
         return (
             "x" in placed
             and self.said_yes(photo_id, placed)
