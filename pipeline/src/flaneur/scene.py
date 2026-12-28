@@ -37,7 +37,8 @@ class Ground:
         phase: tuple[float, float] = (0.0, 0.0),
     ) -> "Ground":
         """The grid over `area`, its nodes whole steps from `phase` wherever the area begins: a
-        wider one has the same nodes, and so the same heights, where the smaller stood."""
+        wider one has the same nodes where the smaller stood, and the same heights, but near the
+        smaller one's edge (a node's nearest buildings may lie beyond it)."""
         bases = np.array(
             [
                 (
