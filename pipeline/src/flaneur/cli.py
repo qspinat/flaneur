@@ -284,15 +284,25 @@ def _known_prints() -> dict[str, int]:
     reviews = review.latest(paths.REVIEWS).values()
     reviewed = [r for r in reviews if r["decision"] in ("confirm", "fix")]
     found = {i for i, m in read_json(paths.MATCHES).items() if m.get("x") is not None}
-    # a yes counts with its camera: chaining's, or one matching turned down (PROPOSED_CAMERAS)
-    elsewhere = {*read_json(paths.CHAINS).get("photos", {}), *read_json(paths.PROPOSED_CAMERAS)}
+    # a yes counts for the very camera it was given to: match's, chaining's, or one matching
+    # turned down (PROPOSED_CAMERAS)
+    judged, kept = _Judged(), defaultdict(list)
+    chained = read_json(paths.CHAINS).get("photos", {})
+    for cameras in (
+        read_json(paths.MATCHES),
+        {i: row["situated"] for i, row in chained.items()},
+        read_json(paths.PROPOSED_CAMERAS),
+    ):
+        for i, camera in cameras.items():
+            if camera and camera.get("x") is not None:
+                kept[i].append(camera)
     surest_last = (
         (3, {i for i in found if said.get(i) == "near"}),
         (2, {i for i in found if i not in said}),
         (1, {r["id"].removeprefix("photo:") for r in reviewed}),
         (1, {i for i, r in placed.items() if r.get("lon") is not None}),
         (1, {i for i, rows in prints.items() if rows[-1].get("answer") == "yes"}),
-        (0, {i for i in found | elsewhere if said.get(i) == "yes"}),
+        (0, {i for i, cameras in kept.items() if any(judged.said_yes(i, c) for c in cameras)}),
     )
     known = {}
     for rank, photos in surest_last:
@@ -460,7 +470,10 @@ def find_starts() -> None:
         return np.load(path)
 
     nowhere = 0
-    for done, photo_id in enumerate(todo, 1):
+    for done, photo_id in enumerate(todo):
+        if done and done % 20 == 0:  # the descriptors, which take the time, are kept one by one
+            write_json(paths.STARTS, kept)
+            typer.echo(f"{done}/{len(todo)}")
         among = [near_by[n] for n in starts.inside(said[photo_id], xs, ys)]
         if not among:
             nowhere += 1
@@ -477,9 +490,6 @@ def find_starts() -> None:
             "likeness": round(start.likeness, 3),
             "within": marks[photo_id],
         }
-        if done % 20 == 0:  # the descriptors, which take the time, are kept one by one
-            write_json(paths.STARTS, kept)
-            typer.echo(f"{done}/{len(todo)}")
     write_json(paths.STARTS, kept)
     typer.echo(
         f"{len(todo) - nowhere} amorces trouvées ; {nowhere} photos sans panorama dans leur rue ; "
@@ -2425,7 +2435,7 @@ class _Judged:
 
 def _chain_setup() -> str:
     """What chaining and its check now depend on: what matching does (see _setup), and
-    chaining's version (versions.CHAIN: its code and numbers, the areas, LoMa-G's)."""
+    chaining's version (versions.CHAIN: its code and numbers, LoMa-G's)."""
     return f"{_setup()}:{versions.CHAIN}"
 
 
@@ -5207,6 +5217,7 @@ class _Unplaced(NamedTuple):
     not_a_street: bool
     refused: set[str]
     said_last: dict | None  # the last answer to a print proposed to it
+    said_no: list[list]  # the prints (placing.print_key) said no to last, whatever made from
 
 
 def _proposal_made(
@@ -5391,9 +5402,27 @@ def _unplaced(judged: _Judged) -> list[_Unplaced]:
                     if a.get("answer") == "no" and a.get("made") == made
                 },
                 said[-1] if said else None,
+                [key for key, answer in _last_said(said) if answer == "no"],
             )
         )
     return found
+
+
+def _last_said(said: list[dict]) -> list[tuple[list, str]]:
+    """Each print answered (its key), with the last answer given to that very print."""
+    last = {json.dumps(a["print"]): a["answer"] for a in said if a.get("print")}
+    return [(json.loads(key), answer) for key, answer in last.items()]
+
+
+def _not_refused(photo: _Unplaced, spheres: dict[str, match.Panorama]) -> dict:
+    """A photo's proposal (see _proposal), never a print said no to: found again the same, its
+    panorama is left aside, and the next best tried."""
+    while True:
+        found = _proposal(photo, spheres)
+        registered = found.get("registration")
+        if not registered or placing.print_key(registered) not in photo.said_no:
+            return found
+        photo = photo._replace(refused=photo.refused | {registered["panorama"]})
 
 
 @app.command("propositions")
@@ -5406,7 +5435,8 @@ def propose_prints(
     de ses paires s'accordent sur une homographie (au moins 50, l'un ou l'autre appariement,
     ses observations à jour seulement), à 25 m au plus de sa caméra dite « près », jamais à
     25 m d'une caméra dite « non » en dernier, ni là où un tirage fait des mêmes entrées a été
-    dit « non » ; le tirage ajusté là à ses paires (data/pilot/proposals.json). Un tirage dit
+    dit « non », ni jamais le tirage même qui l'a été ; le tirage ajusté là à ses paires
+    (data/pilot/proposals.json). Un tirage dit
     « oui » reste tel quel (la page de confirmation le garde, pour revenir sur la réponse).
     Seules les photos dont quelque chose a changé sont refaites ; aucun modèle."""
     path = sortie or paths.PRINT_PROPOSALS
@@ -5430,11 +5460,15 @@ def propose_prints(
             before.get("made") == photo.made
             and before.get("limits") == limits
             and ("panorama" not in before or _allowed(photo, spheres)(before["panorama"]))
+            and not (
+                before.get("registration")
+                and placing.print_key(before["registration"]) in photo.said_no
+            )
         ):
             out[photo.id] = before
             continue
         try:
-            found = _proposal(photo, spheres)
+            found = _not_refused(photo, spheres)
         except Exception as error:  # kept as it was, tried again next time: the others go on
             typer.echo(f"{photo.id} : pas de tirage proposé ({error})", err=True)
             if before:

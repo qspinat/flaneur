@@ -509,6 +509,18 @@ def test_a_print_said_yes_to_places_its_photo_until_a_later_no(tmp_path, monkeyp
     assert PHOTO not in cli._placed_photos()  # gone from the 3D walk, its copies with it
 
 
+def test_a_print_said_no_to_is_not_proposed_again_from_other_observations(tmp_path, monkeypatch):
+    row = _said_yes_to_print(tmp_path, monkeypatch)
+    said = json.loads(paths.PRINT_ANSWERS.read_text())
+    _rows(paths.PRINT_ANSWERS, [{**said, "answer": "no"}])
+    monkeypatch.setattr(cli, "_proposal_made", lambda *_: "from other observations")
+
+    cli.propose_prints()
+
+    assert row["panorama"] == "b"
+    assert _proposed()[PHOTO].get("panorama") == "a"  # the next best
+
+
 def test_a_print_said_yes_to_holds_when_panoramas_come_near(tmp_path, monkeypatch):
     row = _said_yes_to_print(tmp_path, monkeypatch)
     monkeypatch.setattr(cli, "_proposal_made", lambda *_: "from other observations")

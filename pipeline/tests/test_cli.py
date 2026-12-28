@@ -3559,10 +3559,12 @@ def test_a_yes_ranks_a_print_first_only_while_its_camera_is_kept(tmp_path, monke
     for name in ("MATCHES", "CHAINS", "PROPOSED_CAMERAS", "ANCHORS", "PRINT_ANSWERS", "PLACINGS"):
         monkeypatch.setattr(paths, name, tmp_path / name)
     monkeypatch.setattr(paths, "REVIEWS", tmp_path / "reviews")
-    paths.MATCHES.write_text(json.dumps({"found": {"x": 1.0}, "yes": {"x": 1.0}, "no": {"x": 1.0}}))
-    paths.CHAINS.write_text(json.dumps({"photos": {"chained": {}}}))
-    said = {"yes": "yes", "chained": "yes", "camera gone": "yes", "no": "no"}
-    rows = [{"photo_id": i, "verdict": v, "inputs": "", "at": "1"} for i, v in said.items()]
+    camera = {"x": 1.0, "y": 2.0, "heading": 3.0, "inputs": "now"}
+    paths.MATCHES.write_text(json.dumps({"found": camera, "yes": camera, "no": camera}))
+    paths.CHAINS.write_text(json.dumps({"photos": {"chained": {"situated": camera}}}))
+    paths.PROPOSED_CAMERAS.write_text(json.dumps({"another": camera | {"inputs": "other"}}))
+    said = {"yes": "yes", "chained": "yes", "camera gone": "yes", "another": "yes", "no": "no"}
+    rows = [{"photo_id": i, "verdict": v, "inputs": "now", "at": "1"} for i, v in said.items()]
     paths.ANCHORS.write_text("".join(json.dumps(r) + "\n" for r in rows))
 
     assert cli._known_prints() == {"yes": 0, "chained": 0, "found": 2}
