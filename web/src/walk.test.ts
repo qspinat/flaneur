@@ -18,7 +18,6 @@ import {
   largest,
   photoIdFrom,
   srcsetOf,
-  richest,
   shownIn,
   yearsLabel,
   type Photo,
@@ -106,13 +105,7 @@ describe('the walk', () => {
   it('lists the same view in other years oldest first', () => {
     const a = photo('a', { years: [1912, 1912], eras: ['b'] });
     const b = photo('b', { years: [1866, 1868] });
-    expect(erasOf(a, new Map([['b', b]])).map((p) => p.id)).toEqual(['b', 'a']);
-  });
-
-  it('begins the walk where there are most ways to go', () => {
-    const lone = photo('lone');
-    const hub = photo('hub', { links: { forward: { id: 'lone', distance_m: 40 }, back: null, left: null, right: null } });
-    expect(richest([lone, hub]).id).toBe('hub');
+    expect(erasOf(a, (id) => (id === 'b' ? b : undefined)).map((p) => p.id)).toEqual(['b', 'a']);
   });
 });
 

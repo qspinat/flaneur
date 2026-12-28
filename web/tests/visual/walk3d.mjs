@@ -23,22 +23,34 @@ await page.addInitScript(() => {
   window.__refused = [];
   document.addEventListener('securitypolicyviolation', (e) => window.__refused.push(`${e.violatedDirective} ${e.blockedURI}`));
 });
-// the test photos, laid in the scene as the export would (nothing written in the site's data)
-await page.route('**/data/scene.json', async (route) => {
+// the test photos, laid in the scene as the export would (nothing written in the site's data):
+// in the cell of the panorama they lie in; and in the index, which says which
+const cellOf = ({ lon, lat }) => `${Math.floor(lon / 0.0034)}_${Math.floor(lat / 0.00225)}`; // as data.ts
+const at = cellOf(fixture);
+const near = { id: 'test:strip', lon: fixture.lon, lat: fixture.lat, heading: 200, years: [1901, 1901] };
+await page.route('**/data/index.json', async (route) => {
+  const index = await (await route.fetch()).json();
+  for (const { id } of fixture.photos) index.photos.push([id, fixture.lon, fixture.lat, 0, 1900, 1900, at]);
+  index.photos.push([near.id, near.lon, near.lat, near.heading, ...near.years, null]);
+  await route.fulfill({ json: index });
+});
+await page.route(`**/data/scene/${at}.json*`, async (route) => {
   const scene = await (await route.fetch()).json();
   const home = scene.panoramas.find((p) => p.id === fixture.panorama);
   home.image = `panoramas/${fixture.panorama}.jpg`;
   for (const { id, image, shown, plate, label, flipped } of fixture.photos) {
-    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
+    // one whose home is elsewhere (a copy): no such panorama, as when its cell is not loaded
+    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, images: null, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
   }
   await route.fulfill({ json: scene });
 });
 // a photo of the walk taken where the test photos are, that the street does not show
-await page.route('**/data/walk.json', async (route) => {
-  const walk = await (await route.fetch()).json();
+await page.route(`**/data/walk/${at}.json*`, async (route) => {
+  const found = await route.fetch();
+  const walk = found.ok() ? await found.json() : { photos: [] };
   walk.photos.push({
-    ...walk.photos[0], id: 'test:strip', title: "Essai d'ici", years: [1901, 1901], lon: fixture.lon, lat: fixture.lat, heading: 200,
-    images: { 960: 'photos/test-board.png' }, in_3d: false, no_3d: false, flipped: false, plate: undefined, aspect: null,
+    ...near, title: "Essai d'ici", caption: null, photographer: 'Essai', credit: 'Essai', record_url: null, street: null, arrondissement: null,
+    images: { 960: 'photos/test-board.png' }, today: null, links: {}, eras: [], in_3d: false, no_3d: false, flipped: false, aspect: null,
   });
   await route.fulfill({ json: walk });
 });

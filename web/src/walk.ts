@@ -41,10 +41,6 @@ export interface Photo extends Framed {
   aspect: number | null; // height over width (null in an older export)
 }
 
-export interface Walk {
-  photos: Photo[];
-}
-
 export const DATA = 'data/'; // relative: the site may be served from a sub-path
 
 /** How many device pixels to draw per CSS pixel (maps, the 3D view, the photographs): at most
@@ -164,15 +160,9 @@ export function arrondissementLabel(n: number | null): string {
 }
 
 /** This photo and the same view at other dates, oldest first. */
-export function erasOf(photo: Photo, byId: Map<string, Photo>): Photo[] {
-  const all = [photo, ...photo.eras.map((id) => byId.get(id)).filter((p): p is Photo => !!p)];
+export function erasOf(photo: Photo, get: (id: string) => Photo | undefined): Photo[] {
+  const all = [photo, ...photo.eras.map(get).filter((p): p is Photo => !!p)];
   return all.sort((a, b) => (a.years[0] ?? 9999) - (b.years[0] ?? 9999));
-}
-
-/** Where a walk begins best: the photo with the most ways on (and a view of today). */
-export function richest(photos: Photo[]): Photo {
-  const ways = (p: Photo) => Object.values(p.links).filter(Boolean).length + (p.today ? 1 : 0);
-  return photos.reduce((best, p) => (ways(p) > ways(best) ? p : best));
 }
 
 /** The years shown: from the first photographs of Paris to today. */
@@ -238,7 +228,7 @@ export async function json<T>(name: string): Promise<T> {
 /** The 3D walk's door from a photograph: on it, where it stands in the 3D walk (« Voir en 3D »),
  *  else in today's street where its camera stood, facing as it did (« La rue en 3D »); none
  *  where no panorama sees the place. */
-export function door3d(photo: Photo, range: [number, number]): { href: string; label: string } | null {
+export function door3d(photo: Pick<Photo, 'id' | 'lon' | 'lat' | 'heading' | 'in_3d' | 'no_3d'>, range: [number, number]): { href: string; label: string } | null {
   if (photo.in_3d) return { href: `3d.html${photo3d(photo.id, range)}`, label: 'Voir en 3D' };
   if (photo.no_3d) return null;
   const place = format3d({ lon: photo.lon, lat: photo.lat, heading: photo.heading ?? 0, range });

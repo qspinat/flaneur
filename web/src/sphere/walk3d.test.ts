@@ -4,7 +4,6 @@ import {
   photosNear,
   pinPlaces,
   bearingOf,
-  normalised,
   cameraAxes,
   correction,
   nearestTo,
@@ -18,12 +17,13 @@ import {
   type OldPhoto,
   type Panorama,
   type Scene,
+  Street,
 } from './walk3d';
 
 const REG = { panorama: 'p1', m: [1, 0, 0, 0, 1, 0, 0, 0, 1], view: { heading: 30, pitch: 5, fov: 75 } };
 
 function panorama(id: string, lon: number, links: [number, number, number][] = []): Panorama {
-  return { id, lon, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '2024-05-01', credit: 0, image: `${id}.jpg`, links };
+  return { id, lon, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '2024-05-01', credit: 0, image: `${id}.jpg`, links, cell: '' };
 }
 
 /** A photo shown on these panoramas ([panorama, metres from its home]), its home first. */
@@ -34,6 +34,7 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
     years,
     credit: 'Paris Musées',
     image: `photos/${id}.webp`,
+    images: null,
     flipped: false,
     shown: shown.map(([p, metres]) => ({ panorama: p, registration: { ...REG, panorama: p }, strength: 1, metres })),
     status: 'checked',
@@ -55,6 +56,41 @@ const SCENE: Scene = {
     photo('f', [1940, 1940], [['p1', 0]]),
   ],
 };
+
+const STREET = new Street();
+STREET.add('0_0', SCENE);
+
+describe('the street, loaded a cell at a time', () => {
+  const there = (): Scene => ({
+    credits: ['Bénévole', 'Panoramax'],
+    panoramas: [{ ...panorama('q1', 2.3468), links: [[1, 270, 7, '0_0']] }, { ...panorama('q2', 2.3469), credit: 1 }],
+    photos: [photo('g', [1900, 1900], [['q1', 0]])],
+  });
+  const near = (): Scene => ({ ...structuredClone(SCENE), panoramas: [panorama('p1', 2.3466), { ...panorama('p2', 2.3467), links: [[0, 90, 7, '1_0']] }] });
+
+  it('leads across cells once both are there, nowhere before', () => {
+    const street = new Street();
+    street.add('0_0', near());
+    const p2 = street.panorama('p2')!;
+
+    const before = stepTarget(street, p2, 90);
+    street.add('1_0', there());
+
+    expect(before).toBeNull();
+    expect(stepTarget(street, p2, 90)?.id).toBe('q1');
+    expect(stepTarget(street, street.panorama('q1')!, 270)?.id).toBe('p2');
+  });
+
+  it('keeps each picture its own credit, and a cell added twice once', () => {
+    const street = new Street();
+    street.add('0_0', near());
+    street.add('1_0', there());
+    street.add('1_0', there());
+
+    expect(['p1', 'q1', 'q2'].map((id) => street.credits[street.panorama(id)!.credit])).toEqual(['Panoramax', 'Bénévole', 'Panoramax']);
+    expect(street.photos.filter((p) => p.id === 'g')).toHaveLength(1);
+  });
+});
 
 describe('the 3D walk', () => {
   it('levels a panorama as the pipeline does', () => {
@@ -79,35 +115,20 @@ describe('the 3D walk', () => {
     expect(shownHere(SCENE.photos, 'p1', [1908, 1920], false).map(([p]) => p.id)).toEqual(['c']);
   });
 
-  it('reads a scene written before the prints: drawn flat, its own on top, then the stronger copies', () => {
-    const legacy = (id: string, shown: [string, number][]) => {
-      const old = photo(id, [1900, 1900], []);
-      const standing = { position: [1, 2, 3], turn: [0, 0, 0], focal: 700, shift: [0, 0], size: [600, 800] };
-      return { ...old, shown: shown.map(([p, strength]) => ({ panorama: p, registration: { ...REG, panorama: p }, strength, standing })) };
-    };
-    const panoramas = [{ ...panorama('p1', 2.3466), walls: [[0, 5, 9, 5, 12]], ground: -2.5 }];
-    const photos = [legacy('e', [['p1', 1]]), legacy('g', [['p2', 1], ['p1', 0.6]]), legacy('h', [['p3', 1], ['p1', 0.3]])];
-    const scene = normalised(JSON.parse(JSON.stringify({ ...SCENE, panoramas, photos })) as Scene);
-
-    expect(shownHere(scene.photos, 'p1', [1890, 1920], false).map(([p]) => p.id)).toEqual(['h', 'g', 'e']);
-    expect(scene.photos.flatMap((p) => p.shown).some((s) => 'standing' in s)).toBe(false);
-    expect('walls' in scene.panoramas[0] || 'ground' in scene.panoramas[0]).toBe(false);
-  });
-
   it('points to the photos near whose copies stopped, toward their home', () => {
-    const found = pointers(SCENE, SCENE.panoramas[1], [1850, 1950], true);
+    const found = pointers(STREET, SCENE.panoramas[1], [1850, 1950], true);
 
     expect(found.map((p) => p.photo.id)).toEqual(['f']); // a and b show here; f only on p1
     expect(found[0].bearing).toBeCloseTo(270, 0); // p1 lies west of p2
   });
 
   it('steps along the link most nearly ahead, none when none is', () => {
-    expect(stepTarget(SCENE, SCENE.panoramas[0], 80)?.id).toBe('p2');
-    expect(stepTarget(SCENE, SCENE.panoramas[0], 200)).toBeNull();
+    expect(stepTarget(STREET, SCENE.panoramas[0], 80)?.id).toBe('p2');
+    expect(stepTarget(STREET, SCENE.panoramas[0], 200)).toBeNull();
   });
 
   it('starts at the panorama nearest a spot', () => {
-    expect(nearestTo(SCENE, 2.3509, 48.852).id).toBe('p3');
+    expect(nearestTo(STREET, 2.3509, 48.852).id).toBe('p3');
   });
 
   it('finds the photo of the walk nearest where one stands and facing the way one looks', () => {

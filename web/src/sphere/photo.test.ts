@@ -4,7 +4,7 @@ import type { Viewer } from '@photo-sphere-viewer/core';
 import { PhotoLayer, SOFT_EDGE, flatMatrices, worldToViewer } from './photo';
 import { cameraAxes, type OldPhoto, type Panorama, type Shown } from './walk3d';
 
-const PANORAMA: Panorama = { id: 'p1', lon: 2.3466, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '', credit: 0, image: 'p1.jpg', links: [] };
+const PANORAMA: Panorama = { id: 'p1', lon: 2.3466, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '', credit: 0, image: 'p1.jpg', links: [], cell: '0_0' };
 // a print facing south-east, a little above the horizon (a camera's lens: the photo's [0, 1]² to directions)
 const M = [0.6, 0.05, -0.2, -0.45, -0.1, 0.5, -0.02, -0.7, 0.3];
 
@@ -32,6 +32,7 @@ function photo(id: string, shown: Shown): OldPhoto {
     years: [1900, 1900],
     credit: '',
     image: `photos/${id}.webp`,
+    images: null,
     flipped: false,
     shown: [shown],
     status: 'checked',

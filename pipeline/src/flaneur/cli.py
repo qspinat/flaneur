@@ -82,6 +82,7 @@ from flaneur import (
     stats,
     stood,
     survey,
+    tiles,
     versions,
 )
 from flaneur.addresses import Addresses
@@ -6194,10 +6195,11 @@ def _write_scene(answering: tuple) -> None:
             p["in_3d"] = p["id"] in in_scene
         write_json(paths.WEB_DATA / "walk.json", site)
     write_json(paths.WEB_DATA / "scene.json", built)
+    cells = tiles.write(site, built, paths.WEB_DATA)  # what the pages load, by area
     weight = sum(f.stat().st_size for f in paths.WEB_DATA.rglob("*") if f.is_file()) / 2**20
     typer.echo(
         f"{len(built['panoramas'])} panoramas, {len(built['photos'])} photos, "
-        f"{len(holding)} panoramas copiés ; données du site : {weight:.0f} Mo ; "
+        f"{len(holding)} panoramas copiés ; {cells} cases ; données du site : {weight:.0f} Mo ; "
         f"écrit dans {paths.WEB_DATA / 'scene.json'}"
     )
 
