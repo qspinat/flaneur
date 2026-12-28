@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Album, Cells, cellOf, cellsAround, nearestCell, type Index, type Listed } from './data';
+import { Album, Cells, Outdated, cellOf, cellsAround, nearestCell, type Index, type Listed } from './data';
 import type { Photo } from './walk';
 
 const HERE = { lon: 2.3421, lat: 48.8501 };
@@ -30,16 +30,26 @@ describe('the cells', () => {
   });
 
   it('are asked for once, not at all when there is none, and again after a failure', async () => {
-    const fetched = vi.fn(async (name: string) => name);
-    const cells = new Cells('walk', 'v1', new Set(['1_1', '2_2']), fetched);
+    const fetched = vi.fn(async (name: string) => ({ version: 'v1', name }));
+    const cells = new Cells('walk', 'v1', new Set(['1_1', '2_2']), fetched, () => {});
     fetched.mockRejectedValueOnce(new Error('offline'));
 
     await expect(cells.load('1_1')).rejects.toThrow('offline');
-    expect(await cells.load('1_1')).toBe('walk/1_1.json?v=v1');
+    expect((await cells.load('1_1'))?.name).toBe('walk/1_1.json?v=v1');
     await cells.load('1_1');
     expect(await cells.load('9_9')).toBeNull();
 
     expect(fetched).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a cell put online since the page opened', () => {
+  it('is refused, and said, rather than mixed with the others', async () => {
+    const failed = vi.fn();
+    const cells = new Cells('scene', 'v1', new Set(['1_1']), async () => ({ version: 'v2' }), failed);
+
+    await expect(cells.load('1_1')).rejects.toBeInstanceOf(Outdated);
+    expect(failed).toHaveBeenCalledOnce();
   });
 });
 
@@ -48,7 +58,7 @@ describe('the album', () => {
     const asked: string[] = [];
     const album = new Album(index(listed('a', HERE), listed('b', HERE), listed('c', EAST)), async (name) => {
       asked.push(name);
-      return { photos: [whole('a'), whole('b')] };
+      return { version: 'v1', photos: [whole('a'), whole('b')] };
     });
 
     const before = album.get('a');

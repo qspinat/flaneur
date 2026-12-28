@@ -10,7 +10,7 @@ import {
   pointers,
   shownHere,
   statusLabel,
-  stepTarget,
+  linkAhead,
   toward,
   turn,
   yawOf,
@@ -73,12 +73,13 @@ describe('the street, loaded a cell at a time', () => {
     street.add('0_0', near());
     const p2 = street.panorama('p2')!;
 
-    const before = stepTarget(street, p2, 90);
+    const before = street.led(p2, linkAhead(p2, 90)!);
     street.add('1_0', there());
+    const q1 = street.led(p2, linkAhead(p2, 90)!)!;
 
-    expect(before).toBeNull();
-    expect(stepTarget(street, p2, 90)?.id).toBe('q1');
-    expect(stepTarget(street, street.panorama('q1')!, 270)?.id).toBe('p2');
+    expect(before).toBeUndefined();
+    expect(q1.id).toBe('q1');
+    expect(street.led(q1, linkAhead(q1, 270)!)?.id).toBe('p2');
   });
 
   it('keeps each picture its own credit, and a cell added twice once', () => {
@@ -123,8 +124,10 @@ describe('the 3D walk', () => {
   });
 
   it('steps along the link most nearly ahead, none when none is', () => {
-    expect(stepTarget(STREET, SCENE.panoramas[0], 80)?.id).toBe('p2');
-    expect(stepTarget(STREET, SCENE.panoramas[0], 200)).toBeNull();
+    const [p1] = SCENE.panoramas;
+
+    expect(STREET.led(p1, linkAhead(p1, 80)!)?.id).toBe('p2');
+    expect(linkAhead(p1, 200)).toBeNull();
   });
 
   it('starts at the panorama nearest a spot', () => {

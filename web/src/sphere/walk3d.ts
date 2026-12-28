@@ -85,6 +85,11 @@ export class Street {
     this.photos.push(...scene.photos);
   }
 
+  /** Whether a cell is loaded. */
+  has(cell: string): boolean {
+    return this.cells.has(cell);
+  }
+
   panorama(id: string): Panorama | undefined {
     return this.byId.get(id);
   }
@@ -244,12 +249,11 @@ export function pointers(street: Street, here: Panorama, range: [number, number]
   return found;
 }
 
-/** The panorama along the link most nearly the way one looks, if one is ahead. */
-export function stepTarget(street: Street, here: Panorama, heading: number): Panorama | null {
-  const ahead = here.links.filter((link) => Math.abs(turn(heading, link[1])) <= STEP_DEG && street.led(here, link));
-  if (!ahead.length) return null;
-  const best = ahead.reduce((a, b) => (Math.abs(turn(heading, a[1])) <= Math.abs(turn(heading, b[1])) ? a : b));
-  return street.led(here, best) ?? null;
+/** The link most nearly the way one looks, if one is ahead. */
+export function linkAhead(here: Panorama, heading: number): Link | null {
+  const away = ([, b]: Link) => Math.abs(turn(heading, b));
+  const ahead = here.links.filter((link) => away(link) <= STEP_DEG);
+  return ahead.reduce<Link | null>((best, link) => (best && away(best) <= away(link) ? best : link), null);
 }
 
 export function nearestTo(street: Street, lon: number, lat: number): Panorama {

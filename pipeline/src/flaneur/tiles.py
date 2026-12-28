@@ -5,8 +5,8 @@ for the pipeline.
 
     index.json          {"version", "start", "photos": [[id, lon, lat, heading, from, to, home]],
                          "streets": [cell, …]}
-    walk/<cell>.json    {"photos": […]}, as in walk.json
-    scene/<cell>.json   {"credits", "panoramas", "photos"}, as in scene.json but for links:
+    walk/<cell>.json    {"version", "photos"}, as in walk.json
+    scene/<cell>.json   {"version", "credits", "panoramas", "photos"}, as in scene.json but for links:
                          [index in the cell, bearing, metres], or [index, bearing, metres, cell]
 
 `home`: the cell of the panorama the photo is placed in (none: not in 3D). The web's data.ts
@@ -90,23 +90,20 @@ def index_of(photos: list[dict], scene: dict) -> dict:
 
 def write(walk: dict, scene: dict, out_dir: Path) -> int:
     """Writes the index and the cells into `out_dir`, those of no use any more removed; how many
-    cells. `version` (of the cells' content) is asked with them: a page never mixes two."""
+    cells. Each says the `version` (of all their content) the index says: a page left open while
+    another is put online sees that they differ, and starts again (data.ts)."""
     photos = walk["photos"]
     folders = {"walk": of_walk(photos), "scene": of_scene(scene, photos)}
-    texts = {
-        folder: {c: _compact(found) for c, found in sorted(cells.items())}
-        for folder, cells in folders.items()
-    }
     index = index_of(photos, scene)
-    version = hashlib.sha256(_compact([texts, index]).encode()).hexdigest()[:8]
-    for folder, cells in texts.items():
-        for c, text in cells.items():
-            write_text(out_dir / folder / f"{c}.json", text)
+    version = hashlib.sha256(_compact([folders, index]).encode()).hexdigest()[:8]
+    for folder, cells in folders.items():
+        for c, found in cells.items():
+            write_text(out_dir / folder / f"{c}.json", _compact({"version": version, **found}))
         for path in (out_dir / folder).glob("*.json"):
             if path.stem not in cells:
                 path.unlink()
     write_text(out_dir / "index.json", _compact({"version": version, **index}))
-    return sum(map(len, texts.values()))
+    return sum(map(len, folders.values()))
 
 
 def _compact(data: object) -> str:

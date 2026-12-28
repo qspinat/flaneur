@@ -41,16 +41,18 @@ import {
   pointers,
   shownHere,
   statusLabel,
-  stepTarget,
+  linkAhead,
   toward,
   turn,
   yawOf,
+  type Link,
   type OldPhoto,
   type Panorama,
   type Scene,
 } from './walk3d';
 
 const URL_AFTER_MS = 300; // the link is written once the view rests
+const LATE_MS = 1500; // a cell beside waited for so long before going without it
 const FADE_MS = 700; // from one panorama to the next
 const GROUND = -0.45; // radians below the horizon: where the ways on are shown
 const HIDDEN_DEG = 70; // a way farther than this from the way one looks is hidden
@@ -89,6 +91,8 @@ class Walk3d {
   private album: Album;
   private years: Years;
   private here!: Panorama;
+  private shown: Panorama | null = null; // the one whose picture the viewer has
+  private trip = 0; // each time one sets off somewhere: what comes late for an earlier one is dropped
   private going: number | null = null; // the heading one will face, while the next panorama comes
   private facing = ''; // the photo of the walk one faces
   private maps: Maps | null = null;
@@ -148,17 +152,29 @@ class Walk3d {
     this.walk = this.album.all();
   }
 
-  /** The panorama nearest a place, wherever the nearest street is. */
+  /** The panorama nearest a place, wherever the nearest street is; an error when the place's own
+   *  street cannot be had (never another taken for it). */
   private async goNear(place: { lon: number; lat: number }, heading: number): Promise<void> {
-    await this.around(place);
-    if (!this.street.panoramas.some((p) => cellsAround(place).includes(p.cell))) await this.load(nearestCell(this.index.streets, place) ?? '');
-    await this.go(nearestTo(this.street, place.lon, place.lat), heading);
+    const mine = ++this.trip;
+    const [own, ...beside] = cellsAround(place);
+    const around = this.around(place);
+    // the panorama nearest may stand just across the edge: the cells beside waited for, not long
+    const late = new Promise((resolve) => window.setTimeout(resolve, LATE_MS));
+    if (this.index.streets.includes(own)) {
+      await this.load(own).catch(() => this.load(own)); // once more
+      await Promise.race([around, late]);
+    } else await around;
+    if (!this.index.streets.includes(own) && !beside.some((cell) => this.street.has(cell))) await this.load(nearestCell(this.index.streets, place) ?? '');
+    if (mine === this.trip) await this.go(nearestTo(this.street, place.lon, place.lat), heading);
   }
 
   /** The panorama a photo was placed in, facing it; false for one not in 3D. */
   private async goToPhoto(id: string): Promise<boolean> {
     const cell = this.album.listed.get(id)?.home;
-    if (cell) await this.load(cell);
+    if (!cell) return false;
+    const mine = ++this.trip;
+    await this.load(cell);
+    if (mine !== this.trip) return true; // gone elsewhere meanwhile
     const photo = this.street.photos.find((p) => p.id === id);
     const home = photo && this.street.homeOf(photo);
     if (!photo || !home) return false;
@@ -187,7 +203,8 @@ class Walk3d {
   /** Stand in panorama `p`, looking `heading` (degrees), faded in from where one stood; where
    *  one stood when it cannot be shown. */
   private async go(p: Panorama, heading = this.here ? this.heading : 0): Promise<void> {
-    const before = this.here;
+    const mine = ++this.trip;
+    const before = this.shown;
     this.layer.clear();
     this.here = p;
     this.going = heading;
@@ -198,7 +215,8 @@ class Walk3d {
     $('here-prints').replaceChildren();
     $('here-strip').hidden = true;
     $('notice').hidden = true;
-    const around = this.around(p); // beside its picture
+    let loaded = false;
+    const around = this.around(p).then(() => (loaded = true)); // beside its picture
     try {
       await this.viewer.setPanorama(image(p), {
         sphereCorrection: correction(p),
@@ -206,20 +224,41 @@ class Walk3d {
         transition: before ? { speed: FADE_MS, rotation: false, effect: 'fade' } : false,
         showLoader: !before,
       });
+      if (mine !== this.trip) return; // gone elsewhere meanwhile
+      this.shown = p;
     } catch (error) {
-      if (this.here !== p) return;
-      this.going = null;
+      if (mine !== this.trip) return;
       if (!before) throw error; // the first: the page says so
       this.here = before; // the viewer still shows it
       this.notLoaded();
     }
-    await around;
-    if (this.here !== p && this.here !== before) return; // gone elsewhere meanwhile
     this.going = null;
     this.buildWays();
-    this.drawPhotos();
     this.looked(true);
+    const whole = loaded; // else drawn with what is there, and again once the cells near are
+    this.drawPhotos();
+    if (!whole) {
+      await around;
+      if (mine !== this.trip) return;
+      this.drawPhotos();
+      this.looked(true);
+    }
     (window as unknown as { ready: boolean }).ready = true; // polled by tests/visual/walk3d.mjs
+  }
+
+  /** Along a link: its cell is loaded first if it could not be yet. */
+  private async follow(link: Link): Promise<void> {
+    const mine = ++this.trip;
+    const from = this.here;
+    if (!this.street.led(from, link) && link[3]) await this.load(link[3]);
+    const there = this.street.led(from, link);
+    if (there && mine === this.trip) await this.go(there);
+  }
+
+  /** Set off (`trip`), a street that cannot be had said, unless one set off again since. */
+  private setOff(trip: () => Promise<unknown>): void {
+    const after = this.trip + 1;
+    trip().catch(() => this.trip <= after && this.notLoaded());
   }
 
   private notLoaded(): void {
@@ -235,13 +274,14 @@ class Walk3d {
     this.viewer.addEventListener('size-updated', () => this.placeOnScreen());
     this.viewer.addEventListener('zoom-updated', () => this.placeOnScreen());
     this.viewer.addEventListener('click', ({ data }) => {
+      if (!this.here) return;
       const photo = this.layer.at(this.viewer.dataHelper.sphericalCoordsToVector3({ yaw: data.yaw, pitch: data.pitch }));
       if (photo) return this.showCard(photo);
       this.showCard(null);
       if (data.pitch < GROUND / 2) this.step(bearingOf(this.here, data.yaw)); // on the ground
     });
     document.addEventListener('keydown', (e) => {
-      if (this.planOpen() || typing(e)) return;
+      if (!this.here || this.planOpen() || typing(e)) return; // the first street still to come
       const { yaw, pitch } = this.viewer.getPosition();
       if (e.key === 'ArrowLeft') this.viewer.rotate({ yaw: yaw - Math.PI / 12, pitch });
       else if (e.key === 'ArrowRight') this.viewer.rotate({ yaw: yaw + Math.PI / 12, pitch });
@@ -256,13 +296,13 @@ class Walk3d {
     $('card-close').addEventListener('click', () => this.showCard(null));
     $('here-close').addEventListener('click', () => this.showNear(null));
     window.addEventListener('hashchange', () => {
-      if (location.hash !== this.hash()) this.followLink().catch(() => this.notLoaded());
+      if (location.hash !== this.hash()) this.setOff(() => this.followLink());
     });
   }
 
   private step(bearing: number): void {
-    const next = stepTarget(this.street, this.here, bearing);
-    if (next) void this.go(next);
+    const link = linkAhead(this.here, bearing);
+    if (link) this.setOff(() => this.follow(link));
   }
 
   private hash(): string {
@@ -272,6 +312,7 @@ class Walk3d {
   /** The way one looks changed (`stepped`: or where one stands): the photo of the walk one
    *  faces, at once when it changes; the map and the link once the view rests. */
   private looked(stepped: boolean): void {
+    if (!this.here) return;
     const facing = toward(this.walk, this.here, this.heading);
     if (stepped) $<HTMLAnchorElement>('back').href = `./${mapHash(this.here)}`; // the plan, where one stands
     if (stepped || (facing?.id ?? '') !== this.facing) {
@@ -386,19 +427,18 @@ class Walk3d {
   /** The ways on from this panorama, on the ground toward each. */
   private buildWays(): void {
     $('ways').replaceChildren(
-      ...this.here.links.flatMap((link) => {
-        const there = this.street.led(this.here, link);
-        if (!there) return []; // its cell could not be loaded
-        const b = button('way', '', () => void this.go(there));
+      ...this.here.links.map((link) => {
+        const b = button('way', '', () => this.setOff(() => this.follow(link)));
         b.dataset.bearing = String(link[1]);
         b.setAttribute('aria-label', 'Avancer par là');
-        return [b];
+        return b;
       }),
     );
   }
 
   /** The ways and the pointers where their bearing is on screen. */
   private placeOnScreen(): void {
+    if (!this.here) return; // the viewer moves before the first panorama is known
     const looking = this.heading;
     for (const b of $('ways').children as HTMLCollectionOf<HTMLElement>) {
       const bearing = Number(b.dataset.bearing);
@@ -471,10 +511,10 @@ class Walk3d {
     $('plan').hidden = false;
     this.maps.openPlan($('plan-map'), this.spot, (id) => {
       this.closePlan();
-      void this.goToPhoto(id).then((gone) => {
+      this.setOff(async () => {
         const spot = this.album.listed.get(id);
-        return gone || !spot ? undefined : this.goNear(spot, spot.heading ?? this.heading);
-      }).catch(() => this.notLoaded());
+        if (!(await this.goToPhoto(id)) && spot) await this.goNear(spot, spot.heading ?? this.heading);
+      });
     });
     $('plan-close').focus();
   }

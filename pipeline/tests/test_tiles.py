@@ -83,3 +83,4 @@ def test_the_cells_of_a_place_left_are_removed_and_the_version_follows_their_con
 
     assert [f.stem for f in (tmp_path / "walk").glob("*.json")] == [tiles.cell(*HERE)]
     assert before != after == json.loads((tmp_path / "index.json").read_text())["version"]
+    assert {json.loads(f.read_text())["version"] for f in tmp_path.glob("*/*.json")} == {after}

@@ -1,6 +1,6 @@
 /** The site's data by area (see the pipeline's tiles.py): an index of every photo, loaded first,
  *  then the cells one walks in. */
-import { json, type Photo } from './walk';
+import { DATA, json, type Photo } from './walk';
 
 /** A photo as the index has it: what the plan draws. */
 export interface Listed {
@@ -58,28 +58,59 @@ export function nearestCell(cells: string[], { lon, lat }: Place): string | null
   return cells.reduce<string | null>((best, cell) => (best && away(best) <= away(cell) ? best : cell), null);
 }
 
+/** A cell of another version than the index: the site was put online again meanwhile. */
+export class Outdated extends Error {}
+
+const RESTARTED = 'flaneur.restarted'; // the version started again for, in this tab
+
+/** After a cell that could not be had: when the site was put online again since this page
+ *  opened, the page starts again where it is (once a version, whatever the caches say). */
+export async function restartIfOutdated(version: string): Promise<void> {
+  const now = await fetch(`${DATA}index.json`, { cache: 'reload' }).then((r) => r.json() as Promise<{ version: string }>);
+  if (now.version === version || sessionStorage.getItem(RESTARTED) === now.version) return;
+  sessionStorage.setItem(RESTARTED, now.version);
+  location.reload();
+}
+
 /** The cells of one kind (`walk`, `scene`), each asked for once; one that failed, again. */
 export class Cells<T> {
   private asked = new Map<string, Promise<T | null>>();
   private folder: string;
   private version: string;
   private known: Set<string>; // those there are: the others hold nothing
-  private fetched: (name: string) => Promise<T>;
+  private fetched: (name: string) => Promise<T & { version: string }>;
+  private failed: () => void;
 
-  constructor(folder: string, version: string, known: Set<string>, fetched: (name: string) => Promise<T> = json) {
+  constructor(
+    folder: string,
+    version: string,
+    known: Set<string>,
+    fetched: (name: string) => Promise<T & { version: string }> = json,
+    failed: () => void = () => void restartIfOutdated(version).catch(() => {}),
+  ) {
     this.folder = folder;
     this.version = version;
     this.known = known;
     this.fetched = fetched;
+    this.failed = failed;
   }
 
   load(cell: string): Promise<T | null> {
     let found = this.asked.get(cell);
     if (!found) {
-      found = this.known.has(cell) ? this.fetched(`${this.folder}/${cell}.json?v=${this.version}`) : Promise.resolve(null);
+      found = this.known.has(cell) ? this.read(cell) : Promise.resolve(null);
       this.asked.set(cell, found);
-      found.catch(() => this.asked.delete(cell));
+      found.catch(() => {
+        this.asked.delete(cell);
+        this.failed();
+      });
     }
+    return found;
+  }
+
+  private async read(cell: string): Promise<T> {
+    const found = await this.fetched(`${this.folder}/${cell}.json?v=${this.version}`);
+    if (found.version !== this.version) throw new Outdated(cell);
     return found;
   }
 }
@@ -90,7 +121,7 @@ export class Album {
   private whole = new Map<string, Photo>();
   private cells: Cells<{ photos: Photo[] }>;
 
-  constructor(index: Index, fetched?: (name: string) => Promise<{ photos: Photo[] }>) {
+  constructor(index: Index, fetched?: (name: string) => Promise<{ version: string; photos: Photo[] }>) {
     this.listed = new Map(index.photos.map((p) => [p.id, p]));
     this.cells = new Cells('walk', index.version, new Set(index.photos.map(cellOf)), fetched);
   }
