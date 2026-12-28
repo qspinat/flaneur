@@ -1,9 +1,9 @@
-// The 3D walk's scene (scene.json, see pipeline scene.build3d) and what is worked out of it
+// The 3D walk's scene (scene/<cell>.json, see pipeline tiles.py) and what is worked out of it
 // without the viewer: where photos show, the way on, the photo of the walk one faces.
 import type { Cutting } from '../plate';
 import { shownIn, type Photo } from '../walk';
 
-export type Link = [index: number, bearing: number, metres: number];
+export type Link = [panorama: string, bearing: number, metres: number, cell?: string]; // no cell: its own
 
 /** A panorama of today: levelled from its azimuth (where its picture's centre faces), roll and
  *  pitch (as measured by the pipeline's `flaneur level`). */
@@ -15,9 +15,9 @@ export interface Panorama {
   roll: number;
   pitch: number;
   taken: string;
-  credit: number; // in Scene.credits
+  credit: string;
   image: string; // on the site (a photo in it), else on Panoramax
-  links: Link[]; // the next ones along the street, by index in Scene.panoramas
+  links: Link[]; // the next ones along the street
 }
 
 /** An old photo in a panorama: a 3×3 matrix (row by row) from the photo's [0, 1]² to
@@ -28,13 +28,12 @@ export interface Registration {
   view: { heading: number; pitch: number; fov: number };
 }
 
-/** Where a photo shows: a flat print in a panorama (see normalised for a scene written before
- *  the prints). */
+/** Where a photo shows: a flat print in a panorama. */
 export interface Shown {
   panorama: string;
   registration: Registration;
-  strength: number; // 1 (a scene written before the prints: fading on the neighbours)
-  metres: number; // how far its panorama stands from the photo's home (0 there; see normalised)
+  strength: number;
+  metres: number; // how far its panorama stands from the photo's home (0 there)
 }
 
 /** What of it is drawn (Cutting): the plate its prints were cut to, else the walk's framing of
@@ -44,7 +43,7 @@ export interface OldPhoto extends Cutting {
   title: string;
   years: [number | null, number | null];
   credit: string;
-  image: string;
+  images: Record<string, string>; // each size, as the walk has it
   flipped: boolean;
   shown: Shown[]; // its home first
   status: 'checked' | 'near' | 'automatic'; // said yes or placed by hand; near; not seen yet
@@ -54,13 +53,42 @@ export interface OldPhoto extends Cutting {
   pin_approx: boolean; // its photographer's place only approached: a print's panorama
 }
 
+/** A cell's scene, as read. */
 export interface Scene {
   credits: string[];
-  panoramas: Panorama[];
+  panoramas: (Omit<Panorama, 'credit'> & { credit: number })[]; // in credits
   photos: OldPhoto[];
 }
 
-/** A photo of the walk, where it was taken (walk.json). */
+/** The street as loaded so far, a cell at a time. */
+export class Street {
+  readonly photos: OldPhoto[] = [];
+  private byId = new Map<string, Panorama>();
+  private added = new Set<Scene>();
+
+  add(scene: Scene): void {
+    if (this.added.has(scene)) return;
+    this.added.add(scene);
+    for (const p of scene.panoramas) this.byId.set(p.id, { ...p, credit: scene.credits[p.credit] });
+    this.photos.push(...scene.photos);
+  }
+
+  get panoramas(): Panorama[] {
+    return [...this.byId.values()];
+  }
+
+  /** Where a link leads (none: its cell not loaded). */
+  led([id]: Link): Panorama | undefined {
+    return this.byId.get(id);
+  }
+
+  /** The panorama a photo was placed in. */
+  homeOf(photo: OldPhoto): Panorama | undefined {
+    return this.byId.get(photo.shown[0].panorama);
+  }
+}
+
+/** A photo of the walk, where it was taken (see walk.ts). */
 export type WalkSpot = Pick<Photo, 'id' | 'lon' | 'lat' | 'heading' | 'street' | 'arrondissement'>;
 
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
@@ -169,7 +197,7 @@ export function shownHere(photos: OldPhoto[], panorama: string, range: [number, 
     if (here && shownIn(photo.years, range, whole)) found.push([photo, here]);
   }
   const under = ([photo, here]: [OldPhoto, Shown]) => (photo.shown[0].panorama === panorama ? -1 : here.metres);
-  return found.sort((a, b) => under(b) - under(a) || a[1].strength - b[1].strength); // before the prints, by strength
+  return found.sort((a, b) => under(b) - under(a) || a[1].strength - b[1].strength);
 }
 
 /** An old photo taken this near where one stands is « d'ici »: as near as a panorama must be to
@@ -194,54 +222,26 @@ export function photosNear(
 }
 
 /** The photos near, in the years chosen, not shown on this panorama: the way to their home. */
-const indexed = new WeakMap<Scene, Map<string, Panorama>>();
-
-/** A scene as read, in the shape of today's (one written before the prints: each copy as far
- *  as can be, below the home; no walls, ground nor camera standing kept). */
-export function normalised(scene: Scene): Scene {
-  for (const p of scene.panoramas) {
-    delete (p as Panorama & { walls?: unknown }).walls;
-    delete (p as Panorama & { ground?: unknown }).ground;
-  }
-  for (const photo of scene.photos) {
-    photo.shown = photo.shown.map(({ panorama, registration, strength, metres }, i) => ({
-      panorama,
-      registration,
-      strength,
-      metres: metres ?? (i ? Number.MAX_VALUE : 0),
-    }));
-  }
-  return scene;
-}
-
-/** The scene's panoramas by id, made once. */
-function byId(scene: Scene): Map<string, Panorama> {
-  let found = indexed.get(scene);
-  if (!found) indexed.set(scene, (found = new Map(scene.panoramas.map((p) => [p.id, p]))));
-  return found;
-}
-
-export function pointers(scene: Scene, here: Panorama, range: [number, number], whole: boolean): { photo: OldPhoto; home: Panorama; bearing: number }[] {
+export function pointers(street: Street, here: Panorama, range: [number, number], whole: boolean): { photo: OldPhoto; home: Panorama; bearing: number }[] {
   const found = [];
-  for (const photo of scene.photos) {
+  for (const photo of street.photos) {
     if (!shownIn(photo.years, range, whole) || photo.shown.some((s) => s.panorama === here.id)) continue;
-    const home = byId(scene).get(photo.shown[0].panorama);
+    const home = street.homeOf(photo);
     if (home && metres(here, home) <= POINTED_M) found.push({ photo, home, bearing: bearing(here, home) });
   }
   return found;
 }
 
-/** The panorama along the link most nearly the way one looks, if one is ahead. */
-export function stepTarget(scene: Scene, here: Panorama, heading: number): Panorama | null {
-  const ahead = here.links.filter(([, b]) => Math.abs(turn(heading, b)) <= STEP_DEG);
-  if (!ahead.length) return null;
-  const best = ahead.reduce((a, b) => (Math.abs(turn(heading, a[1])) <= Math.abs(turn(heading, b[1])) ? a : b));
-  return scene.panoramas[best[0]];
+/** The link most nearly the way one looks, if one is ahead. */
+export function linkAhead(here: Panorama, heading: number): Link | null {
+  const away = ([, b]: Link) => Math.abs(turn(heading, b));
+  const ahead = here.links.filter((link) => away(link) <= STEP_DEG);
+  return ahead.reduce<Link | null>((best, link) => (best && away(best) <= away(link) ? best : link), null);
 }
 
-export function nearestTo(scene: Scene, lon: number, lat: number): Panorama {
+export function nearestTo(street: Street, lon: number, lat: number): Panorama {
   const spot = { lon, lat };
-  return scene.panoramas.reduce((a, b) => (metres(a, spot) <= metres(b, spot) ? a : b));
+  return street.panoramas.reduce((a, b) => (metres(a, spot) <= metres(b, spot) ? a : b));
 }
 
 /** The photo of the walk nearest where one stands and facing most nearly the way one looks;

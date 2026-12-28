@@ -771,5 +771,8 @@
   "MOST_SHIFT_M": "5.0",
   "PRODUCER": "'Immergis pour la Ville de Paris'",
   "SPREAD_DEG": "20.0"
+ },
+ "flaneur.tiles": {
+  "GRID": "[0.0034, 0.00225]"
  }
 }

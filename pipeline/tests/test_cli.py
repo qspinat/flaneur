@@ -2388,7 +2388,8 @@ def test_only_the_photos_placed_with_a_registration_go_to_3d(monkeypatch):
 def test_a_match_placement_reaches_the_3d_walk_with_its_status(monkeypatch, tmp_path):
     from test_scene3d import REG, _photo, _picture
 
-    (tmp_path / "walk.json").write_text(json.dumps({"photos": [{"id": "pm:1", "in_3d": True}]}))
+    listed = _photo("pm:1").for_site() | {"in_3d": True, "links": {}}
+    (tmp_path / "walk.json").write_text(json.dumps({"photos": [listed]}))
     (tmp_path / "panoramas").mkdir()
     (tmp_path / "panoramas" / "p1.jpg").touch()
     row = {"registration": REG, "inputs": "h", "flipped": False, "status": "near"}
@@ -2420,6 +2421,9 @@ def test_a_match_placement_reaches_the_3d_walk_with_its_status(monkeypatch, tmp_
 
     shown = json.loads((tmp_path / "scene.json").read_text())["photos"]
     assert [(p["id"], p["status"]) for p in shown] == [("pm:1", "near")]
+    ((id, *_, home),) = json.loads((tmp_path / "index.json").read_text())["photos"]
+    cell = json.loads(next((tmp_path / "scene").glob(f"{home}.*.json")).read_text())
+    assert [p["id"] for p in cell["photos"]] == [id] == ["pm:1"]  # as the pages load it
 
 
 def test_porter_carries_a_placement_of_match_too(monkeypatch, tmp_path):

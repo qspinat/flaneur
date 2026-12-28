@@ -1,6 +1,7 @@
 import type { Maps, Plan } from './map';
 import { clipToPlate } from './plate';
 import { $, Years, drawPlate, outLinks, typing, button } from './page';
+import { Album, loadIndex, type Index, type Listed } from './data';
 import {
   DATA,
   density,
@@ -14,13 +15,12 @@ import {
   door3d,
   format3d,
   mapPlace,
-  json,
   largest,
+  photo3d,
   photoIdFrom,
   placeNote,
   span,
   srcsetOf,
-  richest,
   idsShownIn,
   shownIn,
   yearsTaken,
@@ -28,7 +28,6 @@ import {
   yearsLabel,
   type Direction,
   type Photo,
-  type Walk,
 } from './walk';
 
 const LINGER_MS = 1500; // looking at a photograph this long, one may turn: its other ways are fetched
@@ -36,7 +35,7 @@ const AROUND_YEARS = 5; // the 3D walk opens on the photo's years, and this many
 const PLAN_LAST = 1950; // the plan's years end here, or at the last year a photograph has
 
 /** The years the 3D walk opens on from a photo: its own, and this many either side. */
-function around(photo: Photo): [number, number] {
+function around(photo: Pick<Photo, 'years'>): [number, number] {
   const years = span(photo.years);
   return years ? [years[0] - AROUND_YEARS, years[1] + AROUND_YEARS] : [FIRST_YEAR, LAST_YEAR];
 }
@@ -142,9 +141,23 @@ function keepCreditClear(): void {
 // the home page is the plan: its code is fetched at once, beside the photographs' list
 const planCode = photoIdFrom(location.hash) ? undefined : import('./map');
 
+const NOT_LOADED = "Les photographies n'ont pas pu être chargées. Rechargez la page dans un instant.";
+
+/** The ways and dates drawn again, the button in focus still so after (told by its words); `way`:
+ *  the one come by from the keyboard, not drawn yet when one arrived. */
+function keepingFocus(redraw: () => void, way: string | null): void {
+  const held = document.activeElement?.closest('.onward, .era')?.textContent;
+  const waiting = way && document.activeElement === $('to-plan');
+  redraw();
+  const button = held
+    ? [...$('walk').querySelectorAll<HTMLElement>('.onward, .era')].find((b) => b.textContent === held)
+    : waiting && $('walk').querySelector<HTMLElement>(way);
+  if (button) button.focus({ preventScroll: true });
+}
+
 class Walker {
-  private byId: Map<string, Photo>;
-  private photos: Photo[];
+  private album: Album; // the photos, whole once the cell they were taken in is loaded
+  private photos: Listed[]; // all of them, as the plan draws them
   private here!: Photo;
   private showingToday = false;
   private maps: Maps | null = null;
@@ -155,11 +168,14 @@ class Walker {
   private yearsFrame = 0;
   private box = { width: 0, height: 0 }; // the photograph's frame on the stage, as last drawn
   private lingered = 0; // the timer fetching the other ways ahead
+  private seen: Promise<void>; // the first photograph on screen (or not to be had): it comes alone
+  private trip = 0; // each time one goes somewhere: a photograph that comes late is dropped
   private refocus: string | null = null; // the way's selector to focus on the next photo (keyboard)
 
-  constructor(photos: Photo[]) {
+  constructor(index: Index) {
+    const { photos } = index;
     this.photos = photos;
-    this.byId = new Map(photos.map((p) => [p.id, p]));
+    this.album = new Album(index);
     keepCreditClear();
     // the photograph's frame: when it changes (a phone turned, a window resized), the size
     // fitting it is chosen again
@@ -181,14 +197,16 @@ class Walker {
     $('minimap').addEventListener('click', () => this.toPlan());
     $('minimap').addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && this.toPlan());
     $('start').addEventListener('click', () => {
-      this.setWelcomeAside();
-      this.enter(richest(this.photos));
+      this.wait(index.start, (photo) => {
+        if (!photo) return void ($('welcome-text').textContent = NOT_LOADED);
+        this.setWelcomeAside();
+        this.enter(photo);
+      });
     });
     $('welcome-close').addEventListener('click', () => this.setWelcomeAside());
     // the welcome's 3D door: on the photograph its picture shows (named on it), its words kept
-    const shown = this.byId.get($('door-3d').dataset.photo ?? '');
-    const door = shown && door3dOf(shown);
-    if (door) $<HTMLAnchorElement>('door-3d').href = door.href;
+    const shown = this.album.listed.get($('door-3d').dataset.photo ?? '');
+    if (shown?.in_3d) $<HTMLAnchorElement>('door-3d').href = `3d.html${photo3d(shown.id, around(shown))}`;
     $('door-3d').addEventListener('click', () => this.setWelcomeAside());
     // the plan's « En 3D »: where the plan is, the photograph chosen on it if any, its years
     const to3d = $<HTMLAnchorElement>('to-3d');
@@ -214,6 +232,9 @@ class Walker {
         for (const el of $('walk').querySelectorAll<HTMLElement>(`[data-way="${way}"]`)) el.classList.toggle('lit', on);
       });
     }
+    this.seen = new Promise((resolve) => {
+      for (const type of ['load', 'error']) $('photo').addEventListener(type, () => resolve(), { once: true });
+    });
     // a photograph first: it alone, then the maps (most of the code's weight)
     $<HTMLImageElement>('photo').addEventListener(
       'load',
@@ -239,9 +260,20 @@ class Walker {
       return;
     }
     const id = photoIdFrom(location.hash);
-    const photo = id ? this.byId.get(id) : undefined;
-    if (photo) this.showPhoto(photo);
-    else void this.showPlan(this.here as Photo | undefined);
+    this.wait(id, (photo) => {
+      if (photo) this.showPhoto(photo);
+      else void this.showPlan(this.here as Photo | undefined); // unknown, or not to be had
+    });
+  }
+
+  /** A photograph waited for, then what is done with it (undefined: not to be had), unless one
+   *  went elsewhere since. */
+  private wait(id: string | null | undefined, then: (photo: Photo | undefined) => void): void {
+    const mine = ++this.trip;
+    void this.album
+      .load(id)
+      .catch(() => undefined)
+      .then((found) => mine === this.trip && then(found));
   }
 
   private onKey(event: KeyboardEvent): void {
@@ -279,13 +311,14 @@ class Walker {
 
   /** The plan, with `photo` chosen on it (none: the welcome, until set aside). */
   private async showPlan(photo?: Photo): Promise<void> {
+    this.trip++;
     $('walk').hidden = true;
     $('home').hidden = false;
     $('welcome').hidden = !!photo || !!this.chosen || welcomed();
     if (!this.plan) {
       const { Plan } = await (planCode ?? import('./map'));
       if ($('home').hidden) return; // the address changed meanwhile: the plan waits to be seen
-      const choose = (id: string | null) => this.choose(id ? (this.byId.get(id) ?? null) : null);
+      const choose = (id: string | null) => this.wait(id, (photo) => this.choose(photo ?? null));
       this.plan ??= new Plan($('map'), this.photos, choose, overlaysPadding());
       this.showYears();
     }
@@ -296,6 +329,7 @@ class Walker {
 
   /** A photograph chosen on the plan: its print, laid over the plan. */
   private choose(photo: Photo | null, reveal = false): void {
+    this.trip++;
     this.chosen = photo;
     $('print').hidden = !photo;
     if (photo) $('welcome').hidden = true;
@@ -327,13 +361,14 @@ class Walker {
       const [range, whole] = [this.years.range, this.years.whole];
       const ids = idsShownIn(this.photos, range, whole);
       this.plan?.only(ids);
-      this.maps?.only(ids, ids); // the small map alike, its rings among them
+      this.maps?.only(ids); // the small map alike
       if (this.chosen && !shownIn(this.chosen.years, range, whole)) this.choose(null);
     });
   }
 
   /** Into a photograph from the plan: its print grows into it. */
   private enter(photo: Photo): void {
+    this.trip++;
     setAddress(hashOf(photo.id), true);
     morph($('print-img'), $('photo'), () => this.showPhoto(photo));
   }
@@ -354,8 +389,10 @@ class Walker {
   /** Walk one step: the picture moves the way I go, then the next one comes in. */
   step(way: Direction): void {
     const link = this.here.links[way];
-    const next = link && this.byId.get(link.id);
-    if (!next || this.moving) return;
+    if (!link || this.moving) return;
+    const next = this.album.get(link.id);
+    if (!next) return this.wait(link.id, (photo) => photo && this.step(way)); // its cell still coming
+    this.trip++;
     // a way taken from the keyboard: the same way stays in focus on the next photo
     const from = document.activeElement?.closest('.step, .onward');
     this.refocus = from ? `.${from.classList.contains('step') ? 'step' : 'onward'}[data-way="${way}"]` : null;
@@ -380,6 +417,7 @@ class Walker {
   }
 
   private go(photo: Photo): void {
+    this.trip++;
     setAddress(hashOf(photo.id), true);
     this.arrive(photo);
   }
@@ -404,11 +442,21 @@ class Walker {
     drawPlate(photo);
     this.drawSteps(photo);
     this.drawWays(photo);
-    if (this.refocus) {
-      ($('walk').querySelector<HTMLElement>(this.refocus) ?? $('to-plan')).focus({ preventScroll: true });
-      this.refocus = null;
-    }
     this.drawAbout();
+    // the photos it leads to, some perhaps in cells still to come: their ways and dates then
+    const led = [...Object.values(photo.links).map((link) => link?.id), ...photo.eras].filter((id): id is string => !!id);
+    const way = this.refocus; // taken from the keyboard: in focus again here
+    this.refocus = null;
+    if (way) ($('walk').querySelector<HTMLElement>(way) ?? $('to-plan')).focus({ preventScroll: true });
+    if (led.some((id) => !this.album.get(id))) {
+      void Promise.allSettled(led.map((id) => this.album.load(id))).then(() => {
+        if (this.here !== photo) return;
+        keepingFocus(() => {
+          this.drawWays(photo);
+          this.drawEras(photo);
+        }, way);
+      });
+    }
     this.maps?.show(photo);
     setAddress(hashOf(photo.id), false); // last: the address never stands in the way of the photo
   }
@@ -448,8 +496,10 @@ class Walker {
   /** Fetch ahead, quietly, the photograph `id` names: the very file it will be shown with (the
    *  browser keeps it; asking again is free). */
   private fetchAhead(id: string | undefined): void {
-    const photo = id ? this.byId.get(id) : undefined;
-    if (photo) Object.assign(new Image(), { fetchPriority: 'low', src: DATA + this.sizeFor(photo) });
+    void this.album
+      .load(id)
+      .then((photo) => photo && Object.assign(new Image(), { fetchPriority: 'low', src: DATA + this.sizeFor(photo) }))
+      .catch(() => {});
   }
 
   /** Where each way leads: the photograph there, small, with how far and when; laid out as
@@ -458,17 +508,17 @@ class Walker {
     $('onwards').replaceChildren(
       ...WAYS.flatMap(({ way, label }) => {
         const link = photo.links[way];
-        const there = link && this.byId.get(link.id);
-        if (!there) return [];
+        const there = this.album.get(link?.id);
+        if (!link || !there) return [];
         const item = button('onward', '', () => this.step(way));
         item.dataset.way = way;
         const img = Object.assign(document.createElement('img'), {
           alt: '',
           loading: 'lazy',
           sizes: '56px', // as wide as style.css draws it (.onward img)
-          srcset: srcsetOf(there.images),
-          src: DATA + largest(there.images),
         });
+        // after the photograph: on a slow line, they would hold it back
+        void this.seen.then(() => Object.assign(img, { srcset: srcsetOf(there.images), src: DATA + largest(there.images) }));
         img.classList.toggle('mirrored', !!there.flipped);
         const words = document.createElement('span');
         words.className = 'onward-words';
@@ -508,7 +558,7 @@ class Walker {
   }
 
   private drawEras(photo: Photo): void {
-    const eras = erasOf(photo, this.byId);
+    const eras = erasOf(photo, (id) => this.album.get(id));
     const buttons: HTMLButtonElement[] =
       eras.length > 1
         ? eras.map((p) => {
@@ -534,10 +584,10 @@ class Walker {
   }
 }
 
-json<Walk>('walk.json')
-  .then((walk) => new Walker(walk.photos))
+loadIndex()
+  .then((index) => new Walker(index))
   .catch(() => {
     $('home').hidden = false;
     $('welcome').hidden = false;
-    $('welcome-text').textContent = "Les photographies n'ont pas pu être chargées. Rechargez la page dans un instant.";
+    $('welcome-text').textContent = NOT_LOADED;
   });

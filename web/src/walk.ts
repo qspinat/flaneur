@@ -41,10 +41,6 @@ export interface Photo extends Framed {
   aspect: number | null; // height over width (null in an older export)
 }
 
-export interface Walk {
-  photos: Photo[];
-}
-
 export const DATA = 'data/'; // relative: the site may be served from a sub-path
 
 /** How many device pixels to draw per CSS pixel (maps, the 3D view, the photographs): at most
@@ -164,15 +160,9 @@ export function arrondissementLabel(n: number | null): string {
 }
 
 /** This photo and the same view at other dates, oldest first. */
-export function erasOf(photo: Photo, byId: Map<string, Photo>): Photo[] {
-  const all = [photo, ...photo.eras.map((id) => byId.get(id)).filter((p): p is Photo => !!p)];
+export function erasOf(photo: Photo, get: (id: string) => Photo | undefined): Photo[] {
+  const all = [photo, ...photo.eras.map(get).filter((p): p is Photo => !!p)];
   return all.sort((a, b) => (a.years[0] ?? 9999) - (b.years[0] ?? 9999));
-}
-
-/** Where a walk begins best: the photo with the most ways on (and a view of today). */
-export function richest(photos: Photo[]): Photo {
-  const ways = (p: Photo) => Object.values(p.links).filter(Boolean).length + (p.today ? 1 : 0);
-  return photos.reduce((best, p) => (ways(p) > ways(best) ? p : best));
 }
 
 /** The years shown: from the first photographs of Paris to today. */
@@ -228,10 +218,20 @@ export function parse3d(hash: string): Place3d | null {
   return { lon, lat, heading: ((heading % 360) + 360) % 360, range: [min, max] };
 }
 
+/** A data file the site did not give. */
+export class NotFetched extends Error {
+  readonly status: number;
+
+  constructor(name: string, status: number) {
+    super(`${name}: ${status}`);
+    this.status = status;
+  }
+}
+
 /** A data file of the site. */
-export async function json<T>(name: string): Promise<T> {
-  const response = await fetch(`${DATA}${name}`);
-  if (!response.ok) throw new Error(`${name}: ${response.status}`);
+export async function json<T>(name: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${DATA}${name}`, init);
+  if (!response.ok) throw new NotFetched(name, response.status);
   return response.json() as Promise<T>;
 }
 

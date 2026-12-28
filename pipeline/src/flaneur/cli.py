@@ -82,6 +82,7 @@ from flaneur import (
     stats,
     stood,
     survey,
+    tiles,
     versions,
 )
 from flaneur.addresses import Addresses
@@ -381,6 +382,7 @@ def export_walk(images: bool = True) -> None:
             seeds = [me for me in every if not me.shown]
             kept = export.write_seeds(seeds, client, paths.RAW / "images", paths.SEEDED)
         typer.echo(f"{kept} images d'amorces gardées à part ({paths.SEEDED})")
+        _write_tiles()  # the images of photos left are gone: the pages are not to name them
         typer.echo(f"écrit dans {paths.WEB_DATA}")
     s = export.summary(walk)
     typer.echo(
@@ -6173,6 +6175,15 @@ def write_scene() -> None:
     _write_scene(_placing_answers())
 
 
+def _write_tiles() -> int:
+    """What the pages load, by area (see tiles), from the walk and the scene as written; how many
+    cells (none before the first scene)."""
+    if not (paths.WEB_DATA / "scene.json").exists():
+        return 0
+    walk, built = (read_json(paths.WEB_DATA / f"{name}.json") for name in ("walk", "scene"))
+    return tiles.write(walk, built, paths.WEB_DATA)
+
+
 def _write_scene(answering: tuple) -> None:
     """The 3D scene written (see write_scene), from the placing page's answers as read."""
     with closing(db.connect(paths.DB_PATH)) as conn:
@@ -6194,10 +6205,11 @@ def _write_scene(answering: tuple) -> None:
             p["in_3d"] = p["id"] in in_scene
         write_json(paths.WEB_DATA / "walk.json", site)
     write_json(paths.WEB_DATA / "scene.json", built)
+    cells = _write_tiles()
     weight = sum(f.stat().st_size for f in paths.WEB_DATA.rglob("*") if f.is_file()) / 2**20
     typer.echo(
         f"{len(built['panoramas'])} panoramas, {len(built['photos'])} photos, "
-        f"{len(holding)} panoramas copiés ; données du site : {weight:.0f} Mo ; "
+        f"{len(holding)} panoramas copiés ; {cells} cases ; données du site : {weight:.0f} Mo ; "
         f"écrit dans {paths.WEB_DATA / 'scene.json'}"
     )
 
