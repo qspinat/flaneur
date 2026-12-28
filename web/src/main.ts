@@ -17,6 +17,7 @@ import {
   json,
   largest,
   photoIdFrom,
+  placeNote,
   span,
   srcsetOf,
   richest,
@@ -308,6 +309,7 @@ class Walker {
     clipToPlate(img, photo); // an Albert-Kahn plate: its frame left out
     $('print-when').textContent = whenLabel(photo.years);
     $('print-title').textContent = photo.title;
+    $('print-place').textContent = placeNote(photo);
     setDoor3d($('print-3d'), photo);
     if (reveal) {
       // once the print has its picture (and the sheet its height): what is left clear is known
@@ -496,6 +498,7 @@ class Walker {
     $('when').textContent = today ? today.taken.slice(0, 4) : whenLabel(photo.years);
     $('title').textContent = photo.title;
     $('caption').textContent = photo.caption ?? '';
+    $('place').textContent = placeNote(photo);
     $('credit').replaceChildren(
       ...(today
         ? [`Vue d'aujourd'hui : ${today.credit}. `, ...outLinks(today.url, 'Ouvrir dans Panoramax')]

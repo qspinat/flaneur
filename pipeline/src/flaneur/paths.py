@@ -40,6 +40,8 @@ PAIR_MATCHES = (  # each pair's raw matches, made once (matcher), as views are c
 )
 WALLS_FITTED = RAW / "walls_fitted"  # each panorama's walls fitted, kept (see _Scenes)
 FIXES = PILOT / "panorama_fixes.json"  # panoramas placed with each other (reconstruct)
+STARTS = PILOT / "starts.json"  # where each photo is first looked for (amorces, see starts)
+ALIKE = RAW / "alike"  # each panorama described to be recognised (see starts.Describer)
 PLACINGS = OVERRIDES / "placings.jsonl"  # the user's answers on the placing page
 WALLS = OVERRIDES / "walls.jsonl"  # today's walls drawn and removed by hand
 TILTS = PILOT / "panorama_tilts.json"  # how each one's camera leaned (level)

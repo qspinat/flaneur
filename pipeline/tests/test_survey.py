@@ -130,3 +130,20 @@ def test_what_was_set_right_is_read_back_with_where_each_stood(tmp_path):
     survey.save(tmp_path / "s.json", found, where)
 
     assert survey.load(tmp_path / "s.json") == {i: (found[i], where[i]) for i in found}
+
+
+def test_an_area_added_beside_leaves_what_was_set_right_and_what_was_not():
+    here = {"set": (0.0, 0.0, 90.0), "not": (5.0, 0.0, 90.0), "moved": (9.0, 0.0, 90.0)}
+    before = {
+        "set": (survey.SetRight(3.0, (1.0, 0.0), 1, 4), here["set"]),
+        "moved": (survey.SetRight(2.0, None, 1, 2), (0.0, 0.0, 90.0)),
+    }
+    now = {i: survey.SetRight(7.0, None, 2, 2) for i in ("not", "moved", "new")}
+
+    kept = survey.kept(before, now, {"set", "not", "moved"}, {**here, "new": (20.0, 0.0, 0.0)})
+
+    assert kept == {
+        "set": survey.SetRight(3.0, (1.0, 0.0), 1, 4),  # though not found now
+        "moved": now["moved"],  # stands elsewhere: judged again
+        "new": now["new"],
+    }

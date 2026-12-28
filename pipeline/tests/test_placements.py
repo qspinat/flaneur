@@ -4,7 +4,7 @@ import pytest
 from PIL import Image
 from shapely.geometry import LineString, Point
 
-from flaneur import db, panoramax, placements
+from flaneur import db, dedup, panoramax, placements, starts
 from flaneur.gazetteer import to_metres
 from flaneur.pilot import _panorama_views
 
@@ -272,11 +272,10 @@ def test_a_print_given_its_negatives_placement_gets_no_seed(tmp_path):
     assert placements.seeds(conn, tmp_path / "pilot", pilot.AREA, placed={"pm:other"}) == []
 
 
-def test_a_negative_is_shown_by_the_print_a_person_placed_rather_than_one_only_seeded(tmp_path):
-    from flaneur import dedup
-
+def _two_prints(tmp_path, a: str, b: str):
+    """Two prints of one negative (pm:a standing for it), placed with these confidences."""
     conn = db.connect(tmp_path / "f.sqlite")
-    for photo_id, confidence in (("pm:a", "seed"), ("pm:b", "high")):
+    for photo_id, confidence in (("pm:a", a), ("pm:b", b)):
         conn.execute(
             "INSERT INTO photos (id, source, source_id, license, credit, raw) "
             f"VALUES ('{photo_id}', 'pm', '{photo_id}', 'CC0', 'x', '{{}}')"
@@ -291,7 +290,102 @@ def test_a_negative_is_shown_by_the_print_a_person_placed_rather_than_one_only_s
     conn.execute(
         "INSERT INTO copies (photo_id, negative) VALUES ('pm:a', 'pm:a'), ('pm:b', 'pm:a')"
     )
+    return conn
+
+
+def test_a_negative_is_shown_by_the_print_a_person_placed_rather_than_one_only_seeded(tmp_path):
+    conn = _two_prints(tmp_path, "seed", "high")
 
     rows = placements.publishable(conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True)
+
+    assert [r["photo_id"] for r in rows] == ["pm:b"]
+
+
+def test_a_negative_is_shown_by_the_print_whose_camera_is_known_even_if_only_seeded(tmp_path):
+    conn = _two_prints(tmp_path, "seed", "high")
+
+    rows = placements.publishable(
+        conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True, first={"pm:a": 1}
+    )
+
+    assert [r["photo_id"] for r in rows] == ["pm:a"]
+
+
+def test_a_photo_starts_at_the_panorama_most_like_it_when_one_was_found(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    _photo(conn, tmp_path / "pilot", "pm:door", door=pilot.AREAS["cite"].centroid)
+    found = {
+        "pm:door": {
+            "lon": 2.3521,
+            "lat": 48.8549,
+            "heading": 135.0,
+            "within": starts.mark(placements.said(conn, ["pm:door"])["pm:door"]),
+        }
+    }
+
+    (seed,) = placements.seeds(conn, tmp_path / "pilot", pilot.AREA, found=found)
+
+    assert (seed["lon"], seed["lat"], seed["heading"]) == (2.3521, 48.8549, 135.0)
+    assert seed["confidence"] == placements.SEED
+
+
+def test_a_photo_is_looked_for_around_the_museums_position_or_its_door(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    door = pilot.AREAS["cite"].centroid
+    _photo(conn, tmp_path / "pilot", "ak:1", camera=(2.3525, 48.8547))
+    _photo(conn, tmp_path / "pilot", "pm:door", door=door)
+
+    said = placements.said(conn, ["ak:1", "pm:door", "pm:unknown"])
+
+    assert set(said) == {"ak:1", "pm:door"}
+    assert said["ak:1"].contains(to_metres(Point(2.3525, 48.8547)))
+    assert said["pm:door"].centroid.distance(door) < 0.5
+
+
+def test_a_start_found_where_the_caption_no_longer_puts_the_photo_is_not_used(tmp_path):
+    from flaneur import pilot
+
+    conn = db.connect(tmp_path / "f.sqlite")
+    door = pilot.AREAS["cite"].centroid
+    _photo(conn, tmp_path / "pilot", "pm:door", door=door)
+    before = starts.mark(starts.searched(Point(door.x + 200, door.y), None))
+    found = {"pm:door": {"lon": 2.35, "lat": 48.85, "heading": 135.0, "within": before}}
+
+    (seed,) = placements.seeds(conn, tmp_path / "pilot", pilot.AREA, found=found)
+
+    at = to_metres(Point(seed["lon"], seed["lat"]))
+    assert at.distance(door) < 0.5 and seed["heading"] is None
+
+
+@pytest.mark.parametrize(
+    ("first", "shown"),
+    [
+        ({"pm:a": 1, "pm:b": 0}, "pm:b"),  # one said yes to, before one only found
+        ({"pm:a": 1, "pm:b": 1}, "pm:a"),
+        ({"pm:b": 2}, "pm:b"),
+        ({}, "pm:a"),
+    ],
+)
+def test_of_two_prints_the_one_whose_place_is_surest_stands(tmp_path, first, shown):
+    conn = _two_prints(tmp_path, "high", "seed")
+
+    rows = placements.publishable(
+        conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True, first=first
+    )
+
+    assert [r["photo_id"] for r in rows] == [shown]
+
+
+def test_a_known_print_that_cannot_be_shown_hides_no_other(tmp_path):
+    conn = _two_prints(tmp_path, "seed", "high")
+    conn.execute("UPDATE placements SET is_street_view = 0 WHERE photo_id = 'pm:a'")
+
+    rows = placements.publishable(
+        conn, tmp_path / "pilot", dedup.negatives(conn), seeded=True, first={"pm:a": 0}
+    )
 
     assert [r["photo_id"] for r in rows] == ["pm:b"]

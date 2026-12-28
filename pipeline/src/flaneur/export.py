@@ -15,7 +15,7 @@ Links (thresholds fixed in the design before looking at the result):
 import json
 import re
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, astuple, dataclass, field
 from pathlib import Path
@@ -105,8 +105,8 @@ class WalkPhoto:
     no_3d: bool = (
         False  # no panorama sees it: answered so on the placing page, or none near (far_from_3d)
     )
-    # only a start (placements.SEED): matched, not shown until its camera is confirmed
-    seeded: bool = False
+    seeded: bool = False  # only a start (placements.SEED): matched, its camera not confirmed
+    approximate: bool = False  # one likely enough to be shown there (starts.LIKELY)
     pin_approx: bool = False  # its photographer's place only approached (a print's panorama)
     image: str | None = None  # path of the exported image, relative to the data folder
     # each size's width as written, by its side
@@ -119,6 +119,16 @@ class WalkPhoto:
     today: Today | None = None
     links: dict[str, Link | None] = field(default_factory=dict)
     eras: list[str] = field(default_factory=list)
+
+    @property
+    def shown(self) -> bool:
+        """On the site: not a start only, or one likely enough."""
+        return not self.seeded or self.approximate
+
+    @property
+    def heading_seen(self) -> float | None:
+        """The way it looked, unless only guessed (a start's): then every view is to try."""
+        return None if self.seeded else self.heading
 
     def for_site(self) -> dict:
         """What the site reads (walk.json)."""
@@ -135,6 +145,7 @@ class WalkPhoto:
             "heading": self.heading,
             "street": self.street,
             "arrondissement": self.arrondissement,
+            "approximate": self.approximate,
             # each size, by its width in pixels (the site builds its srcset from them): a side
             # bounds the longer edge, so a portrait is narrower than its side
             "images": self.image
@@ -196,6 +207,8 @@ def photos(
     reviews_path: Path,
     situated: dict[str, dict] | None = None,
     placed: dict[str, dict] | None = None,
+    known: Mapping[str, int] | None = None,
+    likely: Collection[str] = (),
 ) -> list[WalkPhoto]:
     """The walk's photos, with the last decision of the review applied: a photo judged not a
     street view is left out, a confirmed or fixed one takes the reviewed place and direction;
@@ -204,12 +217,14 @@ def photos(
     set on the placing page (`placed`: lon, lat, heading, at, by print; on any print of the
     negative) wins over a review made before it. A place `situated` only approached (`approx`:
     a print's panorama, the photographer elsewhere) says so; today's picture is chosen as for
-    any camera found (not a place set by hand)."""
+    any camera found (not a place set by hand). Of a negative's prints, one whose place is
+    `known` stands for it (see placements.publishable). One only started from, but whose start
+    is `likely` (see starts.LIKELY), is shown there, said approximate."""
     situated, placed = situated or {}, placed or {}
     negatives = dedup.negatives(conn)
     decisions = review.decisions_by_photo(reviews_path, negatives)
     walk = []
-    for r in placements.publishable(conn, pilot_dir, negatives, seeded=True):
+    for r in placements.publishable(conn, pilot_dir, negatives, seeded=True, first=known):
         info = json.loads(
             (pilot_dir / "photos" / safe_name(r["photo_id"]) / "info.json").read_text()
         )
@@ -255,6 +270,8 @@ def photos(
                 moved_by_review=bool(by_hand) and _moved(r, by_hand),
                 flipped=flipped,
                 seeded=seeded,
+                # one with a heading: its start still holds (see placements.seeds)
+                approximate=seeded and r["photo_id"] in likely and r["heading"] is not None,
                 pin_approx=place is found and bool(found.get("approx")),
             )
         )
@@ -304,7 +321,8 @@ def link(walk: list[WalkPhoto]) -> None:
                     keep(best, "back", distance, other)
             if distance <= TURN_M and TURN_DEG[0] <= abs(turned) <= TURN_DEG[1]:
                 keep(best, "right" if turned > 0 else "left", distance, other)
-            if distance < ERA_M and abs(turned) <= ERA_DEG and other.years != me.years:
+            exact = not me.approximate and not other.approximate
+            if exact and distance < ERA_M and abs(turned) <= ERA_DEG and other.years != me.years:
                 keep(eras, tuple(other.years), distance, other)
         me.links = {
             k: Link(best[k][1].id, round(best[k][0])) if k in best else None for k in DIRECTIONS
@@ -344,14 +362,15 @@ def build(
     walk: list[WalkPhoto],
 ) -> list[WalkPhoto]:
     """The walk (its photos where each is best known: see photos), linked, each photo with its
-    view of today chosen (images not yet written); a seed not confirmed is left out."""
-    walk = [me for me in walk if not me.seeded]
+    view of today chosen (images not yet written); a seed not confirmed is left out, unless
+    shown as approximate: then with no view of today, nor other dates of the same view."""
+    walk = [me for me in walk if me.shown]
     link(walk)
     tiles = _tiles(pilot_dir)
     matched = dict(conn.execute("SELECT photo_id, match_panoramax_id FROM placements"))
     for me in walk:
         # a place fixed by hand no longer shows what the matched picture showed: unchecked
-        if not me.moved_by_review:
+        if not me.moved_by_review and not me.approximate:
             me.today = choose_today(me, matched.get(me.id), tiles)
     return walk
 
