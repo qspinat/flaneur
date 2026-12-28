@@ -100,6 +100,7 @@ export class Album {
   readonly listed: Map<string, Listed>;
   private grid: Grid;
   private whole = new Map<string, Photo>();
+  private byCell = new Map<string, Photo[]>();
   private cells: Cells<{ photos: Photo[] }>;
 
   constructor(index: Index, fetched?: (name: string) => Promise<{ photos: Photo[] }>) {
@@ -120,10 +121,15 @@ export class Album {
     return this.get(id);
   }
 
-  /** The photos taken in a cell. */
-  async cell(cell: string): Promise<Photo[]> {
+  /** The photos taken in a cell, loaded. */
+  async cell(cell: string): Promise<void> {
     const photos = (await this.cells.load(cell))?.photos ?? [];
+    this.byCell.set(cell, photos);
     for (const p of photos) this.whole.set(p.id, p);
-    return photos;
+  }
+
+  /** The photos taken in a cell, if loaded. */
+  taken(cell: string): Photo[] {
+    return this.byCell.get(cell) ?? [];
   }
 }

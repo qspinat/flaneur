@@ -8,10 +8,10 @@ HERE = {"lon": 2.3421, "lat": 48.8501}
 EAST = {**HERE, "lon": HERE["lon"] + tiles.GRID[0]}
 
 
-def _photo(id: str, at: dict, ways: int = 0) -> dict:
+def _photo(id: str, at: dict, ways: int = 0, in_3d: bool = True) -> dict:
     links = {d: {"id": "x"} if n < ways else None for n, d in enumerate(("forward", "back"))}
     said = {"heading": 90.0, "years": [1900, 1905], "today": None}
-    return {"id": id, **at, **said, "links": links, "images": {"960": f"{id}.webp"}}
+    return {"id": id, **at, **said, "links": links, "in_3d": in_3d, "images": {"960": f"{id}.webp"}}
 
 
 def _panorama(id: str, at: dict, links: list, credit: int = 0) -> dict:
@@ -68,6 +68,28 @@ def test_a_photo_the_walk_no_longer_has_is_not_in_the_street(scene):
     cells = tiles.of_scene(scene, [_photo("q", HERE)])
 
     assert not any(s["photos"] for s in cells.values())
+
+
+@pytest.mark.parametrize(
+    ("marked", "in_scene", "home"),
+    [(True, True, tiles.cell(EAST)), (True, False, None), (False, True, None)],
+)
+def test_a_photo_is_in_3d_when_the_walk_and_the_scene_both_say_so(
+    scene, tmp_path, marked, in_scene, home
+):
+    if not in_scene:
+        scene["photos"] = []
+
+    tiles.write({"photos": [_photo("p", HERE, in_3d=marked)]}, scene, tmp_path)
+
+    def read(pattern: str) -> list[dict]:
+        return [json.loads(f.read_text()) for f in tmp_path.glob(pattern)]
+
+    [index], [walk] = read("index.json"), read("walk/*.json")
+    drawn = [p["id"] for s in read("scene/*.json") for p in s["photos"]]
+    assert index["photos"][0][-1] == home
+    assert walk["photos"][0]["in_3d"] == bool(home)
+    assert drawn == (["p"] if home else [])
 
 
 def test_a_cell_changed_is_another_file_the_others_the_same_those_left_removed(scene, tmp_path):

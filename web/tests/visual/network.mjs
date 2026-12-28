@@ -33,6 +33,19 @@ const hold = async (page, cell, { fail = 0, stall = false } = {}) => {
   });
   return letGo;
 };
+/** Holds a panorama's picture until let go: `asked`, once the page wants it. */
+const holdPicture = async (page, p) => {
+  let letGo, wanted;
+  const free = new Promise((resolve) => (letGo = resolve));
+  const asked = new Promise((resolve) => (wanted = resolve));
+  const name = p.image.split('/').slice(-3).join('/');
+  await page.route((url) => url.href.includes(name), async (route) => {
+    wanted();
+    await free;
+    await route.continue().catch(() => {});
+  });
+  return { asked, letGo };
+};
 const until = (page, what, arg) => page.waitForFunction(what, arg, { timeout: 20000 }).then(() => true, () => false);
 const street = ({ lon, lat }, heading = 0) => format3d({ lon, lat, heading, range: [1850, 2026] });
 const goTo = (page, place) => page.evaluate((hash) => (location.hash = hash), street(place));
@@ -87,6 +100,80 @@ const [own, next] = [cellOfPanorama[n], cellOfPanorama[across[0]]];
   letGo();
   await page.waitForTimeout(2500);
   check(near(await whereNow(page), edge) < 20, 'a place that comes late does not take one back to it');
+  await page.close();
+}
+{
+  // a place not known, asked for while the picture of the first is still to come: the first is
+  // whole; and one that is known, asked for before its street came: gone to
+  const { page, go } = await open(`3d.html${street(edge)}`);
+  const picture = await holdPicture(page, edge);
+  await go();
+  await picture.asked;
+  await page.evaluate(() => (location.hash = '#photo=unknown'));
+  await page.waitForTimeout(300);
+  picture.letGo();
+  check(await until(page, () => document.querySelector('#ways > *')), 'a link that leads nowhere does not stop the street that comes');
+  await page.close();
+  const other = await open(`3d.html${street(edge)}`);
+  const free = await hold(other.page, `scene/${own}`, { stall: true });
+  await other.go();
+  await other.page.waitForTimeout(500);
+  await goTo(other.page, far);
+  await until(other.page, () => window.ready);
+  free();
+  await other.page.waitForTimeout(1500);
+  check(near(await whereNow(other.page), far) < 1 && (await other.page.evaluate(() => document.querySelector('#minimap canvas'))), 'another place asked for before the first came is the one gone to, its map there');
+  await other.page.close();
+}
+{
+  // a step while the picture of the last is still to come, into a street that cannot be had
+  const lost = scene.panoramas.find((p, i) => cellOfPanorama[i] === next && cellOf(rounded(p)) === next && near([edge.lon, edge.lat], p) > 50);
+  const beyond = edge.links.find(([j]) => j !== across[0] && cellOfPanorama[j] === own);
+  const { page, go } = await open(`3d.html${street(scene.panoramas[beyond[0]], Math.round((beyond[1] + 180) % 360))}`);
+  await hold(page, `scene/${next}`, { fail: 99 });
+  await go();
+  await until(page, () => window.ready);
+  const picture = await holdPicture(page, edge);
+  await goTo(page, edge);
+  await picture.asked;
+  await goTo(page, lost); // cannot be had
+  const said = await until(page, () => !document.getElementById('notice').hidden);
+  picture.letGo();
+  check(said && (await until(page, (k) => document.querySelectorAll('#ways > *').length === k, edge.links.length)), 'a step that fails leaves the one before it whole');
+  await page.close();
+}
+{
+  // the photos of a place left, or never reached, do not take those of where one stands
+  const by = walk.photos.find((p) => p.in_3d && p.heading != null && near([far.lon, far.lat], p) > 700 && scene.panoramas.some((q) => near([p.lon, p.lat], q) < 8));
+  const { page, go } = await open(`3d.html${street(by, by.heading)}`);
+  const plate = () => page.evaluate(() => { const at = document.getElementById('plate'); return at.hidden ? '' : at.textContent.trim(); });
+  const turned = async () => {
+    await page.keyboard.press('ArrowLeft');
+    await page.waitForTimeout(400);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(800);
+    return plate();
+  };
+  await go();
+  await until(page, () => window.ready);
+  await page.waitForTimeout(500);
+  const before = await turned();
+  const letGo = await hold(page, `*/${cellOf(far)}`, { stall: true });
+  await goTo(page, far);
+  await page.waitForTimeout(300);
+  await goTo(page, { ...by, lon: by.lon + 0.00001 });
+  await page.evaluate((h) => (location.hash = h), street(by, by.heading));
+  await page.waitForTimeout(2000);
+  letGo();
+  await page.waitForTimeout(1000);
+  check(before && (await turned()) === before, 'photos that come late are not those of where one stands');
+  const picture = far.image.split('/').slice(-3).join('/');
+  await page.route((url) => url.href.includes(picture), (route) => route.abort());
+  await goTo(page, far);
+  await until(page, () => !document.getElementById('notice').hidden);
+  await page.waitForTimeout(500);
+  const [kept, ways] = [await plate(), await page.evaluate(() => document.querySelectorAll('#ways > *').length)];
+  check(kept && ways, 'a picture that cannot be had leaves the photos of where one stands');
   await page.close();
 }
 {

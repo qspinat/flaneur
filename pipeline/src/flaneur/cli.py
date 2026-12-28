@@ -382,8 +382,8 @@ def export_walk(images: bool = True) -> None:
             seeds = [me for me in every if not me.shown]
             kept = export.write_seeds(seeds, client, paths.RAW / "images", paths.SEEDED)
         typer.echo(f"{kept} images d'amorces gardées à part ({paths.SEEDED})")
+        _write_tiles()  # the images of photos left are gone: the pages are not to name them
         typer.echo(f"écrit dans {paths.WEB_DATA}")
-    _write_tiles()  # the images of photos left are gone: the pages are not to name them
     s = export.summary(walk)
     typer.echo(
         f"{s['photos']} photos dont {s['reviewed']} relues ; avec un lien en avant "

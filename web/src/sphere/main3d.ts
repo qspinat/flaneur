@@ -81,6 +81,7 @@ function newViewer(): Viewer {
 }
 
 type Still = () => boolean; // whether a trip is still the last one begun
+type Trip = (still: Still) => Promise<void>;
 
 class Walk3d {
   private viewer: Viewer;
@@ -93,7 +94,9 @@ class Walk3d {
   private years: Years;
   private here!: Panorama;
   private shown: Panorama | null = null; // the one whose picture the viewer has
-  private trips = 0; // how many times one set off somewhere (see trip)
+  private trips = 0; // how many times one set off somewhere (see setOff)
+  private goes = 0; // and came to a panorama (see go)
+  private begun!: { resolve: () => void; reject: (error: unknown) => void }; // see start
   private going: number | null = null; // the heading one will face, while the next panorama comes
   private facing = ''; // the photo of the walk one faces
   private maps: Maps | null = null;
@@ -131,26 +134,30 @@ class Walk3d {
     return DATA + fitting(photo.images, this.viewer.container.clientWidth * density());
   }
 
-  /** Where the link says (a place, or a photo: where it was placed), else where a walk begins
-   *  best. */
-  async start(): Promise<void> {
-    const still = this.trip();
-    if (await this.followLink(still)) return;
-    const start = this.album.listed.get(this.index.start!)!;
-    await this.goNear(start, start.heading ?? 0, still);
+  /** Where the link says, else where a walk begins best; done once one stands in a street,
+   *  wherever one set off for since. */
+  start(): Promise<void> {
+    window.addEventListener('hashchange', () => {
+      const trip = this.here && location.hash === this.hash() ? null : this.linked();
+      if (trip) this.setOff(trip);
+    });
+    return new Promise((resolve, reject) => {
+      this.begun = { resolve, reject };
+      const start = this.album.listed.get(this.index.start!)!;
+      this.setOff(this.linked() ?? ((still) => this.goNear(start, start.heading ?? 0, still)));
+    });
   }
 
-  /** A trip begun: whether it is still the last one. What comes late for an earlier one is
-   *  dropped: `still` goes with it, all the way. */
-  private trip(): Still {
+  /** Set off somewhere. What comes late for an earlier trip is dropped (`still`: whether this
+   *  one is the last); a street that cannot be had is said. */
+  private setOff(trip: Trip): void {
     const mine = ++this.trips;
-    return () => mine === this.trips;
-  }
-
-  /** Set off somewhere; a street that cannot be had is said, unless one set off again since. */
-  private setOff(trip: (still: Still) => Promise<unknown>): void {
-    const still = this.trip();
-    trip(still).catch(() => still() && this.notLoaded());
+    const still = () => mine === this.trips;
+    trip(still).catch((error) => {
+      if (!still()) return;
+      if (this.shown) this.notLoaded();
+      else this.begun.reject(error);
+    });
   }
 
   /** The panoramas of a cell, loaded. */
@@ -163,11 +170,7 @@ class Walk3d {
    *  cell. One that cannot be is left out, and asked for again at the next step. */
   private async around(place: { lon: number; lat: number }): Promise<void> {
     const cells = cellsAround(this.index.grid, place);
-    const [, ...photos] = await Promise.all([
-      Promise.allSettled(cells.map((cell) => this.load(cell))),
-      ...cells.map((cell) => this.album.cell(cell).catch(() => [])),
-    ]);
-    this.walk = photos.flat();
+    await Promise.allSettled(cells.flatMap((cell) => [this.load(cell), this.album.cell(cell)]));
   }
 
   /** The panorama nearest a place, wherever the nearest street is; an error when that street
@@ -179,7 +182,7 @@ class Walk3d {
     await this.load(nearest).catch(() => this.load(nearest)); // once more
     // the nearest panorama may stand just across the edge: the cells beside waited for, not long
     await Promise.race([around, new Promise((resolve) => window.setTimeout(resolve, LATE_MS))]);
-    if (still()) await this.go(nearestTo(this.street, place.lon, place.lat), heading, still);
+    if (still()) await this.go(nearestTo(this.street, place.lon, place.lat), heading);
   }
 
   /** The panorama a photo in 3D was placed in, facing it. */
@@ -187,33 +190,35 @@ class Walk3d {
     await this.load(cell!);
     if (!still()) return;
     const photo = this.street.photos.find((p) => p.id === id)!;
-    await this.go(this.street.homeOf(photo)!, photo.shown[0].registration.view.heading, still);
+    await this.go(this.street.homeOf(photo)!, photo.shown[0].registration.view.heading);
   }
 
   /** Along a link, its cell loaded first if it could not be yet. */
   private async follow(link: Link, still: Still): Promise<void> {
     if (link[3]) await this.load(link[3]);
-    if (still()) await this.go(this.street.led(link)!, this.heading, still);
+    if (still()) await this.go(this.street.led(link)!, this.heading);
   }
 
-  /** Go where the link says; false when it says nowhere this walk knows. */
-  private async followLink(still: Still): Promise<boolean> {
+  /** The trip to where the link says (a place, or a photo: where it was placed); none when it
+   *  says nowhere this walk knows. */
+  private linked(): Trip | null {
     const place = parse3d(location.hash);
     const asked = parsePhoto3d(location.hash);
     const photo = asked && this.album.listed.get(asked.id);
     if (place) {
       this.years.set(place.range);
-      await this.goNear(place, place.heading, still);
-    } else if (photo?.home) {
-      this.years.set(asked!.range);
-      await this.goToPhoto(photo, still);
-    } else return false;
-    return true;
+      return (still) => this.goNear(place, place.heading, still);
+    }
+    if (!photo?.home) return null;
+    this.years.set(asked!.range);
+    return (still) => this.goToPhoto(photo, still);
   }
 
   /** Stand in panorama `p`, looking `heading` (degrees), faded in from where one stood; where
-   *  one stood when it cannot be shown. */
-  private async go(p: Panorama, heading: number, still: Still): Promise<void> {
+   *  one stood when it cannot be shown. Dropped only for another panorama: one that a later
+   *  trip never reaches is still shown whole. */
+  private async go(p: Panorama, heading: number): Promise<void> {
+    const mine = ++this.goes;
     const before = this.shown;
     this.layer.clear();
     if (!this.here) this.listen(); // nothing to do before one stands somewhere
@@ -235,10 +240,10 @@ class Walk3d {
         transition: before ? { speed: FADE_MS, rotation: false, effect: 'fade' } : false,
         showLoader: !before,
       });
-      if (!still()) return;
+      if (mine !== this.goes) return;
       this.shown = p;
     } catch (error) {
-      if (!still()) return;
+      if (mine !== this.goes) return;
       if (!before) throw error; // the first: the page says so
       this.here = before; // the viewer still shows it
       this.notLoaded();
@@ -246,13 +251,15 @@ class Walk3d {
     this.going = null;
     this.buildWays();
     const draw = () => {
+      this.walk = cellsAround(this.index.grid, this.here).flatMap((cell) => this.album.taken(cell));
       this.drawPhotos();
       this.looked(true);
     };
     draw();
+    this.begun.resolve();
     if (!loaded) {
       await around; // drawn with what was there; again now, unless one left
-      if (!still()) return;
+      if (mine !== this.goes) return;
       draw();
     }
     (window as unknown as { ready: boolean }).ready = true; // polled by the visual tests
@@ -290,9 +297,6 @@ class Walk3d {
     });
     $('card-close').addEventListener('click', () => this.showCard(null));
     $('here-close').addEventListener('click', () => this.showNear(null));
-    window.addEventListener('hashchange', () => {
-      if (location.hash !== this.hash()) this.setOff((still) => this.followLink(still));
-    });
   }
 
   private step(bearing: number): void {
@@ -348,7 +352,7 @@ class Walk3d {
       }),
       // those near, drawn elsewhere: gone to
       ...pointers(this.street, this.here, range, whole).map(({ photo, home, bearing }) => {
-        const b = pin('par là', () => this.setOff((still) => this.go(home, photo.shown[0].registration.view.heading, still)));
+        const b = pin('par là', () => this.setOff(() => this.go(home, photo.shown[0].registration.view.heading)));
         b.dataset.bearing = String(bearing);
         b.setAttribute('aria-label', `${photo.title} : y aller`);
         return b;

@@ -41,7 +41,7 @@ def of_walk(photos: list[dict]) -> dict[str, dict]:
 
 def of_scene(scene: dict, photos: list[dict]) -> dict[str, dict]:
     """The panoramas by cell, and the photos by the cell of their home, each with its images'
-    sizes from the walk (one the walk no longer has: left out)."""
+    sizes from the walk (one it no longer has, or no longer in 3D: left out)."""
     panoramas = scene["panoramas"]
     of = [cell(p) for p in panoramas]
     cells = defaultdict(lambda: {"credits": [], "panoramas": [], "photos": []})
@@ -56,7 +56,7 @@ def of_scene(scene: dict, photos: list[dict]) -> dict[str, dict]:
         found = {**p, "credit": credits.index(credit), "links": links}
         cells[here]["panoramas"].append(found)
     home = {p["id"]: c for p, c in zip(panoramas, of, strict=True)}
-    images = {p["id"]: p["images"] for p in photos}
+    images = {p["id"]: p["images"] for p in photos if p["in_3d"]}
     for p in scene["photos"]:
         if p["id"] in images:
             at = cells[home[p["shown"][0]["panorama"]]]
@@ -84,8 +84,10 @@ def index_of(photos: list[dict], streets: dict[str, dict]) -> dict:
 
 def write(walk: dict, scene: dict, out_dir: Path) -> int:
     """Writes the cells into `out_dir`, then the index that names them, then removes those it no
-    longer does; how many cells."""
-    photos = walk["photos"]
+    longer does; how many cells. In 3D: the photos both say so, one of them written since the
+    other or not."""
+    held = {p["id"] for p in scene["photos"]}
+    photos = [{**p, "in_3d": p["in_3d"] and p["id"] in held} for p in walk["photos"]]
     streets = of_scene(scene, photos)
     files: dict[str, dict[str, str]] = {}
     for folder, cells in (("walk", of_walk(photos)), ("scene", streets)):

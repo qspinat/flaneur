@@ -51,6 +51,7 @@ function contentSecurityPolicy(): Plugin {
 
 // Two pages: the photo walk, and the 3D walk (three.js stays out of the photo walk).
 export default defineConfig({
+  appType: 'mpa', // a file that is not there is a 404 in development too, not the home page
   base: './', // relative: served at qspinat.github.io/flaneur/
   plugins: [contentSecurityPolicy()],
   test: { css: true }, // style.css read as itself in the tests, not emptied
