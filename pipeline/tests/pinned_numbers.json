@@ -773,8 +773,6 @@
   "SPREAD_DEG": "20.0"
  },
  "flaneur.tiles": {
-  "CELL_LAT": "0.00225",
-  "CELL_LON": "0.0034",
-  "DIRECTIONS": "['forward', 'back', 'left', 'right']"
+  "GRID": "[0.0034, 0.00225]"
  }
 }

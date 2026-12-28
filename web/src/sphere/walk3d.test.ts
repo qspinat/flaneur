@@ -15,15 +15,15 @@ import {
   turn,
   yawOf,
   type OldPhoto,
-  type Panorama,
+  type Link,
   type Scene,
   Street,
 } from './walk3d';
 
 const REG = { panorama: 'p1', m: [1, 0, 0, 0, 1, 0, 0, 0, 1], view: { heading: 30, pitch: 5, fov: 75 } };
 
-function panorama(id: string, lon: number, links: [number, number, number][] = []): Panorama {
-  return { id, lon, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '2024-05-01', credit: 0, image: `${id}.jpg`, links, cell: '' };
+function panorama(id: string, lon: number, links: Link[] = []) {
+  return { id, lon, lat: 48.852, azimuth: 120, roll: 2, pitch: -1, taken: '2024-05-01', credit: 0, image: `${id}.jpg`, links };
 }
 
 /** A photo shown on these panoramas ([panorama, metres from its home]), its home first. */
@@ -33,8 +33,7 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
     title: 'Rue',
     years,
     credit: 'Paris Musées',
-    image: `photos/${id}.webp`,
-    images: null,
+    images: { 960: `photos/${id}.webp` },
     flipped: false,
     shown: shown.map(([p, metres]) => ({ panorama: p, registration: { ...REG, panorama: p }, strength: 1, metres })),
     status: 'checked',
@@ -47,7 +46,7 @@ function photo(id: string, years: [number, number], shown: [string, number][]): 
 
 const SCENE: Scene = {
   credits: ['Panoramax'],
-  panoramas: [panorama('p1', 2.3466, [[1, 90, 7]]), panorama('p2', 2.3467, [[0, 270, 7]]), panorama('p3', 2.351)],
+  panoramas: [panorama('p1', 2.3466, [['p2', 90, 7]]), panorama('p2', 2.3467, [['p1', 270, 7]]), panorama('p3', 2.351)],
   photos: [
     photo('a', [1900, 1900], [['p1', 0], ['p2', 7]]),
     photo('b', [1860, 1860], [['p2', 0]]),
@@ -58,38 +57,36 @@ const SCENE: Scene = {
 };
 
 const STREET = new Street();
-STREET.add('0_0', SCENE);
+STREET.add(SCENE);
 
 describe('the street, loaded a cell at a time', () => {
-  const there = (): Scene => ({
+  const near: Scene = { credits: ['Panoramax'], panoramas: [panorama('p2', 2.3467, [['q1', 90, 7, '1_0']])], photos: [] };
+  const there: Scene = {
     credits: ['Bénévole', 'Panoramax'],
-    panoramas: [{ ...panorama('q1', 2.3468), links: [[1, 270, 7, '0_0']] }, { ...panorama('q2', 2.3469), credit: 1 }],
+    panoramas: [panorama('q1', 2.3468, [['p2', 270, 7, '0_0']]), { ...panorama('q2', 2.3469), credit: 1 }],
     photos: [photo('g', [1900, 1900], [['q1', 0]])],
-  });
-  const near = (): Scene => ({ ...structuredClone(SCENE), panoramas: [panorama('p1', 2.3466), { ...panorama('p2', 2.3467), links: [[0, 90, 7, '1_0']] }] });
+  };
 
   it('leads across cells once both are there, nowhere before', () => {
     const street = new Street();
-    street.add('0_0', near());
-    const p2 = street.panorama('p2')!;
+    street.add(near);
+    const [p2] = street.panoramas;
 
-    const before = street.led(p2, linkAhead(p2, 90)!);
-    street.add('1_0', there());
-    const q1 = street.led(p2, linkAhead(p2, 90)!)!;
+    const before = street.led(linkAhead(p2, 90)!);
+    street.add(there);
+    const q1 = street.led(linkAhead(p2, 90)!)!;
 
     expect(before).toBeUndefined();
     expect(q1.id).toBe('q1');
-    expect(street.led(q1, linkAhead(q1, 270)!)?.id).toBe('p2');
+    expect(street.led(linkAhead(q1, 270)!)).toBe(p2);
   });
 
   it('keeps each picture its own credit, and a cell added twice once', () => {
     const street = new Street();
-    street.add('0_0', near());
-    street.add('1_0', there());
-    street.add('1_0', there());
+    for (const cell of [near, there, there]) street.add(cell);
 
-    expect(['p1', 'q1', 'q2'].map((id) => street.credits[street.panorama(id)!.credit])).toEqual(['Panoramax', 'Bénévole', 'Panoramax']);
-    expect(street.photos.filter((p) => p.id === 'g')).toHaveLength(1);
+    expect(street.panoramas.map((p) => [p.id, p.credit])).toEqual([['p2', 'Panoramax'], ['q1', 'Bénévole'], ['q2', 'Panoramax']]);
+    expect(street.photos.map((p) => p.id)).toEqual(['g']);
   });
 });
 
@@ -105,8 +102,8 @@ describe('the 3D walk', () => {
   });
 
   it('turns the viewer by the measured tilt, the way the spike found it right', () => {
-    expect(correction(SCENE.panoramas[0])).toEqual({ pan: 0, tilt: (1 * Math.PI) / 180, roll: (2 * Math.PI) / 180 });
-    expect(yawOf(SCENE.panoramas[0], 150)).toBeCloseTo((30 * Math.PI) / 180, 9);
+    expect(correction(STREET.panoramas[0])).toEqual({ pan: 0, tilt: (1 * Math.PI) / 180, roll: (2 * Math.PI) / 180 });
+    expect(yawOf(STREET.panoramas[0], 150)).toBeCloseTo((30 * Math.PI) / 180, 9);
   });
 
   it('shows the photos on this panorama, in the years, its own on top, then the nearest copies', () => {
@@ -117,16 +114,16 @@ describe('the 3D walk', () => {
   });
 
   it('points to the photos near whose copies stopped, toward their home', () => {
-    const found = pointers(STREET, SCENE.panoramas[1], [1850, 1950], true);
+    const found = pointers(STREET, STREET.panoramas[1], [1850, 1950], true);
 
     expect(found.map((p) => p.photo.id)).toEqual(['f']); // a and b show here; f only on p1
     expect(found[0].bearing).toBeCloseTo(270, 0); // p1 lies west of p2
   });
 
   it('steps along the link most nearly ahead, none when none is', () => {
-    const [p1] = SCENE.panoramas;
+    const [p1] = STREET.panoramas;
 
-    expect(STREET.led(p1, linkAhead(p1, 80)!)?.id).toBe('p2');
+    expect(STREET.led(linkAhead(p1, 80)!)?.id).toBe('p2');
     expect(linkAhead(p1, 200)).toBeNull();
   });
 
@@ -141,14 +138,14 @@ describe('the 3D walk', () => {
       { id: 'far', lon: 2.36, lat: 48.86, heading: 90, street: null, arrondissement: 5 },
     ];
 
-    expect(toward(walk, SCENE.panoramas[0], 260)?.id).toBe('w2');
-    expect(toward(walk, panorama('x', 2.38), 90)).toBeNull();
+    expect(toward(walk, STREET.panoramas[0], 260)?.id).toBe('w2');
+    expect(toward(walk, { ...STREET.panoramas[0], lon: 2.38 }, 90)).toBeNull();
   });
 });
 
 describe('the way one looks', () => {
   it('is a compass bearing turned back from the viewer’s yaw', () => {
-    const p = SCENE.panoramas[0]; // azimuth 120
+    const p = STREET.panoramas[0]; // azimuth 120
     for (const bearing of [0, 30, 150, 300]) expect(bearingOf(p, yawOf(p, bearing))).toBeCloseTo(bearing, 9);
   });
 });

@@ -9,6 +9,7 @@
 // photos here (a click shows it, the view turned its way).
 // Usage: node tests/visual/walk3d.mjs <base-url> <fixture-folder> [screenshot-folder]
 import { chromium, firefox } from 'playwright';
+import { cellOf } from '../../src/data.ts';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 
@@ -25,27 +26,28 @@ await page.addInitScript(() => {
 });
 // the test photos, laid in the scene as the export would (nothing written in the site's data):
 // in the cell of the panorama they lie in; and in the index, which says which
-const cellOf = ({ lon, lat }) => `${Math.floor(lon / 0.0034)}_${Math.floor(lat / 0.00225)}`; // as data.ts
-const at = cellOf(fixture);
+const { grid } = await (await fetch(`${base}data/index.json`)).json();
+const at = cellOf(grid, fixture);
 const near = { id: 'test:strip', lon: fixture.lon, lat: fixture.lat, heading: 200, years: [1901, 1901] };
 await page.route('**/data/index.json', async (route) => {
   const index = await (await route.fetch()).json();
+  index.files.walk[at] ??= 'none'; // no photo of the walk there yet
   for (const { id } of fixture.photos) index.photos.push([id, fixture.lon, fixture.lat, 0, 1900, 1900, at]);
   index.photos.push([near.id, near.lon, near.lat, near.heading, ...near.years, null]);
   await route.fulfill({ json: index });
 });
-await page.route(`**/data/scene/${at}.json*`, async (route) => {
+await page.route(`**/data/scene/${at}.*.json`, async (route) => {
   const scene = await (await route.fetch()).json();
   const home = scene.panoramas.find((p) => p.id === fixture.panorama);
   home.image = `panoramas/${fixture.panorama}.jpg`;
   for (const { id, image, shown, plate, label, flipped } of fixture.photos) {
     // one whose home is elsewhere (a copy): no such panorama, as when its cell is not loaded
-    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', image: `photos/test-${image}`, images: null, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
+    scene.photos.push({ id, title: 'Damier', years: [1900, 1900], credit: 'Essai', images: { 960: `photos/test-${image}` }, flipped, shown, plate, label, status: 'automatic', unchecked_area: true, proposed_marks: false });
   }
   await route.fulfill({ json: scene });
 });
 // a photo of the walk taken where the test photos are, that the street does not show
-await page.route(`**/data/walk/${at}.json*`, async (route) => {
+await page.route(`**/data/walk/${at}.*.json`, async (route) => {
   const found = await route.fetch();
   const walk = found.ok() ? await found.json() : { photos: [] };
   walk.photos.push({

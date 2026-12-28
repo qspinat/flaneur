@@ -218,17 +218,27 @@ export function parse3d(hash: string): Place3d | null {
   return { lon, lat, heading: ((heading % 360) + 360) % 360, range: [min, max] };
 }
 
+/** A data file the site did not give. */
+export class NotFetched extends Error {
+  readonly status: number;
+
+  constructor(name: string, status: number) {
+    super(`${name}: ${status}`);
+    this.status = status;
+  }
+}
+
 /** A data file of the site. */
-export async function json<T>(name: string): Promise<T> {
-  const response = await fetch(`${DATA}${name}`);
-  if (!response.ok) throw new Error(`${name}: ${response.status}`);
+export async function json<T>(name: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${DATA}${name}`, init);
+  if (!response.ok) throw new NotFetched(name, response.status);
   return response.json() as Promise<T>;
 }
 
 /** The 3D walk's door from a photograph: on it, where it stands in the 3D walk (« Voir en 3D »),
  *  else in today's street where its camera stood, facing as it did (« La rue en 3D »); none
  *  where no panorama sees the place. */
-export function door3d(photo: Pick<Photo, 'id' | 'lon' | 'lat' | 'heading' | 'in_3d' | 'no_3d'>, range: [number, number]): { href: string; label: string } | null {
+export function door3d(photo: Photo, range: [number, number]): { href: string; label: string } | null {
   if (photo.in_3d) return { href: `3d.html${photo3d(photo.id, range)}`, label: 'Voir en 3D' };
   if (photo.no_3d) return null;
   const place = format3d({ lon: photo.lon, lat: photo.lat, heading: photo.heading ?? 0, range });

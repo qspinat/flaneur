@@ -3,7 +3,7 @@
 import type { Cutting } from '../plate';
 import { shownIn, type Photo } from '../walk';
 
-export type Link = [index: number, bearing: number, metres: number, cell?: string]; // no cell: its own
+export type Link = [panorama: string, bearing: number, metres: number, cell?: string]; // no cell: its own
 
 /** A panorama of today: levelled from its azimuth (where its picture's centre faces), roll and
  *  pitch (as measured by the pipeline's `flaneur level`). */
@@ -15,10 +15,9 @@ export interface Panorama {
   roll: number;
   pitch: number;
   taken: string;
-  credit: number; // in Scene.credits
+  credit: string;
   image: string; // on the site (a photo in it), else on Panoramax
-  links: Link[]; // the next ones along the street, by index in their cell's panoramas
-  cell: string; // the cell it is in (said by Street)
+  links: Link[]; // the next ones along the street
 }
 
 /** An old photo in a panorama: a 3×3 matrix (row by row) from the photo's [0, 1]² to
@@ -44,8 +43,7 @@ export interface OldPhoto extends Cutting {
   title: string;
   years: [number | null, number | null];
   credit: string;
-  image: string;
-  images: Record<string, string> | null; // each size, as the walk has it
+  images: Record<string, string>; // each size, as the walk has it
   flipped: boolean;
   shown: Shown[]; // its home first
   status: 'checked' | 'near' | 'automatic'; // said yes or placed by hand; near; not seen yet
@@ -58,45 +56,30 @@ export interface OldPhoto extends Cutting {
 /** A cell's scene, as read. */
 export interface Scene {
   credits: string[];
-  panoramas: Panorama[];
+  panoramas: (Omit<Panorama, 'credit'> & { credit: number })[]; // in credits
   photos: OldPhoto[];
 }
 
 /** The street as loaded so far, a cell at a time. */
 export class Street {
-  readonly panoramas: Panorama[] = [];
   readonly photos: OldPhoto[] = [];
-  readonly credits: string[] = [];
-  private cells = new Map<string, Panorama[]>();
   private byId = new Map<string, Panorama>();
+  private added = new Set<Scene>();
 
-  add(cell: string, scene: Scene): void {
-    if (this.cells.has(cell)) return;
-    const credits = scene.credits.map((credit) => {
-      const known = this.credits.indexOf(credit);
-      return known >= 0 ? known : this.credits.push(credit) - 1;
-    });
-    for (const p of scene.panoramas) {
-      Object.assign(p, { cell, credit: credits[p.credit] });
-      this.byId.set(p.id, p);
-    }
-    this.cells.set(cell, scene.panoramas);
-    this.panoramas.push(...scene.panoramas);
+  add(scene: Scene): void {
+    if (this.added.has(scene)) return;
+    this.added.add(scene);
+    for (const p of scene.panoramas) this.byId.set(p.id, { ...p, credit: scene.credits[p.credit] });
     this.photos.push(...scene.photos);
   }
 
-  /** Whether a cell is loaded. */
-  has(cell: string): boolean {
-    return this.cells.has(cell);
+  get panoramas(): Panorama[] {
+    return [...this.byId.values()];
   }
 
-  panorama(id: string): Panorama | undefined {
+  /** Where a link leads (none: its cell not loaded). */
+  led([id]: Link): Panorama | undefined {
     return this.byId.get(id);
-  }
-
-  /** Where a link of `here` leads (none: its cell not loaded). */
-  led(here: Panorama, [index, , , cell]: Link): Panorama | undefined {
-    return this.cells.get(cell ?? here.cell)?.[index];
   }
 
   /** The panorama a photo was placed in. */

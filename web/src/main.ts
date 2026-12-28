@@ -16,6 +16,7 @@ import {
   format3d,
   mapPlace,
   largest,
+  photo3d,
   photoIdFrom,
   placeNote,
   span,
@@ -40,7 +41,7 @@ function around(photo: Pick<Photo, 'years'>): [number, number] {
 }
 
 /** The 3D walk's door from `photo`, around its years (see door3d). */
-function door3dOf(photo: Parameters<typeof door3d>[0] & Pick<Photo, 'years'>): { href: string; label: string } | null {
+function door3dOf(photo: Photo): { href: string; label: string } | null {
   return door3d(photo, around(photo));
 }
 
@@ -142,17 +143,16 @@ const planCode = photoIdFrom(location.hash) ? undefined : import('./map');
 
 const NOT_LOADED = "Les photographies n'ont pas pu être chargées. Rechargez la page dans un instant.";
 
-/** Redraw, the button in focus still so after: the same way or date (or, none in focus any
- *  more, `else_`: the way one came by). */
-function keepingFocus(redraw: () => void, else_: string | null): void {
-  const held = document.activeElement?.closest<HTMLElement>('.onward, .era');
-  const again = held?.classList.contains('onward')
-    ? () => $('onwards').querySelector<HTMLElement>(`[data-way="${held.dataset.way}"]`)
-    : () => [...$('eras').querySelectorAll<HTMLElement>('.era')].find((b) => b.textContent === held?.textContent);
-  const lost = !held && else_?.startsWith('.onward') && (document.activeElement === $('to-plan') || document.activeElement === document.body);
+/** The ways and dates drawn again, the button in focus still so after (told by its words); `way`:
+ *  the one come by from the keyboard, not drawn yet when one arrived. */
+function keepingFocus(redraw: () => void, way: string | null): void {
+  const held = document.activeElement?.closest('.onward, .era')?.textContent;
+  const waiting = way && document.activeElement === $('to-plan');
   redraw();
-  const to = held ? again() : lost ? $('walk').querySelector<HTMLElement>(else_!) : null;
-  to?.focus({ preventScroll: true });
+  const button = held
+    ? [...$('walk').querySelectorAll<HTMLElement>('.onward, .era')].find((b) => b.textContent === held)
+    : waiting && $('walk').querySelector<HTMLElement>(way);
+  if (button) button.focus({ preventScroll: true });
 }
 
 class Walker {
@@ -197,7 +197,7 @@ class Walker {
     $('minimap').addEventListener('click', () => this.toPlan());
     $('minimap').addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ') && this.toPlan());
     $('start').addEventListener('click', () => {
-      this.wait(this.album.load(index.start), (photo) => {
+      this.wait(index.start, (photo) => {
         if (!photo) return void ($('welcome-text').textContent = NOT_LOADED);
         this.setWelcomeAside();
         this.enter(photo);
@@ -206,7 +206,7 @@ class Walker {
     $('welcome-close').addEventListener('click', () => this.setWelcomeAside());
     // the welcome's 3D door: on the photograph its picture shows (named on it), its words kept
     const shown = this.album.listed.get($('door-3d').dataset.photo ?? '');
-    if (shown?.in_3d) $<HTMLAnchorElement>('door-3d').href = door3dOf({ ...shown, no_3d: false })!.href;
+    if (shown?.in_3d) $<HTMLAnchorElement>('door-3d').href = `3d.html${photo3d(shown.id, around(shown))}`;
     $('door-3d').addEventListener('click', () => this.setWelcomeAside());
     // the plan's « En 3D »: where the plan is, the photograph chosen on it if any, its years
     const to3d = $<HTMLAnchorElement>('to-3d');
@@ -260,7 +260,7 @@ class Walker {
       return;
     }
     const id = photoIdFrom(location.hash);
-    this.wait(this.album.load(id), (photo) => {
+    this.wait(id, (photo) => {
       if (photo) this.showPhoto(photo);
       else void this.showPlan(this.here as Photo | undefined); // unknown, or not to be had
     });
@@ -268,9 +268,12 @@ class Walker {
 
   /** A photograph waited for, then what is done with it (undefined: not to be had), unless one
    *  went elsewhere since. */
-  private wait(photo: Promise<Photo | undefined>, then: (photo: Photo | undefined) => void): void {
+  private wait(id: string | null | undefined, then: (photo: Photo | undefined) => void): void {
     const mine = ++this.trip;
-    void photo.catch(() => undefined).then((found) => mine === this.trip && then(found));
+    void this.album
+      .load(id)
+      .catch(() => undefined)
+      .then((found) => mine === this.trip && then(found));
   }
 
   private onKey(event: KeyboardEvent): void {
@@ -315,7 +318,7 @@ class Walker {
     if (!this.plan) {
       const { Plan } = await (planCode ?? import('./map'));
       if ($('home').hidden) return; // the address changed meanwhile: the plan waits to be seen
-      const choose = (id: string | null) => this.wait(this.album.load(id), (photo) => this.choose(photo ?? null));
+      const choose = (id: string | null) => this.wait(id, (photo) => this.choose(photo ?? null));
       this.plan ??= new Plan($('map'), this.photos, choose, overlaysPadding());
       this.showYears();
     }
@@ -358,7 +361,7 @@ class Walker {
       const [range, whole] = [this.years.range, this.years.whole];
       const ids = idsShownIn(this.photos, range, whole);
       this.plan?.only(ids);
-      this.maps?.only(ids, ids); // the small map alike, its rings among them
+      this.maps?.only(ids); // the small map alike
       if (this.chosen && !shownIn(this.chosen.years, range, whole)) this.choose(null);
     });
   }
@@ -386,11 +389,9 @@ class Walker {
   /** Walk one step: the picture moves the way I go, then the next one comes in. */
   step(way: Direction): void {
     const link = this.here.links[way];
-    const next = this.album.get(link?.id);
-    if (!next && link && !this.moving) {
-      this.wait(this.album.load(link.id), (photo) => photo && this.step(way)); // its cell still coming
-    }
-    if (!next || this.moving) return;
+    if (!link || this.moving) return;
+    const next = this.album.get(link.id);
+    if (!next) return this.wait(link.id, (photo) => photo && this.step(way)); // its cell still coming
     this.trip++;
     // a way taken from the keyboard: the same way stays in focus on the next photo
     const from = document.activeElement?.closest('.step, .onward');

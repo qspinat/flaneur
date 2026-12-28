@@ -148,14 +148,13 @@ export class Maps {
     }).observe(miniContainer);
   }
 
-  /** Only the photographs of these years (`dots`: their ids, null: all) and, of those the 3D
-   *  walk holds, these ringed (`rings`). */
-  only(dots: string[] | null, rings: string[] | null): void {
-    const key = JSON.stringify([dots, rings]);
+  /** Only these photographs (null: all), those the 3D walk holds ringed. */
+  only(ids: string[] | null): void {
+    const key = JSON.stringify(ids);
     if (key === this.shownKey) return;
     this.shownKey = key;
-    const ringed = onlyIds(rings);
-    this.shown = { dots: onlyIds(dots), rings: ringed ? (['all', ALL_3D, ringed] as maplibregl.FilterSpecification) : ALL_3D };
+    const among = onlyIds(ids);
+    this.shown = { dots: among, rings: among ? (['all', ALL_3D, among] as maplibregl.FilterSpecification) : ALL_3D };
     for (const map of [this.mini, this.plan]) {
       if (!map?.getLayer('photos')) continue;
       map.setFilter('photos', this.shown.dots);
