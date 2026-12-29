@@ -186,6 +186,17 @@ def test_reseating_writes_the_camera_then_its_rays_as_the_panoramas_stand(monkey
     assert json.loads(paths.MATCHES.read_text())["pm:1"] == again
 
 
+def test_a_print_whose_image_is_no_longer_kept_is_left_as_it_is(monkeypatch):
+    kept = _kept("pm:1")
+    photo_part = cli._photo_part  # read from its image: another print of the negative is on
+    found = _said_yes(monkeypatch, kept)  # the site, its own is not
+    monkeypatch.setattr(cli, "_photo_part", photo_part)
+
+    cli._reseat_said_yes(found, cli._Judged(), _seating(*_both(2.0)))
+
+    assert found == {"pm:1": kept}
+
+
 def test_a_camera_whose_panoramas_turned_apart_is_left_as_it_is(monkeypatch, capsys):
     kept = _kept("pm:1", (HOME, BESIDE), by=_halves("beside"))
     found = _said_yes(monkeypatch, kept)
