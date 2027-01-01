@@ -56,7 +56,7 @@ await page.route(`**/data/walk/${at}.*.json`, async (route) => {
   });
   await route.fulfill({ json: walk });
 });
-await page.route(`**/data/panoramas/${fixture.panorama}.jpg`, (route) => route.fulfill({ path: `${fixtures}/panorama.jpg` }));
+await page.route(`**/panoramas/${fixture.panorama}.jpg`, (route) => route.fulfill({ path: `${fixtures}/panorama.jpg` }));
 await page.route('**/data/photos/test-*.png', (route) => route.fulfill({ path: `${fixtures}/${new URL(route.request().url()).pathname.split('/test-').pop()}` }));
 
 let failed = 0;
@@ -145,7 +145,7 @@ await page.screenshot({ path: `${out}/walk3d-here.png` });
 await page.keyboard.press('Escape');
 check(!(await page.locator('#here-card').isVisible()), 'Escape puts it away');
 // a panorama that cannot be loaded: one stays where one stood, told so
-await page.route(/panoramax|\/data\/panoramas\//, (route) => route.abort());
+await page.route(/panoramax|\/panoramas\//, (route) => route.abort());
 await page.evaluate(() => (window.ready = false));
 const stood = await page.evaluate(() => location.hash);
 await page.evaluate((f) => (location.hash = `#${(f.lon + 0.002).toFixed(5)},${f.lat.toFixed(5)},0,1850-2026`), fixture); // a panorama 150 m east

@@ -52,6 +52,7 @@ import {
 
 const URL_AFTER_MS = 300; // the link is written once the view rests
 const LATE_MS = 1500; // a cell beside waited for so long before going without it
+const COPY_MS = 20_000; // our copy of a panorama (300 KB) not there by then: its original asked for
 const FADE_MS = 700; // from one panorama to the next
 const GROUND = -0.45; // radians below the horizon: where the ways on are shown
 const HIDDEN_DEG = 70; // a way farther than this from the way one looks is hidden
@@ -70,7 +71,16 @@ function pin(where: string, act: () => void): HTMLButtonElement {
 }
 
 const rad = (degrees: number) => (degrees * Math.PI) / 180;
-const image = (p: Panorama) => (p.image.startsWith('https://') ? p.image : DATA + p.image);
+/** A panorama's picture: where Panoramax serves it, or our copy, beside the pages or where
+ *  scripts/deploy.sh puts it (VITE_PANORAMAS, an address ending with "/"). */
+const COPIES: string = import.meta.env.VITE_PANORAMAS || DATA;
+const isOurs = (p: Panorama) => !p.image.startsWith('https://');
+const image = (p: Panorama) => (isOurs(p) ? COPIES + p.image : p.image);
+/** The same, an error once it takes longer than a slow line does (a host that never answers). */
+const inTime = <T>(asked: Promise<T>): Promise<T> =>
+  Promise.race([asked, new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error('no answer')), COPY_MS))]);
+/** The picture one of our copies was made from. */
+const original = (p: Panorama) => `https://api.panoramax.xyz/api/pictures/${p.id}/sd.jpg`;
 const fadeOf = () => Number($<HTMLInputElement>('fade').value) / 100;
 
 /** The viewer (none without WebGL: the page then says the street could not be shown). */
@@ -234,11 +244,16 @@ class Walk3d {
     let loaded = false;
     const around = this.around(p).then(() => (loaded = true)); // beside its picture
     try {
-      await this.viewer.setPanorama(image(p), {
-        sphereCorrection: correction(p),
-        position: { yaw: yawOf(p, heading), pitch: 0 },
-        transition: before ? { speed: FADE_MS, rotation: false, effect: 'fade' } : false,
-        showLoader: !before,
+      const show = (picture: string) =>
+        this.viewer.setPanorama(picture, {
+          sphereCorrection: correction(p),
+          position: { yaw: yawOf(p, heading), pitch: 0 },
+          transition: before ? { speed: FADE_MS, rotation: false, effect: 'fade' } : false,
+          showLoader: !before,
+        });
+      await (isOurs(p) ? inTime(show(image(p))) : show(image(p))).catch((error) => {
+        if (mine !== this.goes || !isOurs(p)) throw error;
+        return show(original(p)); // our copy cannot be had
       });
       if (mine !== this.goes) return;
       this.shown = p;

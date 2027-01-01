@@ -5,24 +5,26 @@ import { defineConfig, type Plugin } from 'vite';
 
 // What the built pages may load: their own files; IGN's map tiles; today's panoramas from the
 // hosts Panoramax serves them from, read in the scene being published (a federation: hosts
-// come and go). Data that slips past the checks still cannot run script nor load from elsewhere.
+// come and go), and by its API, which sends there from a panorama's id; from where our copies are,
+// when not beside the pages (VITE_PANORAMAS, in the environment: a .env file would reach the pages
+// but not this; see scripts/deploy.sh). Data that slips past the checks still cannot run script
+// nor load from elsewhere.
 const SCENE = resolve(import.meta.dirname, 'public/data/scene.json');
-const PANORAMAX = existsSync(SCENE)
-  ? [
-      ...new Set(
-        (JSON.parse(readFileSync(SCENE, 'utf8')).panoramas as { image: string }[])
-          .filter((p) => p.image.startsWith('https://')) // the others are copied onto the site
-          .map((p) => new URL(p.image).origin),
-      ),
-    ]
-  : [];
+const shown: { image: string }[] = existsSync(SCENE) ? JSON.parse(readFileSync(SCENE, 'utf8')).panoramas : [];
+const PANORAMAS = [
+  ...new Set(
+    ['https://api.panoramax.xyz', process.env.VITE_PANORAMAS ?? '', ...shown.map((p) => p.image)]
+      .filter((url) => url.startsWith('https://')) // the others are beside the pages
+      .map((url) => new URL(url).origin),
+  ),
+];
 const IGN = 'https://data.geopf.fr'; // the plan's tiles and street-name glyphs
 const POLICY = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'", // the map and the 3D view set styles on their elements
-  `img-src 'self' data: blob: ${PANORAMAX.join(' ')}`,
-  `connect-src 'self' ${IGN} ${PANORAMAX.join(' ')}`, // the map's tiles and glyphs; the 3D walk's panoramas
+  `img-src 'self' data: blob: ${PANORAMAS.join(' ')}`,
+  `connect-src 'self' ${IGN} ${PANORAMAS.join(' ')}`, // the map's tiles and glyphs; the 3D walk's panoramas
   'worker-src blob:', // the map's workers
   "font-src 'self'",
   "object-src 'none'",
@@ -37,13 +39,16 @@ function contentSecurityPolicy(): Plugin {
     name: 'content-security-policy',
     apply: 'build',
     // right after the charset (which must come first), before anything the policy governs
-    transformIndexHtml: (html) => {
+    transformIndexHtml: (html, { path }) => {
       const charset = '<meta charset="UTF-8" />';
       if (!html.includes(charset)) throw new Error(`a page without ${charset}: its security policy would be left out`);
-      // and the connection to IGN opened while the page loads
+      // and the connections opened while the page loads: to IGN, and for the 3D walk to our copies of
+      // the panoramas (every photo in 3D is on one)
+      const copies = process.env.VITE_PANORAMAS;
+      const ahead = [IGN, ...(copies && path.endsWith('3d.html') ? [new URL(copies).origin] : [])];
       return html.replace(
         charset,
-        `$&\n    <meta http-equiv="Content-Security-Policy" content="${POLICY}" />\n    <link rel="preconnect" href="${IGN}" crossorigin />`,
+        `$&\n    <meta http-equiv="Content-Security-Policy" content="${POLICY}" />${ahead.map((host) => `\n    <link rel="preconnect" href="${host}" crossorigin />`).join('')}`,
       );
     },
   };
