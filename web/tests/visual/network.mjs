@@ -168,7 +168,7 @@ const [own, next] = [cellOfPanorama[n], cellOfPanorama[across[0]]];
   await page.waitForTimeout(1000);
   check(before && (await turned()) === before, 'photos that come late are not those of where one stands');
   const picture = far.image.split('/').slice(-3).join('/');
-  await page.route((url) => url.href.includes(picture), (route) => route.abort());
+  await page.route((url) => url.href.includes(picture) || url.href.includes(far.id), (route) => route.abort());
   await goTo(page, far);
   await until(page, () => !document.getElementById('notice').hidden);
   await page.waitForTimeout(500);
@@ -218,6 +218,21 @@ const [own, next] = [cellOfPanorama[n], cellOfPanorama[across[0]]];
   check(!said[0] && said[1].includes("n'ont pas pu être chargées"), 'a walk that cannot begin says so, the welcome kept');
   await page.click('#start');
   check(await until(page, () => !document.getElementById('walk').hidden), 'and begins once it can');
+  await page.close();
+}
+for (const [how, wait] of [['abort', 30], ['never answered', 60]]) {
+  // our copy of a panorama not to be had: its original, at Panoramax, under the page's own policy
+  const nearest = (at) => scene.panoramas.reduce((a, b) => (near([at.lon, at.lat], a) <= near([at.lon, at.lat], b) ? a : b));
+  const copied = scene.panoramas.find((p) => !p.image.startsWith('https://') && nearest(rounded(p)) === p);
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+  page.on('pageerror', (e) => errors.push(e.message));
+  let [asked, original] = [0, 0];
+  page.on('response', (r) => r.ok() && r.request().redirectedFrom()?.url().endsWith(`/api/pictures/${copied.id}/sd.jpg`) && original++);
+  await page.route(`**/panoramas/${copied.id}.jpg`, (route) => (asked++, how === 'abort' ? route.abort() : undefined));
+  await page.goto(`${base}3d.html${street(copied)}`);
+  for (let k = 0; k < wait * 10 && !(await page.evaluate(() => window.ready)); k++) await page.waitForTimeout(100);
+  const shown = await page.evaluate(() => window.ready && document.getElementById('notice').hidden && !document.getElementById('failed'));
+  check(asked && original && shown, `a panorama whose copy is not to be had (${how}) is shown from its original`);
   await page.close();
 }
 {
