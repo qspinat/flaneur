@@ -41,8 +41,9 @@ AGREEMENT = "9bda6ab3+1"  # agreement (links measured, averaged, its PULL, SCALE
 # MOST_TURNED_DEG), depth.set_right and its terms, panoramas.LINK_M and SECTOR_DEG; cli's
 # agree_panoramas, _pair_in_world, _pairs_own, _read_pair, _pair_files, _today_file: accorder
 LEVEL = "74c71935"  # level: each panorama's tilt
-SURVEY = "1"  # survey, depth, poses, placing, cli's releve with _in_street_or_not,
-# _fixed_by_colmap and _Scenes (its rays, stores, made): the volunteers' panoramas set right
+SURVEY = "2"  # survey, depth, poses, placing, cli's releve with _in_street_or_not,
+# _fixed_by_colmap, _pair_files and _pair_in_world (and what it reads by, as AGREEMENT): the
+# volunteers' panoramas set right
 
 # data read by the steps, as it was when their versions were set (tests/test_versions.py)
 LOMA_REVISION = "415caedde23a9ed479172ed174fe4ff7b4514d4b"  # LOMAG

@@ -2,8 +2,7 @@
 holds for the way it stands and leans; each step that sets panoramas right (reconstruct, level,
 releve, accorder) works from its neighbours, and an area added beside gives it new ones. So those
 the agreement was solved with, and those the user answered on, are kept whole, as they then
-stand (cli._settle, once agreed and before such a step), and read so whatever the steps find since
-(cli._levelled)."""
+stand: cli._settle writes them, cli._levelled reads them, over whatever the steps find since."""
 
 from collections.abc import Mapping
 from dataclasses import replace
@@ -18,8 +17,7 @@ STANDS = ("lon", "lat", "azimuth", "roll", "pitch")  # of a Picture
 
 def load(path: Path, recorded: list[Picture]) -> dict[str, dict]:
     """The rows `save` kept, by id, of the panoramas still `recorded` as they were."""
-    kept = read_json(path)
-    return {p.id: kept[p.id] for p in recorded if fixing.still(kept.get(p.id), p)}
+    return fixing.holding(read_json(path), recorded)
 
 
 def row(recorded: Picture, stands: Picture, fixed: bool) -> dict:

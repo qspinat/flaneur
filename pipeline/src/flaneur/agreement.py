@@ -58,12 +58,10 @@ def links(
     spheres: list[match.Panorama],
     made: Callable[[match.Panorama, match.Panorama], bool],
     rays: Callable[[match.Panorama, match.Panorama], tuple[np.ndarray, np.ndarray]],
-    held: Set[str],
-) -> list[tuple[str, str, np.ndarray | None]]:
+) -> list[tuple[str, str, np.ndarray]]:
     """Each walk link between the panoramas (panoramas.links, as recorded) once, whose pair is
     `made` already (on disk: none made here) and says how far the second turns against the
-    first (`rays`: the pair's, read; see measured): (i, j, r_ij), for `averaged`. Between two
-    `held` where they stand nothing is to be learnt: not measured (r_ij none)."""
+    first (`rays`: the pair's, read; see measured): (i, j, r_ij), for `averaged`."""
     by_id = {p.id: p for p in spheres}
     found, seen = [], set()
     for home, near in panoramas.links(pictures).items():
@@ -74,9 +72,6 @@ def links(
             seen.add(both)
             h, o = by_id[home], by_id[other]
             if not made(h, o):
-                continue
-            if home in held and other in held:
-                found.append((home, other, None))
                 continue
             turn = measured(placing._at(h), placing._at(o), *rays(h, o))
             if turn is not None:
@@ -101,15 +96,12 @@ def measured(
     return None if turned > MOST_TURNED_DEG else np.degrees(turn.as_rotvec())
 
 
-def averaged(
-    edges: list[tuple[str, str, np.ndarray | None]], held: Set[str]
-) -> dict[str, np.ndarray]:
+def averaged(edges: list[tuple[str, str, np.ndarray]], held: Set[str]) -> dict[str, np.ndarray]:
     """One turn per panorama (a rotation vector, degrees, as `measured`) from the links
     measured (`edges`: i, j, r_ij, j's turn with i held; see links), c_j − c_i as near r_ij as
-    they all allow: those `held` (the survey's, those settled) at none, every other pulled to
-    none by PULL, a link far from the others counting less (soft L1 beyond SCALE_DEG); the
-    turns of all but those held."""
-    edges = [(i, j, r) for i, j, r in edges if r is not None]
+    they all allow: those `held` (the survey's) at none, every other pulled to none by PULL, a
+    link far from the others counting less (soft L1 beyond SCALE_DEG); the turns of all but
+    those held."""
     free = sorted({p for i, j, _ in edges for p in (i, j)} - set(held))
     if not free:
         return {}

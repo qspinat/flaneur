@@ -28,6 +28,11 @@ def still(entry: dict | None, p: Picture) -> bool:
     )
 
 
+def holding(entries: dict[str, dict], pictures: list[Picture]) -> dict[str, dict]:
+    """The stored results (by id) found for these panoramas as they are recorded now."""
+    return {p.id: entries[p.id] for p in pictures if still(entries.get(p.id), p)}
+
+
 def applied(pictures: list[Picture], fixes: dict[str, tuple[float, float, float]]) -> list[Picture]:
     """The panoramas, each moved and turned by its fix (east, north, turn), if it has one."""
     moved = []
