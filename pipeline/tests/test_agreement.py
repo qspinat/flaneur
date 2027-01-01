@@ -279,7 +279,7 @@ def test_each_walk_link_with_a_pair_made_is_measured_once():
         read.append((home.id, other.id))
         return _pair(np.array([other.x - home.x, other.y - home.y, 0.0]), (0.2, 0.4, -0.6))
 
-    found = agreement.links(pictures, spheres, made, rays, held=set())
+    found = agreement.links(pictures, spheres, made, rays)
 
     assert read == [("s", "v")]
     [(i, j, r)] = found

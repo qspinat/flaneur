@@ -594,6 +594,14 @@ def test_a_pair_matched_one_way_serves_the_other_panorama(monkeypatch, tmp_path)
     assert len(scenes.details(beside, [home], made_only=True)) > 0
 
 
+RELEVE = cli.set_on_survey
+
+
+def _releve_done() -> None:
+    if not paths.SURVEYED_FROM.exists():
+        write_json(paths.SURVEYED_FROM, {"made": "m"})
+
+
 def _accorder_world(monkeypatch) -> tuple[list[Picture], object]:
     """Three panoramas (s of the survey; v 5 m north of it, its pair with s on disk, v off by a
     known turn; w 5 m east, linked to both, never matched), and the pair's file."""
@@ -611,6 +619,8 @@ def _accorder_world(monkeypatch) -> tuple[list[Picture], object]:
         (paths.PANORAMAS / f"{p.id}.jpg").touch()
     monkeypatch.setattr(cli, "_buildings", lambda area: [])
     monkeypatch.setattr(cli, "_heights", lambda features, area: lambda x, y: 2.5)
+    # accorder runs releve first: nothing by it here (see test_accorder_sets_right_on_the_survey…)
+    monkeypatch.setattr(cli, "set_on_survey", lambda force: _releve_done())
     spheres = cli._panoramas(pictures, lambda x, y: 2.5)
     s, v = (placing._at(p) for p in spheres[:2])
     street = STREET + [s[0], s[1], 0.0]
@@ -741,27 +751,25 @@ def _stands(id: str, pictures: list[Picture]) -> tuple:
     return p.lon, p.lat, p.azimuth, p.roll, p.pitch
 
 
-def _accorder(*args: str) -> str:
-    result = CliRunner().invoke(app, ["accorder", *args])
+def _accorder() -> None:
+    result = CliRunner().invoke(app, ["accorder"])
     assert result.exit_code == 0, result.output
-    return result.output
 
 
 @pytest.mark.parametrize(
-    ("kept", "args", "turn"),
+    ("kept", "turn"),
     [
-        ({}, [], BEFORE),
-        ({}, ["--force"], SOLVED),
-        ({"setup": "old"}, [], SOLVED),
-        ({"heading": 33.0}, [], SOLVED),  # v faced elsewhere then
+        ({}, BEFORE),
+        ({"setup": "old"}, SOLVED),
+        ({"heading": 33.0}, SOLVED),  # v faced elsewhere then
     ],
 )
-def test_accorder_leaves_a_panorama_agreed_before_as_it_stands(monkeypatch, kept, args, turn):
+def test_accorder_leaves_a_panorama_agreed_before_as_it_stands(monkeypatch, kept, turn):
     pictures, _ = _accorder_world(monkeypatch)
     v = pictures[1]
     _agreed(v, BEFORE, **{"heading": v.azimuth, **kept})
 
-    _accorder(*args)
+    _accorder()
 
     expected = agreement.corrected(v, np.array(turn))
     assert _stands("v", pictures)[2:] == pytest.approx(
@@ -783,9 +791,13 @@ def _print_said(*answers: str) -> None:
         confirming.record_print(paths.PRINT_ANSWERS, "pm:1", PRINT, answer, 1.0, "print")
 
 
-def _camera_said(verdict: str) -> None:
-    write_json(paths.REGISTERED, {"pm:1": {"made": "m", "registration": {"panorama": "v"}}})
-    append_row(paths.ANCHORS, {"photo_id": "pm:1", "verdict": verdict, "inputs": "i"})
+def _camera_said(verdict: str, of: str = "i") -> None:
+    """The camera pm:1 has now, registered in v, and a verdict on the one matched from `of`."""
+    camera = _kept(inputs="i")
+    write_json(paths.MATCHES, {"pm:1": camera})
+    made = cli._registered_as(camera)
+    write_json(paths.REGISTERED, {"pm:1": {"made": made, "registration": {"panorama": "v"}}})
+    append_row(paths.ANCHORS, {"photo_id": "pm:1", "verdict": verdict, "inputs": of})
 
 
 @pytest.mark.parametrize(
@@ -797,6 +809,7 @@ def _camera_said(verdict: str) -> None:
         (lambda _: _print_said("yes", "no"), False),  # taken back
         (lambda _: _camera_said("near"), True),
         (lambda _: _camera_said("no"), False),
+        (lambda _: _camera_said("yes", of="another"), False),
     ],
 )
 def test_accorder_leaves_a_panorama_the_user_answered_on_as_it_stands(monkeypatch, answered, stays):
@@ -815,7 +828,6 @@ def test_a_panorama_settled_stands_the_same_whatever_a_step_finds_since(monkeypa
     pictures, _ = _accorder_world(monkeypatch)
     _accorder()
     turned = _stands("v", pictures)
-    cli._settle(pictures)
 
     v = pictures[1]
     at = fixing.recorded(v.point.x, v.point.y, v.azimuth)
@@ -826,6 +838,40 @@ def test_a_panorama_settled_stands_the_same_whatever_a_step_finds_since(monkeypa
     assert "v" not in cli._fixed_by_colmap(pictures, read_json(paths.FIXES))  # nor its rank
     moved = [replace(p, azimuth=60.0) if p.id == "v" else p for p in pictures]  # recorded anew
     assert _stands("v", moved)[2] == pytest.approx(60.0)  # nothing kept is of that place
+
+
+def test_a_panorama_whose_pair_says_nothing_is_not_settled(monkeypatch):
+    pictures, pair = _accorder_world(monkeypatch)
+    noise = np.random.default_rng(3).normal(size=(2, 400, 3))
+    np.savez(pair, a=noise[0], b=noise[1])
+
+    _accorder()
+
+    assert settled.load(paths.SETTLED, pictures) == {}
+
+
+def test_accorder_sets_right_on_the_survey_first_then_settles(monkeypatch):
+    pictures, _ = _accorder_world(monkeypatch)
+    monkeypatch.setattr(cli, "set_on_survey", RELEVE)
+
+    _accorder()
+
+    assert survey.load(paths.SURVEYED).keys() == {"v"}
+    v = pictures[1]
+    expected = agreement.corrected(v, np.array(SOLVED))  # both together: what its pair says
+    assert _stands("v", pictures)[2:] == pytest.approx(
+        (expected.azimuth, expected.roll, expected.pitch), abs=0.02
+    )
+    assert settled.load(paths.SETTLED, pictures).keys() == {"s", "v"}
+
+
+def test_accorder_waits_for_a_releve_that_could_not_read_everything(monkeypatch):
+    pictures, _ = _accorder_world(monkeypatch)
+    write_json(paths.SURVEYED_FROM, {"made": None})
+
+    result = CliRunner().invoke(app, ["accorder"])
+
+    assert result.exit_code == 2 and settled.load(paths.SETTLED, pictures) == {}
 
 
 def test_an_agreement_that_no_longer_holds_settles_nothing(monkeypatch):
@@ -1456,6 +1502,7 @@ def test_a_yes_holds_while_the_photo_is_the_same(tmp_path):
 
     with pytest.MonkeyPatch.context() as patched:
         patched.setattr(cli, "_photo_part", lambda photo_id: "img")
+        patched.setattr(cli, "_exported", lambda photo_id: tmp_path)  # an image, there
         assert judged.holds("a", placed)
         assert not _judged(tmp_path, _said("near", "oldscene:img")).holds("a", placed)
         patched.setattr(cli, "_photo_part", lambda photo_id: "recropped")
@@ -3107,7 +3154,7 @@ def test_releve_with_nothing_changed_keeps_the_file_as_it_was(monkeypatch, surve
     assert paths.SURVEYED.stat().st_mtime_ns == written
 
 
-def test_releve_runs_again_on_a_new_pair_under_the_names_colmap_left(monkeypatch, surveyed):
+def test_releve_runs_again_on_a_new_pair(monkeypatch, surveyed):
     s, _, w = cli._placing_world(corrected=False)[0]
     at_s, at_w = placing._at(s), placing._at(w)
     street = STREET + [at_s[0], at_s[1], 0.0]
@@ -3118,12 +3165,16 @@ def test_releve_runs_again_on_a_new_pair_under_the_names_colmap_left(monkeypatch
     assert survey.load(paths.SURVEYED).keys() == {"v", "w"}
 
 
-def test_releve_reads_no_pair_under_another_name(monkeypatch, surveyed):
-    _, pair = surveyed
-    s = cli._levelled_name(cli._placing_world(corrected=False)[0][0])
-    pair.with_name(f"{s}__v_99.0_0.00_0.00.npz").write_bytes(pair.read_bytes())  # v turned
+def test_releve_reads_a_pair_kept_under_another_name(monkeypatch, surveyed):
+    pictures, pair = surveyed
+    before = survey.load(paths.SURVEYED)["v"][0]
+    s, v = cli._panoramas(pictures, lambda x, y: 2.5)[:2]
+    _kept_turned(pair, s, v, replace(s, azimuth=s.azimuth + 7.0), v)  # s turned then
 
-    assert _releve(monkeypatch) == 0
+    assert _releve(monkeypatch) == 1
+
+    found = survey.load(paths.SURVEYED)["v"][0]
+    assert found.turn == pytest.approx(before.turn, abs=0.06)  # a name rounds its heading
 
 
 def test_releve_runs_again_once_a_panorama_moved(monkeypatch, surveyed):
@@ -3161,9 +3212,9 @@ def test_releve_runs_again_after_a_lidar_patch_the_network_kept_from_it(monkeypa
     _accorder_world(monkeypatch)
     set_right = survey.set_right
 
-    def reading(refs, others, neighbours, seen, in_street):
+    def reading(refs, others, neighbours, seen, in_street, *more):
         in_street(0.0, 0.0)  # a panorama moved beyond 5 m
-        return set_right(refs, others, neighbours, seen, in_street)
+        return set_right(refs, others, neighbours, seen, in_street, *more)
 
     def broken(x, y, folder, client):
         raise error

@@ -769,6 +769,8 @@
  "flaneur.survey": {
   "AGREE_DEG": "2.0",
   "APPLIED": "'all'",
+  "FIRM": "3",
+  "LEAST_SHIFT_M": "2.0",
   "LEAST_TURN_DEG": "2.0",
   "MOST_HOPS": "4",
   "MOST_SHIFT_M": "5.0",

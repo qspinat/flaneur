@@ -9,7 +9,7 @@ within 2° in 98 % of 3,276 tries, the bearing within 1 m in 97 %; through 1 to 
 on its own it agreed with the survey 58 % of the time."""
 
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import NamedTuple
@@ -26,7 +26,10 @@ APPLIED: Applied = "all"  # what reads panoramas' poses takes of these (cli._pla
 AGREE_DEG = 2.0  # the turns a panorama's references give agree this well, or it is left
 MOST_HOPS = 4  # from the survey (5: 76 % within 2°)
 SPREAD_DEG = 20.0  # bearings this far apart at least cross well enough to place it
-LEAST_TURN_DEG = 2.0  # a panorama turned less is left as it is (its caches stay)
+LEAST_TURN_DEG = 2.0  # a panorama turned less is left as it is (its caches stay),
+LEAST_SHIFT_M = 2.0  # but one standing farther off than this, as FIRM references or more say
+FIRM = 3  # (02/01, survey panoramas placed by others of the survey: 0.2 m off in median; 2 m and
+# more, 6 % of them on 3 or 4 references, 2 % on 5; 5 m, 0.6 %)
 MOST_SHIFT_M = 5.0  # a move beyond this only where the new place is in the street (LiDAR)
 
 
@@ -56,11 +59,13 @@ def set_right(
     neighbours: Callable[[str], Iterable[str]],
     seen: Callable[[str, str], Seen | None],
     in_street: Callable[[float, float], bool],
+    still: Collection[str] = (),
 ) -> dict[str, SetRight]:
     """The `volunteers` (where each stands, by id) set right, round after round: on the
     `survey` panoramas (right as they stand) first, then on volunteers set right on two
     references or more, up to MOST_HOPS; `seen(home, other)`: the pair of two panoramas
-    (none: not on disk); `in_street`: whether a place is in the street."""
+    (none: not on disk); `in_street`: whether a place is in the street. One that is to stay
+    (`still`) sets its neighbours right from where it stands, or none when it is to be moved."""
     origin = {i: np.asarray(at, float) for i, at in {**survey, **volunteers}.items()}
     turn_of = dict.fromkeys(survey, 0.0)  # those set right: their turn, and where they stand
     place_of = {i: origin[i] for i in survey}
@@ -70,14 +75,15 @@ def set_right(
         new = {}
         for v in volunteers.keys() - found.keys():
             words = [(w, s) for w in neighbours(v) if w in passing and (s := seen(w, v))]
-            if got := _one(words, turn_of, place_of, origin, in_street, origin[v]):
+            asked = in_street if v not in still else lambda x, y: True  # not to move: not read
+            if got := _one(words, turn_of, place_of, origin, asked, origin[v]):
                 new[v] = SetRight(*got[:2], hops, got[2])
-        if not new:
-            break
         for v, f in new.items():
-            found[v], turn_of[v] = f, f.turn
-            place_of[v] = origin[v] + (f.shift or (0.0, 0.0))
-            if f.references >= 2:
+            found[v] = f
+            stays = v in still
+            turn_of[v] = 0.0 if stays else f.turn
+            place_of[v] = origin[v] + ((0.0, 0.0) if stays else f.shift or (0.0, 0.0))
+            if f.references >= 2 and not (stays and to_move(f)):
                 passing.add(v)
     return found
 
@@ -124,16 +130,22 @@ def crossing(origins: list[np.ndarray], toward: list[np.ndarray]) -> np.ndarray 
     return np.linalg.solve(sum(across), sum(m @ o for m, o in zip(across, origins, strict=True)))
 
 
+def to_move(f: SetRight) -> bool:
+    """Whether a panorama set right so is moved and turned, or left as it stands."""
+    far = f.shift is not None and math.hypot(*f.shift) > LEAST_SHIFT_M
+    return abs(f.turn) > LEAST_TURN_DEG or (far and f.references >= FIRM)
+
+
 def fixes(found: dict[str, SetRight], applied: Applied) -> dict[str, tuple[float, float, float]]:
     """The panoramas to move and turn, as fixing.applied takes them (east, north, change of
-    compass heading: clockwise, the turn's opposite): those turned beyond LEAST_TURN_DEG;
+    compass heading: clockwise, the turn's opposite): those to_move;
     `applied` (see APPLIED) "turns": not moved, "none": none."""
     if applied == "none":
         return {}
     return {
         i: (*(f.shift if f.shift and applied == "all" else (0.0, 0.0)), -f.turn)
         for i, f in found.items()
-        if abs(f.turn) > LEAST_TURN_DEG
+        if to_move(f)
     }
 
 

@@ -82,6 +82,7 @@ def _said_yes(monkeypatch, kept: dict) -> dict:
     paths.ANCHORS.parent.mkdir(parents=True, exist_ok=True)
     paths.ANCHORS.write_text(json.dumps(yes) + "\n")
     monkeypatch.setattr(cli, "_photo_part", lambda photo_id: "img")
+    monkeypatch.setattr(cli, "_exported", lambda photo_id: paths.ANCHORS)  # an image, there
     return {"pm:1": dict(kept)}
 
 
@@ -188,9 +189,9 @@ def test_reseating_writes_the_camera_then_its_rays_as_the_panoramas_stand(monkey
 
 def test_a_print_whose_image_is_no_longer_kept_is_left_as_it_is(monkeypatch):
     kept = _kept("pm:1")
-    photo_part = cli._photo_part  # read from its image: another print of the negative is on
-    found = _said_yes(monkeypatch, kept)  # the site, its own is not
-    monkeypatch.setattr(cli, "_photo_part", photo_part)
+    found = _said_yes(monkeypatch, kept)
+    # another print of its negative is on the site
+    monkeypatch.setattr(cli, "_exported", lambda photo_id: Path("no longer.webp"))
 
     cli._reseat_said_yes(found, cli._Judged(), _seating(*_both(2.0)))
 
